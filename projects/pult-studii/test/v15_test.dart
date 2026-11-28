@@ -28,6 +28,8 @@ const _sid = '11111111-2222-3333-4444-555555555555';
 const _init = '{"type":"system","subtype":"init","session_id":"$_sid"}';
 const _resultInstall =
     '{"type":"result","subtype":"success","is_error":false,"result":"Нужен Git","session_id":"$_sid","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"winget install --id Git.Git -e"}}]}';
+const _resultPubAdd =
+    '{"type":"result","subtype":"success","is_error":false,"result":"Нужен пакет","session_id":"$_sid","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"flutter pub add http"}}]}';
 const _resultOk =
     '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"$_sid"}';
 
@@ -280,17 +282,25 @@ void main() {
       expect(m.resolved, isTrue);
     });
 
-    test('«Всегда»: правило сохраняется', () async {
+    test('«Всегда»: правило сохраняется (flutter pub add)', () async {
+      final (chat, proc, state) = await _makeChat();
+      proc.queue.add(FakeRunning([_init, _resultPubAdd]));
+      await chat.send('добавь http');
+      final m = chat.messages.last;
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowInstallAlways(m);
+      expect(state.allowedTools('alpha'), ['Bash(flutter pub add http)']);
+      expect(proc.started.last, contains('Bash(flutter pub add http)'));
+    });
+
+    test('winget: «Всегда» не сохраняет правило', () async {
       final (chat, proc, state) = await _makeChat();
       proc.queue.add(FakeRunning([_init, _resultInstall]));
       await chat.send('поставь git');
       final m = chat.messages.last;
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowInstallAlways(m);
-      expect(state.allowedTools('alpha'),
-          ['Bash(winget install --id Git.Git -e)']);
-      expect(proc.started.last,
-          contains('Bash(winget install --id Git.Git -e)'));
+      expect(state.allowedTools('alpha'), isEmpty);
     });
 
     test('«Отказать»: директору уходит текст отказа', () async {
@@ -315,8 +325,8 @@ void main() {
       await _settle(tester);
       final chat = c.chats['alpha']!;
       final proc = c.proc as FakeProc;
-      proc.queue.add(FakeRunning(const [_init, _resultInstall]));
-      unawaited(chat.send('поставь git'));
+      proc.queue.add(FakeRunning(const [_init, _resultPubAdd]));
+      unawaited(chat.send('добавь http'));
       await _settle(tester);
       expect(find.byKey(const Key('install-tile')), findsOneWidget);
       expect(find.byKey(const Key('install-once')), findsOneWidget);
