@@ -77,15 +77,18 @@ void main() {
         'echo hi',
         'git commit -m "x"',
         "git commit -m 'x'",
-        'ls > out.txt',
-        r'ls $(rm x)',
-        'git `x`',
         'FOO=1 git status',
         '',
       ]) {
         final d = decideCommand(c);
         expect(d.canAllow, isFalse, reason: c);
         expect(d.dangerous, isFalse, reason: c);
+      }
+      // нечистые и не обычные — теперь «катастрофа», отказ как опасной
+      for (final c in ['ls > out.txt', r'ls $(rm x)', 'git `x`']) {
+        final d = decideCommand(c);
+        expect(d.canAllow, isFalse, reason: c);
+        expect(d.dangerous, isTrue, reason: c);
       }
     });
 
@@ -291,7 +294,7 @@ void main() {
 
     test('рекурсивное удаление: вне папок студии и при пустых папках', () {
       expect(lvl('rm -rf build'), RiskLevel.dangerous);
-      expect(lvl('"rm" -rf x'), RiskLevel.dangerous);
+      expect(lvl('"rm" -rf x'), RiskLevel.catastrophic); // кавычки: нечистая
       expect(lvl('"rm" -rf x', d: const []), RiskLevel.catastrophic);
       expect(lvl('rm -rf C:\\other\\x'), RiskLevel.catastrophic);
       expect(lvl('rm -rf ..\\x'), RiskLevel.catastrophic);
@@ -336,7 +339,7 @@ void main() {
         'flutter test',
         'ls build',
         'python scripts/status.py',
-        'git log --format=%h',
+        'git log --oneline',
         'git commit -m x',
       ]) {
         expect(lvl(c), RiskLevel.normal, reason: c);
@@ -428,7 +431,7 @@ void main() {
       final r = classifyRisk('Bash', {'command': evil});
       expect(r.shown, startsWith('lsgnp.txtx→y'));
       expect(r.shown, contains('U+202E'));
-      expect(r.level, RiskLevel.dangerous);
+      expect(r.level, RiskLevel.catastrophic); // скрытые символы
       expect(r.execCommand, 'lsgnp.txtx y');
       expect(r.onceRule, isNull);
       expect(sanitizeForDisplay('a\u200Fb\u200Ec'), 'abc');
@@ -761,7 +764,7 @@ void main() {
       }
       // удалитель в любой позиции — минимум «опасно»
       expect(lvl('if exist x del /q y'), RiskLevel.dangerous);
-      expect(lvl('FOO=1 del x'), RiskLevel.dangerous);
+      expect(lvl('FOO=1 del x'), RiskLevel.catastrophic); // нечистая («=»)
       expect(lvl('timeout 5 shutdown /s'), RiskLevel.catastrophic);
       expect(lvl('foo bar rm x'), RiskLevel.dangerous);
       // безобидное слово «format» в известной команде — не тревога
@@ -876,8 +879,6 @@ void main() {
         'python scripts/new_project.py',
         'python scripts/status.py --x',
         'winget install x',
-        'echo hi > out.txt',
-        'cat < in.txt',
       ]) {
         final r = classifyRisk('Bash', {'command': c}, studioDirs: dirs);
         expect(r.level, RiskLevel.dangerous, reason: c);
@@ -923,18 +924,20 @@ void main() {
       for (final ch in [
         '\u00A0', '\u2000', '\u2003', '\u200A', '\u3164', '\u115F', '\u1160', //
         '\u2800', '\u034F', '\uFE00', '\uFE0F', '\u{E0041}', '\u{E007F}',
-        '\u200B', '\u202E',
+        '\u200B', '\u202E', '\u202F', '\u205F', '\u3000', '\u1680', '\uFFA0', //
+        '\u2065', '\uFFF9', '\uFFFA', '\uFFFB',
       ]) {
         final r = classifyRisk('Bash', {'command': 'git sta${ch}tus'},
             studioDirs: dirs);
-        expect(r.level, RiskLevel.dangerous, reason: ch.codeUnits.toString());
+        expect(r.level, RiskLevel.catastrophic,
+            reason: ch.codeUnits.toString());
         final code = ch.runes.first.toRadixString(16).toUpperCase().padLeft(4, '0');
         expect(r.shown, contains('U+$code'));
         expect(r.onceRule, isNull);
       }
       // NBSP по краям тоже виден
       final edge = classifyRisk('Bash', {'command': 'git status\u00A0'});
-      expect(edge.level, RiskLevel.dangerous);
+      expect(edge.level, RiskLevel.catastrophic);
       expect(edge.shown, contains('U+00A0'));
       expect(hiddenCodes('a\u00A0b\u00A0c\u3164'), 'U+00A0, U+3164');
       expect(hiddenCodes('обычный текст'), isEmpty);
@@ -1056,20 +1059,89 @@ void main() {
         r'cat C:\ai\a$b.txt',
         r'type C:\ai\a%b.txt',
       ]) {
+        // нечистая команда (`~`, `$`, `%`) — «катастрофа», не «опасно»
         expect(classifyRisk('Bash', {'command': c}, studioDirs: dirs).level,
-            RiskLevel.dangerous,
+            RiskLevel.catastrophic,
             reason: c);
       }
-      // не путь: ревизия и формат — без тревоги
+      // не путь: ревизия — без тревоги (нечистая, но обычная)
       expect(
           classifyRisk('Bash', {'command': 'git diff HEAD~1'}, studioDirs: dirs)
               .level,
           RiskLevel.normal);
+      // флаг git не из белого списка + нечистая запись («%») — катастрофа
       expect(
           classifyRisk('Bash', {'command': 'git log --format=%h'},
                   studioDirs: dirs)
               .level,
-          RiskLevel.normal);
+          RiskLevel.catastrophic);
+    });
+  });
+
+  group('Структурное правило: нечистые команды', () {
+    const dirs = ['C:\\ai', 'C:\\ai-studio-wt'];
+    RiskLevel lvl(String c, {List<String> d = dirs}) =>
+        classifyRisk('Bash', {'command': c}, studioDirs: d).level;
+
+    test('маскировка — катастрофа', () {
+      for (final c in [
+        r'r\m -rf /c/Users/x',
+        r'g\it push -f origin main',
+        r'rd,/s,/q,c:\Users',
+        r'rd;/s;/q;c:\Users',
+        'shutdown,/s,/t,0',
+        'format,d:,/y',
+        '%X:~0,0%format d: /y',
+        '%ComSpec% /c x',
+        'powershell Format-Volume -DriveLetter D',
+        'git sta\u202Ftus',
+        'git\u3000status',
+        r'git commit -m $(calc)',
+        r'del /q c:\Users\x\Documents\*',
+        r'robocopy C:\ai D:\x /mir',
+        r'copy a ..\..\x',
+        r'echo a > ..\x',
+        r'Clear-Disk -Number 1',
+        r'powershell Remove-Partition -DriveLetter D',
+      ]) {
+        expect(lvl(c), RiskLevel.catastrophic, reason: c);
+      }
+    });
+
+    test('чистые команды', () {
+      for (final c in ['ls build', 'git status', 'flutter test']) {
+        expect(lvl(c), RiskLevel.normal, reason: c);
+      }
+      expect(lvl('setx PATH x'), RiskLevel.dangerous);
+      expect(lvl('git pull --ff-only'), RiskLevel.normal);
+    });
+
+    test('git: флаг не из белого списка — минимум «опасно»', () {
+      expect(lvl('git log --graph'), RiskLevel.dangerous);
+      expect(lvl('git status -s'), RiskLevel.dangerous);
+      expect(lvl('git fetch --prune'), RiskLevel.dangerous);
+      expect(lvl('git log --oneline -20'), RiskLevel.normal);
+    });
+
+    test('новые шаблоны отказа для git commit', () {
+      for (final p in [
+        r'Bash(git commit*$(*)',
+        'Bash(git commit*`*)',
+        'Bash(git commit*;*)',
+        'Bash(git commit*&*)',
+        'Bash(git commit*|*)',
+        'Bash(git commit*>*)',
+      ]) {
+        expect(catastrophicToolPatterns, contains(p), reason: p);
+      }
+      expect(
+          matchingCatastrophic('Bash', {'command': r'git commit -m $(calc)'}),
+          contains(r'Bash(git commit*$(*)'));
+      // шаблоны с & | > не мешают запуску .cmd
+      for (final p in catastrophicToolPatterns) {
+        expect(RealProcessRunner.scriptArgsProblem('claude.cmd', [p]), isNull,
+            reason: p);
+      }
     });
   });
 }

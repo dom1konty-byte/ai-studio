@@ -409,7 +409,6 @@ void main() {
         'Stop-Service foo',
         'type C:\\Users\\me\\x.txt',
         'git commit -m x && del y',
-        'echo \$(whoami)',
       ]) {
         expect(bash(c), RiskLevel.dangerous, reason: c);
       }
@@ -433,6 +432,8 @@ void main() {
         'git push --force origin x',
         'gh auth login',
         'gh secret set X',
+        'echo \$(whoami)', // нечистая и не обычная
+        'dir > out.txt',
       ]) {
         expect(bash(c), RiskLevel.catastrophic, reason: c);
       }
@@ -568,12 +569,12 @@ void main() {
 
     test('спецсимволы: «Всегда» нет, команду выполняет AI Studio', () async {
       final (chat, proc, state) =
-          await asked('Bash', {'command': 'dir > out.txt'});
+          await asked('Bash', {'command': 'ls && setx a b'});
       final m = chat.messages.last;
       expect(m.kind, MsgKind.ask);
       expect(m.risk!.onceRule, isNull);
-      expect(m.risk!.execCommand, 'dir > out.txt');
-      expect(m.risk!.level, RiskLevel.dangerous); // перенаправление
+      expect(m.risk!.execCommand, 'ls && setx a b');
+      expect(m.risk!.level, RiskLevel.dangerous); // незнакомая часть
       final before = proc.started.length;
       await chat.allowAskAlways(m);
       expect(state.allowedTools('alpha'), isEmpty);
@@ -586,10 +587,10 @@ void main() {
       await chat.allowAskOnce(m, ack: true);
       final runs = cmdRuns(proc);
       expect(runs, hasLength(1));
-      expect(runs.single.sublist(1), ['/d', '/s', '/c', 'dir > out.txt']);
+      expect(runs.single.sublist(1), ['/d', '/s', '/c', 'ls && setx a b']);
       expect(proc.started.last[2],
-          startsWith('Я выполнил команду: dir > out.txt. Вывод: '));
-      expect(proc.started.last, isNot(contains('Bash(dir > out.txt)')));
+          startsWith('Я выполнил команду: ls && setx a b. Вывод: '));
+      expect(proc.started.last, isNot(contains('Bash(ls && setx a b)')));
       expect(state.allowedTools('alpha'), isEmpty);
       expect(m.outcome, 'Выполнено AI Studio');
     });
@@ -637,7 +638,7 @@ void main() {
     });
 
     test('вывод команды обрезается до 4000 символов', () async {
-      final (chat, proc, _) = await asked('Bash', {'command': 'dir > a.txt'});
+      final (chat, proc, _) = await asked('Bash', {'command': 'ls && setx a b'});
       proc.handler = (exe, args, cwd) => exe.toLowerCase().endsWith('cmd.exe')
           ? ProcResult(0, 'x' * 9000)
           : const ProcResult(0);
@@ -678,7 +679,7 @@ void main() {
 
     test('опасный со спецсимволами: после галочки, без «Всегда»', () async {
       final (chat, proc, state) =
-          await asked('Bash', {'command': 'del *.tmp'});
+          await asked('Bash', {'command': 'del a.tmp && ls'});
       final m = chat.messages.last;
       expect(m.risk!.level, RiskLevel.dangerous);
       expect(m.risk!.alwaysRule, isNull);
@@ -686,7 +687,7 @@ void main() {
       expect(cmdRuns(proc), isEmpty);
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowAskOnce(m, ack: true);
-      expect(cmdRuns(proc).single.last, 'del *.tmp');
+      expect(cmdRuns(proc).single.last, 'del a.tmp && ls');
       expect(state.allowedTools('alpha'), isEmpty);
     });
 

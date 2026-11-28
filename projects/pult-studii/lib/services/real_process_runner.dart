@@ -115,7 +115,9 @@ class RealProcessRunner implements ProcessRunner {
   static String? scriptArgsProblem(String exe, List<String> args) {
     if (!isShellScript(exe)) return null;
     for (final a in args) {
-      if (hasCmdInjection(a)) {
+      // Шаблоны запретов — наши константы (с пробелом, значит в кавычках):
+      // `&`, `|`, `>` и обратный апостроф внутри них cmd не исполнит.
+      if (hasCmdInjection(a) && !catastrophicToolPatterns.contains(a)) {
         return 'Аргумент содержит символ, опасный для запуска через .cmd: $a';
       }
     }

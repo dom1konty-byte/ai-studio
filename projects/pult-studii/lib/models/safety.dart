@@ -51,13 +51,14 @@ bool hasCmdInjection(String s) => _cmdInject.hasMatch(s);
 final _splitRe = RegExp(r'&&|\|\||[;&|\r\n]');
 
 /// Невидимые, пробелоподобные и управляющие символы (кроме \t \n \r):
-/// нулевой ширины, bidi, NBSP, U+2000–U+200A, «пустые» хангыль и брайль,
-/// селекторы вариантов, теги U+E0000–U+E007F и подобные.
+/// нулевой ширины, bidi, любые пробелы категории Zs кроме обычного (NBSP,
+/// U+1680, U+2000–U+200A, U+202F, U+205F, U+3000), «пустые» хангыль и брайль,
+/// U+FFA0, U+FFF9–U+FFFB, селекторы вариантов, теги U+E0000–U+E007F.
 final _invisibleRe = RegExp(
     '[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F'
-    '\u0085\u00A0\u00AD\u034F\u061C\u115F\u1160\u180E\u2000-\u200F'
-    '\u2028\u2029\u202A-\u202E\u2060-\u2064\u2066-\u2069\u2800\u3164'
-    '\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}]',
+    '\u0085\u00A0\u00AD\u034F\u061C\u115F\u1160\u1680\u180E\u2000-\u200F'
+    '\u2028\u2029\u202A-\u202F\u205F-\u2069\u2800\u3000\u3164'
+    '\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]',
     unicode: true);
 
 /// Коды скрытых символов текста (`U+00A0, U+202E`); пусто — их нет.
@@ -519,6 +520,13 @@ const catastrophicToolPatterns = [
   'Bash(git * -c *)',
   'Bash(git -c *)',
   'Bash(git commit * --*)',
+  // git commit: подстановки и склейка команд в тексте сообщения
+  r'Bash(git commit*$(*)',
+  'Bash(git commit*`*)',
+  'Bash(git commit*;*)',
+  'Bash(git commit*&*)',
+  'Bash(git commit*|*)',
+  'Bash(git commit*>*)',
   'Bash(git branch * -D*)',
   'Bash(git branch -D*)',
   'Bash(git checkout -f*)',
@@ -780,12 +788,27 @@ final _secretPathRe = RegExp(r'\.ssh|\.env\b|id_rsa|id_ed25519|credentials'
 
 /// Удаление, форматирование и правка системы внутри обёрток.
 final _wrapDangerRe = RegExp(
-    r'(^|[\s;&|(=\\/])(rm|del|erase|rmdir|rd|remove-item|ri|format|diskpart|shutdown|bcdedit|vssadmin|cipher)(\.exe)?(?=$|[\s;&|)/])'
+    r'(^|[\s;&|(=\\/])(rm|del|erase|rmdir|rd|remove-item|ri|format|format-volume|clear-disk|remove-partition|initialize-disk|set-partition|diskpart|shutdown|reg|bcdedit|vssadmin|cipher)(\.exe)?(?=$|[\s;&|)/])'
     r'|(^|[\s;&|(\\/])reg(\.exe)?\s+(delete|add)\b'
+    r'|robocopy\b[^;&|]*\s/(mir|purge)\b'
     r'|\s-(enc\w*|ec)(\s|$)'
     r'|rmtree|rmdirsync|rmsync|unlinksync|shutil\.|os\.remove|os\.system');
 
 const _deleteWords = {'rm', 'del', 'erase', 'rmdir', 'rd', 'remove-item', 'ri'};
+const _diskWords = {
+  'format-volume', 'clear-disk', 'remove-partition', 'initialize-disk', //
+  'set-partition',
+};
+
+/// Команды, которые пишут или удаляют файлы.
+const _writeWords = {
+  'copy', 'move', 'del', 'erase', 'rd', 'rmdir', 'rm', 'cp', 'mv', 'xcopy', //
+  'robocopy', 'ren', 'rename', 'remove-item', 'ri', 'set-content', 'tee',
+  'add-content', 'out-file', 'new-item',
+};
+
+/// Путь, который нельзя проверить: `..`, `%`, `$`, 8.3-имя (`~1`).
+final _suspectPathRe = RegExp(r'(^|[\s\\/>])\.\.($|[\s\\/])|%|\$|~\d');
 const _networkWords = {
   'curl', 'wget', 'iwr', 'invoke-webrequest', 'irm', 'invoke-restmethod', //
   'bitsadmin', 'certutil',
@@ -942,13 +965,31 @@ const _gitBranchBadLong = [
 
 final _gitBranchBad = RegExp(r'^-[a-zA-Z]*[dDmMcCf][a-zA-Z]*$');
 final _gitCommitFlag = RegExp(r'^-[mqa]+$');
+final _gitNumFlag = RegExp(r'^-\d+$');
+
+/// Флаги git, которые не поднимают уровень выше «обычного». Любой другой
+/// флаг — минимум «опасно».
+const _gitFlagsOk = {
+  '--oneline', '--stat', '-m', '-qm', '-q', '-a', '-u', '--ff-only', //
+  '--no-edit', '--show-current', '-n', '--',
+};
 
 bool _gitSafe(List<String> t) {
   if (t.length < 2 || !_gitSubs.contains(t[1])) return false;
   final sub = t[1];
   final args = t.skip(2).toList();
-  for (final a in args) {
+  for (var i = 0; i < args.length; i++) {
+    final a = args[i];
     if (a == '-c' || _gitBadFlags.any(a.startsWith)) return false;
+    if (a.startsWith('-')) {
+      final ok = _gitFlagsOk.contains(a) ||
+          _gitNumFlag.hasMatch(a) ||
+          (sub == 'commit' && _gitCommitFlag.hasMatch(a));
+      if (!ok) return false;
+      // после -m идёт текст сообщения: он не флаг
+      if (sub == 'commit' && a.endsWith('m') && i + 1 < args.length) i++;
+      continue;
+    }
     if ((sub == 'fetch' || sub == 'pull' || sub == 'merge') &&
         (a.contains('::') ||
             a.contains('://') ||
@@ -1063,7 +1104,22 @@ RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
   final known = !redirected && _isKnownSafe(toks);
 
   if (w == 'format') return cat('форматировать диск');
-  if (w == 'diskpart') return cat('управлять дисками и разделами');
+  if (w == 'diskpart' || _diskWords.contains(w)) {
+    return cat('управлять дисками и разделами');
+  }
+  if ((redirected || _writeWords.contains(w)) &&
+      _suspectPathRe.hasMatch(toks.skip(1).join(' '))) {
+    return cat('записать или удалить файлы по непроверяемому пути');
+  }
+  if (w == 'robocopy' &&
+      toks.skip(1).any((t) => t.startsWith('/mir') || t == '/purge')) {
+    final tg = _pathTokens(toks.skip(1));
+    if (tg.isEmpty || tg.any((t) => _deleteTargetOutside(t, dirs))) {
+      return cat('зеркалировать папку вне папок студии (лишнее удаляется)');
+    }
+    return dan('зеркалировать папку',
+        'Всё лишнее в целевой папке будет удалено.');
+  }
   if (w == 'bcdedit') return cat('изменить загрузку Windows');
   if (w == 'vssadmin') return cat('удалить точки восстановления Windows');
   if (w == 'cipher' && toks.any((t) => t.startsWith('/w'))) {
@@ -1075,6 +1131,10 @@ RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
       return cat('удалить весь диск или системные папки');
     }
     final targets = _pathTokens(toks.skip(1));
+    if (targets.any((t) =>
+        (t.contains('*') || t.contains('?')) && _deleteTargetOutside(t, dirs))) {
+      return cat('удалить файлы по маске вне папок студии');
+    }
     if (toks.skip(1).any(_isRecursiveFlag) &&
         (targets.isEmpty ||
             targets.any((t) => _deleteTargetOutside(t, dirs)))) {
@@ -1200,7 +1260,75 @@ RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
 RiskInfo _worse(RiskInfo a, RiskInfo? b) =>
     b != null && b.level.index > a.level.index ? b : a;
 
-RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck) {
+// --- «Чистая» команда: маскировка не может дать «опасно» с галочкой ---------
+
+/// Разделители частей, которые cmd и Git Bash понимают одинаково.
+/// `;` сюда не входит: в cmd это пробел, а не конец команды.
+final _cleanSplitRe = RegExp(r'&&|\|\||[&|\r\n]');
+
+final _cleanTokRe = RegExp(r'^[A-Za-z0-9._:/\\@+_\u0400-\u04FF-]+$');
+final _cleanFlagRe =
+    RegExp(r'^--[A-Za-z0-9-]+=[A-Za-z0-9._:/\\@+_\u0400-\u04FF-]+$');
+final _driveExeRe =
+    RegExp(r'^[a-z]:\\\S*\.(exe|cmd|bat)$', caseSensitive: false);
+
+/// Первые слова, у которых допустимы значения флагов `--x=y`.
+const _flagValueWords = {'git', 'flutter', 'npm'};
+
+/// Команда записана просто: каждый токен из безопасных символов, обычные
+/// пробелы, первое слово без `\` (кроме пути к .exe/.cmd/.bat с диском),
+/// нет невидимых символов, `%`, `$`, `,`, `;`, `=` и подобного.
+bool _isClean(String raw) {
+  if (_invisibleRe.hasMatch(raw) || raw.contains('\t')) return false;
+  for (final part in raw.split(_cleanSplitRe)) {
+    final toks = part.split(' ').where((x) => x.isNotEmpty).toList();
+    if (toks.isEmpty) continue;
+    final head = toks.first;
+    if (head.contains('\\') && !_driveExeRe.hasMatch(head)) return false;
+    final flagOk = _flagValueWords.contains(head.toLowerCase());
+    for (final t in toks) {
+      if (_cleanTokRe.hasMatch(t)) continue;
+      if (flagOk && _cleanFlagRe.hasMatch(t)) continue;
+      return false;
+    }
+  }
+  return true;
+}
+
+final _assignLeadRe = RegExp(r'^(\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*)');
+final _headTokRe = RegExp(r'^(\s*)(\S+)');
+
+/// `,` `;` `=` cmd читает как пробелы (ведущие `X=1` не трогаем).
+String _spaceSeps(String p) {
+  final m = _assignLeadRe.firstMatch(p)!;
+  return m[1]! + p.substring(m.end).replaceAll(RegExp('[,;=]'), ' ');
+}
+
+/// Из первого слова удалены `\`: `r\m` → `rm`.
+String _noHeadBackslash(String p) {
+  final m = _headTokRe.firstMatch(p);
+  if (m == null || _driveExeRe.hasMatch(m[2]!)) return p;
+  return m[1]! + m[2]!.replaceAll('\\', '') + p.substring(m.end);
+}
+
+/// Как cmd мог бы прочитать нечистую команду на самом деле.
+List<String> _maskVariants(String cmd) {
+  final sp = cmd.splitMapJoin(_cleanSplitRe, onNonMatch: _spaceSeps);
+  final out = <String>{
+    sp,
+    cmd.splitMapJoin(_cleanSplitRe, onNonMatch: _noHeadBackslash),
+    sp.splitMapJoin(_cleanSplitRe, onNonMatch: _noHeadBackslash),
+  }..remove(cmd);
+  return out.toList();
+}
+
+const maskedWhy =
+    'Команда записана необычно (скрытые символы, подстановки, лишние '
+    'разделители), и по тексту не понять, что она сделает. '
+    'Это может стереть диск или сломать Windows.';
+
+RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck,
+    {bool variant = false}) {
   final cmd = raw.trim();
   final codes = hiddenCodes(raw); // до trim: он съедает NBSP по краям
   final hidden = codes.isNotEmpty;
@@ -1287,6 +1415,20 @@ RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck) {
         worst,
         dan('использовать переменные окружения в команде',
             'Что именно подставится, заранее не видно.'));
+  }
+
+  // Нечистая команда не может быть «опасно» с галочкой: либо обычная из
+  // белого списка, либо катастрофа (ввод «ДА»).
+  if (!variant && !_isClean(raw)) {
+    for (final v in _maskVariants(cmd)) {
+      final r = _classifyBash(v, dirs, pathCheck, variant: true);
+      if (r.level.index > worst.level.index) {
+        worst = RiskInfo(r.level, r.what, shown, why: r.why);
+      }
+    }
+    if (worst.level == RiskLevel.dangerous) {
+      worst = cat('выполнить необычно записанную команду', maskedWhy);
+    }
   }
 
   final level = worst.level;
