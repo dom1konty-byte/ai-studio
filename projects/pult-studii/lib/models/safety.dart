@@ -519,6 +519,17 @@ const catastrophicToolPatterns = [
   'Bash(git * --receive-pack*)',
   'Bash(git * -c *)',
   'Bash(git -c *)',
+  'Bash(git -*)',
+  'Bash(git stash drop*)',
+  'Bash(git stash clear*)',
+  'Bash(git reflog expire*)',
+  'Bash(git filter-branch*)',
+  'Bash(git filter-repo*)',
+  'Bash(gh repo archive*)',
+  'Bash(gh repo rename*)',
+  'Bash(gh repo edit*)',
+  'Bash(gh ssh-key*)',
+  'Bash(gh gpg-key*)',
   'Bash(git commit * --*)',
   // git commit: подстановки и склейка команд в тексте сообщения
   r'Bash(git commit*$(*)',
@@ -1088,6 +1099,127 @@ bool _isKnownSafe(List<String> t) {
   return false;
 }
 
+/// Длинный флаг `--name[=v]` совпадает с одним из [names] или с его началом
+/// (git принимает сокращения: `--forc`, `--del`).
+bool _longOptIn(String a, List<String> names) {
+  if (!a.startsWith('--')) return false;
+  final eq = a.indexOf('=');
+  final n = a.substring(2, eq < 0 ? a.length : eq);
+  return n.isNotEmpty && names.any((x) => x.startsWith(n) || n.startsWith(x));
+}
+
+final _shortWithF = RegExp(r'^-[a-z]*f[a-z]*$');
+final _shortWithFD = RegExp(r'^-[a-z]*[fd][a-z]*$');
+final _shortWithDFM = RegExp(r'^-[a-z]*[dfm][a-z]*$');
+final _shortWithD = RegExp(r'^-[a-z]*d[a-z]*$');
+
+/// Структурные правила для git и gh (команда уже в нижнем регистре, `-M` и
+/// `-m` не различить: оба считаются опасными). Возвращает описание или null.
+String? _gitGhCatastrophe(List<String> t) {
+  if (t.length < 2) return null;
+  final sub = t[1];
+  final args = t.skip(2).toList();
+  if (t[0] == 'git') {
+    if (sub.startsWith('-')) return 'запустить git с глобальными флагами';
+    switch (sub) {
+      case 'push':
+        final bad = args.any((a) =>
+            _shortWithFD.hasMatch(a) ||
+            _longOptIn(a, const ['force', 'mirror', 'delete', 'prune']) ||
+            (!a.startsWith('-') && (a.startsWith('+') || a.contains(':'))));
+        return bad
+            ? 'принудительно отправить или удалить ветку на GitHub'
+            : null;
+      case 'reset':
+        return args.any((a) => _longOptIn(a, const ['hard', 'merge', 'keep']))
+            ? 'сбросить рабочую папку и стереть изменения'
+            : null;
+      case 'clean':
+        return 'стереть неотслеживаемые файлы';
+      case 'checkout':
+      case 'switch':
+        return args.any((a) =>
+                _shortWithF.hasMatch(a) ||
+                _longOptIn(a, const ['force', 'discard-changes']))
+            ? 'переключить ветку, стерев изменения'
+            : null;
+      case 'branch':
+        return args.any((a) =>
+                _shortWithDFM.hasMatch(a) ||
+                _longOptIn(a, const ['delete', 'force', 'move']))
+            ? 'удалить, переименовать или перезаписать ветку'
+            : null;
+      case 'stash':
+        return args.isNotEmpty && (args.first == 'drop' || args.first == 'clear')
+            ? 'стереть отложенные изменения'
+            : null;
+      case 'reflog':
+        return args.any((a) => a == 'expire' || a == 'delete')
+            ? 'стереть журнал git'
+            : null;
+      case 'gc':
+        return args.any((a) => _longOptIn(a, const ['prune']))
+            ? 'безвозвратно очистить объекты git'
+            : null;
+      case 'update-ref':
+        return args.any((a) =>
+                _shortWithD.hasMatch(a) || _longOptIn(a, const ['delete']))
+            ? 'удалить ссылку git'
+            : null;
+      case 'filter-branch':
+      case 'filter-repo':
+        return 'переписать всю историю git';
+    }
+    return null;
+  }
+  if (t[0] == 'gh') {
+    final sub2 = args.isNotEmpty ? args.first : '';
+    switch (sub) {
+      case 'repo':
+        return const {'delete', 'archive', 'rename', 'edit'}.contains(sub2)
+            ? 'изменить или удалить репозиторий на GitHub'
+            : null;
+      case 'release':
+        return sub2 == 'delete' ? 'удалить релиз на GitHub' : null;
+      case 'secret':
+      case 'auth':
+      case 'ssh-key':
+      case 'gpg-key':
+        return 'изменить вход, ключи или секреты GitHub';
+      case 'api':
+        final rest = t.skip(2).toList();
+        for (var i = 0; i < rest.length; i++) {
+          final a = rest[i];
+          String next() => i + 1 < rest.length ? rest[i + 1] : '';
+          if (a.startsWith('--')) {
+            final eq = a.indexOf('=');
+            final name = eq < 0 ? a : a.substring(0, eq);
+            if (name == '--field' ||
+                name == '--raw-field' ||
+                name == '--input') {
+              return 'отправить данные в GitHub API';
+            }
+            if (name.startsWith('--method')) {
+              final v = eq >= 0 ? a.substring(eq + 1) : next();
+              if (v != 'get') return 'изменить данные через GitHub API';
+            }
+          } else if (a.startsWith('-') && a.length > 1) {
+            if (a.contains('f')) return 'отправить данные в GitHub API';
+            final x = a.indexOf('x');
+            if (x >= 0) {
+              var v = a.substring(x + 1);
+              if (v.startsWith('=')) v = v.substring(1);
+              if (v.isEmpty) v = next();
+              if (v != 'get') return 'изменить данные через GitHub API';
+            }
+          }
+        }
+        return null;
+    }
+  }
+  return null;
+}
+
 RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
   final toks = part.split(' ');
   final w = toks.first;
@@ -1103,6 +1235,8 @@ RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
   final redirected = part.contains('>') || part.contains('<');
   final known = !redirected && _isKnownSafe(toks);
 
+  final gg = _gitGhCatastrophe(toks);
+  if (gg != null) return cat(gg);
   if (w == 'format') return cat('форматировать диск');
   if (w == 'diskpart' || _diskWords.contains(w)) {
     return cat('управлять дисками и разделами');

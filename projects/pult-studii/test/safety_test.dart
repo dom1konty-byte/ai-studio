@@ -802,8 +802,6 @@ void main() {
         'git commit -e',
         'git checkout .',
         'git checkout -- x',
-        'git branch -m new',
-        'git branch --delete x',
         'git diff --ext-diff',
         'git fetch ext::calc',
         'git fetch https://x.y/z',
@@ -856,6 +854,71 @@ void main() {
         'py scripts/lessons.py',
       ]) {
         expect(lvl(c), RiskLevel.normal, reason: c);
+      }
+    });
+
+    test('git/gh: структурные обходы — катастрофа', () {
+      for (final c in [
+        'git -C . push --force origin main',
+        'git --no-pager push -f',
+        'git -C . reset --hard',
+        'git -C . clean -fdx',
+        'git --git-dir=x reset --hard',
+        'git -p status',
+        'git push -uf origin main',
+        'git push origin +main',
+        'git push origin :main',
+        'git push origin HEAD:main',
+        'git push --prune origin',
+        'git push --forc origin main',
+        'git push -d origin x',
+        'git reset --merge',
+        'git reset --keep HEAD~1',
+        'git clean -n',
+        'git checkout -f main',
+        'git checkout --force main',
+        'git switch --discard-changes main',
+        'git branch -D x',
+        'git branch -Df x',
+        'git branch --delete x',
+        'git branch -M new',
+        'git branch -m new',
+        'git branch -f x HEAD',
+        'git stash drop',
+        'git stash clear',
+        'git reflog expire --all',
+        'git gc --prune=now',
+        'git update-ref -d refs/heads/x',
+        'git filter-branch --all',
+        'git filter-repo --path x',
+        'gh api repos/x/y -XDELETE',
+        'gh api repos/x/y -X PUT',
+        'gh api repos/x/y --method=delete',
+        'gh api repos/x/y --method PATCH',
+        'gh api repos/x/y -f a=b',
+        'gh api repos/x/y -F a=b',
+        'gh api repos/x/y --field a=b',
+        'gh api repos/x/y --raw-field a=b',
+        'gh api repos/x/y --input f.json',
+        'gh repo archive x',
+        'gh repo rename y',
+        'gh repo edit x',
+        'gh release delete v1',
+        'gh secret list',
+        'gh auth status',
+        'gh ssh-key list',
+        'gh gpg-key list',
+      ]) {
+        expect(lvl(c), RiskLevel.catastrophic, reason: c);
+      }
+      for (final c in [
+        'git push origin pult-studii',
+        'git push -u origin pult-studii',
+        'gh api repos/x/y',
+        'gh api repos/x/y -X GET',
+        'gh api repos/x/y --method=get',
+      ]) {
+        expect(lvl(c), isNot(RiskLevel.catastrophic), reason: c);
       }
     });
 
