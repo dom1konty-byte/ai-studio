@@ -916,7 +916,7 @@ void main() {
         'git push -u origin pult-studii',
         'gh api repos/x/y',
         'gh api repos/x/y -X GET',
-        'gh api repos/x/y --method=get',
+        'gh api repos/x/y --method get',
       ]) {
         expect(lvl(c), isNot(RiskLevel.catastrophic), reason: c);
       }
