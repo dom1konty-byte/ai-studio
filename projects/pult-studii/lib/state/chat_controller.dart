@@ -684,6 +684,11 @@ class ChatController extends ChangeNotifier {
         typed.trim().toUpperCase() != 'ДА') {
       return;
     }
+    if (r.refusal != null) {
+      m.text = r.refusal!;
+      notifyListeners();
+      return;
+    }
     final exec = r.execCommand;
     if (exec != null) {
       await _runDirect(m, exec);
@@ -722,7 +727,7 @@ class ChatController extends ChangeNotifier {
     working = false;
     m.outcome = 'Выполнено AI Studio';
     notifyListeners();
-    await send('Я выполнил команду: $command. Вывод: $out');
+    await send(maskSecrets('Я выполнил команду: $command. Вывод: $out'));
   }
 
   /// «Всегда»: только обычный риск и только точное правило без спецсимволов.

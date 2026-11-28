@@ -18,42 +18,49 @@ class ClaudeRunner {
 
   final ProcessRunner _proc;
 
-  /// Базовые разрешения: узкие и точные. Остальное — через плитку.
+  /// Базовые разрешения: только ТОЧНЫЕ команды (без `*`, кроме текста
+  /// сообщения коммита). Подкоманды с опасными флагами (`--output`,
+  /// `--upload-pack`, `-c`, `-D`, `-f`…) сюда не попадают. Остальное — через
+  /// плитку. Тесты и сборка проекта (`flutter test`, `npm test`,
+  /// `npm run build`) выполняют код проекта: риск принят (architecture.md).
   static const defaultAllowedTools = [
-    // скрипты студии
-    'Bash(python scripts/*)',
-    'Bash(python3 scripts/*)',
-    'Bash(py scripts/*)',
-    // git: безопасные команды (шаблоны точные)
-    'Bash(git status)', 'Bash(git status *)',
-    'Bash(git diff)', 'Bash(git diff *)',
-    'Bash(git log)', 'Bash(git log *)',
-    'Bash(git show)', 'Bash(git show *)',
-    'Bash(git add *)',
-    'Bash(git commit *)',
-    'Bash(git fetch)', 'Bash(git fetch *)',
+    // скрипты студии (merge_pr.py и new_project.py — только через плитку)
+    'Bash(python scripts/ci_status.py)',
+    'Bash(python3 scripts/ci_status.py)',
+    'Bash(py scripts/ci_status.py)',
+    'Bash(python scripts/status.py)',
+    'Bash(python3 scripts/status.py)',
+    'Bash(py scripts/status.py)',
+    'Bash(python scripts/lessons.py)',
+    'Bash(python3 scripts/lessons.py)',
+    'Bash(py scripts/lessons.py)',
+    // git
+    'Bash(git status)',
+    'Bash(git diff)',
+    'Bash(git diff --stat)',
+    'Bash(git log --oneline -20)',
+    'Bash(git add -A)',
+    'Bash(git add .)',
+    'Bash(git commit -m *)',
+    'Bash(git commit -qm *)',
+    'Bash(git fetch origin)',
     'Bash(git pull --ff-only)',
-    'Bash(git merge origin/main)',
     'Bash(git merge --no-edit origin/main)',
-    'Bash(git switch *)',
-    'Bash(git checkout *)',
-    'Bash(git branch)', 'Bash(git branch *)',
-    'Bash(git worktree list)', 'Bash(git worktree list *)',
+    'Bash(git branch --show-current)',
+    'Bash(git worktree list)',
     // gh: только чтение
-    'Bash(gh run list*)',
-    'Bash(gh run view*)',
-    'Bash(gh run download*)',
-    'Bash(gh pr view*)',
-    'Bash(gh pr list*)',
-    // flutter / dart / npm: проверки и сборка
-    'Bash(flutter analyze)', 'Bash(flutter analyze *)',
-    'Bash(flutter test)', 'Bash(flutter test *)',
+    'Bash(gh run list)',
+    'Bash(gh run list --limit 5)',
+    'Bash(gh pr list)',
+    // flutter / dart / npm
+    'Bash(flutter analyze)',
+    'Bash(flutter test)',
     'Bash(flutter pub get)',
-    'Bash(dart analyze)', 'Bash(dart analyze *)',
-    'Bash(dart format)', 'Bash(dart format *)',
-    'Bash(dart test)', 'Bash(dart test *)',
-    'Bash(npm test)', 'Bash(npm test *)',
-    'Bash(npm run build)', 'Bash(npm run test)',
+    'Bash(dart analyze)',
+    'Bash(dart format .)',
+    'Bash(dart test)',
+    'Bash(npm test)',
+    'Bash(npm run build)',
   ];
 
   static final _branchRe = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
@@ -155,6 +162,8 @@ class ClaudeRunner {
   /// [maxOutput] символов.
   Future<String> runCommand(String command,
       {required String cwd, int maxOutput = 4000}) async {
+    // Кавычки ломаются при экранировании аргумента: не выполняем.
+    if (command.contains('"')) return quotesRefusalText;
     final r = await _proc.run(sys32('cmd.exe'), ['/d', '/s', '/c', command],
         cwd: cwd);
     final out = [r.stdout, r.stderr]
@@ -163,7 +172,8 @@ class ClaudeRunner {
         .join('\n');
     final text = '${r.exitCode == 0 ? '' : '(код выхода ${r.exitCode}) '}'
         '${out.isEmpty ? '(вывода нет)' : out}';
-    return clipText(text, maxOutput);
+    // секреты маскируем до обрезки (ключ на границе не должен остаться)
+    return clipText(maskSecrets(text), maxOutput);
   }
 
   Future<ClaudeTurn> start({

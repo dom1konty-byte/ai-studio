@@ -1,6 +1,7 @@
 // Проверки безопасности: правила разрешений, id сессии, маскировка секретов,
 // классификатор риска («Всё с моим разрешением»).
 import 'dart:convert';
+import 'dart:io' show File, FileSystemEntity, FileSystemEntityType;
 
 /// Папка данных AI Studio (`%APPDATA%\pult-studii`). Задаётся в main().
 /// Директору туда писать нельзя никогда; пусто — не задана.
@@ -49,11 +50,27 @@ bool hasCmdInjection(String s) => _cmdInject.hasMatch(s);
 
 final _splitRe = RegExp(r'&&|\|\||[;&|\r\n]');
 
-/// Невидимые и управляющие символы (кроме \t \n \r): U+200B–U+200F,
-/// U+202A–U+202E, U+2066–U+2069 и подобные.
-final _invisibleRe = RegExp('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F'
-    '\u0085\u00AD\u061C\u180E\u200B-\u200F\u2028\u2029\u202A-\u202E'
-    '\u2060-\u2064\u2066-\u2069\uFEFF]');
+/// Невидимые, пробелоподобные и управляющие символы (кроме \t \n \r):
+/// нулевой ширины, bidi, NBSP, U+2000–U+200A, «пустые» хангыль и брайль,
+/// селекторы вариантов, теги U+E0000–U+E007F и подобные.
+final _invisibleRe = RegExp(
+    '[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F'
+    '\u0085\u00A0\u00AD\u034F\u061C\u115F\u1160\u180E\u2000-\u200F'
+    '\u2028\u2029\u202A-\u202E\u2060-\u2064\u2066-\u2069\u2800\u3164'
+    '\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}]',
+    unicode: true);
+
+/// Коды скрытых символов текста (`U+00A0, U+202E`); пусто — их нет.
+String hiddenCodes(String s) {
+  final seen = <String>[];
+  for (final r in s.runes) {
+    if (!_invisibleRe.hasMatch(String.fromCharCode(r))) continue;
+    final c = 'U+${r.toRadixString(16).toUpperCase().padLeft(4, '0')}';
+    if (!seen.contains(c)) seen.add(c);
+    if (seen.length >= 12) break;
+  }
+  return seen.join(', ');
+}
 
 /// Текст для показа в плитке: без невидимых символов, табы — видимой стрелкой.
 String sanitizeForDisplay(String s) => s
@@ -89,21 +106,75 @@ String _winPaths(String s) => s.replaceAllMapped(
     RegExp(r'(^|[\s=(])/([a-z])(?=[/\\])', caseSensitive: false),
     (m) => '${m[1]}${m[2]}:');
 
+String _winTok(String s) => s.replaceAllMapped(
+    RegExp(r'(^|[=(])/([a-z])(?=[/\\])', caseSensitive: false),
+    (m) => '${m[1]}${m[2]}:');
+
+/// Цепочка слитных флагов cmd: `/s/q`, `/f/s/q`, `/y`, `/s:x`.
+final _flagChainRe = RegExp(r'^(/[a-z0-9?](:[^/\s]*)?)+$');
+
+/// Слова-приставки: за ними идёт настоящая команда.
 const _prefixWords = {
-  'call', 'command', 'exec', 'nohup', 'time', 'env', 'sudo', //
+  'call', 'command', 'exec', 'nohup', 'time', 'env', 'sudo', 'timeout', //
+  'nice', 'if', 'for', 'do', 'not', 'exist', 'else', '',
 };
 
+/// Приставки, у которых есть свои числа и флаги (`timeout 5`, `nice -n 10`).
+const _optArgPrefixWords = {'timeout', 'nice', 'sudo', 'env'};
+
+final _envAssignRe = RegExp(r'^[a-z_][a-z0-9_]*=', caseSensitive: false);
+final _prefixArgRe = RegExp(r'^(-{1,2}[a-z][a-z-]*|/[a-z?]+|\d+(\.\d+)?[smhd]?)$',
+    caseSensitive: false);
+
+/// Токен — путь (а не слово команды со слитными флагами `rd/s/q`).
+bool _isPathTok(String x) {
+  if (x.startsWith('/') ||
+      x.startsWith('.') ||
+      x.startsWith('~') ||
+      x.contains('\\')) {
+    return true;
+  }
+  final slash = x.indexOf('/');
+  final colon = x.indexOf(':');
+  return colon >= 0 && (slash < 0 || colon < slash);
+}
+
+String _bareTok(String tok) =>
+    tok.toLowerCase().replaceFirst(RegExp(r'^[(@]+'), '');
+
 /// Слово команды: без пути, `.exe/.cmd/.bat/.com`, скобок, в нижнем регистре.
+/// Слитные флаги (`shutdown/s/t`) отрезаются по первому `/`.
 String _wordOf(String tok) {
-  var w = tok.toLowerCase().replaceFirst(RegExp(r'^[(@]+'), '');
-  w = w.split(RegExp(r'[\\/]')).last;
+  var w = _bareTok(tok);
+  if (_isPathTok(w)) {
+    w = w.split(RegExp(r'[\\/]')).last;
+  } else {
+    final s = w.indexOf('/');
+    if (s > 0) w = w.substring(0, s);
+  }
   return w.replaceFirst(RegExp(r'\.(exe|cmd|bat|com)$'), '');
 }
 
 int _headIndex(List<String> t) {
   var i = 0;
-  while (i < t.length - 1 && _prefixWords.contains(_wordOf(t[i]))) {
+  while (i < t.length - 1) {
+    final tok = t[i];
+    if (_envAssignRe.hasMatch(tok)) {
+      i++;
+      continue;
+    }
+    final w = _wordOf(tok);
+    if (w == 'start' && t[i + 1].toLowerCase() == '/b') {
+      i += 2;
+      continue;
+    }
+    if (!_prefixWords.contains(w)) break;
     i++;
+    if (_optArgPrefixWords.contains(w)) {
+      while (i < t.length - 1 && _prefixArgRe.hasMatch(t[i])) {
+        i++;
+      }
+    }
   }
   return i;
 }
@@ -111,19 +182,39 @@ int _headIndex(List<String> t) {
 List<String> _tokens(String part) =>
     part.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
 
-/// Часть команды в каноническом виде: первое слово без пути и `.exe`.
+/// Слова cmd: их `/x` — флаги, а не пути Git Bash.
+const _nativeWords = {
+  'rd', 'rmdir', 'del', 'erase', 'format', 'shutdown', 'cipher', 'reg', //
+  'sc', 'net', 'attrib', 'dir', 'taskkill', 'schtasks',
+};
+
+/// Часть команды в каноническом виде: первое слово без пути и `.exe`,
+/// слитные флаги отделены пробелом (`shutdown/s/t 0` → `shutdown /s/t 0`).
 String _canonPart(String part) {
   final t = _tokens(part);
   if (t.isEmpty) return '';
   final i = _headIndex(t);
-  return [_wordOf(t[i]), ...t.skip(i + 1)].join(' ');
+  final w = _wordOf(t[i]);
+  final rest = <String>[];
+  final bare = _bareTok(t[i]);
+  if (!_isPathTok(bare)) {
+    final s = bare.indexOf('/');
+    if (s > 0) rest.add(bare.substring(s));
+  }
+  rest.addAll(t.skip(i + 1));
+  final native = _nativeWords.contains(w);
+  return [
+    w,
+    for (final x in rest) native && _flagChainRe.hasMatch(x) ? x : _winTok(x),
+  ].join(' ');
 }
 
 /// Все части составной команды в каноническом виде (для проверок).
-List<String> _canonParts(String cmd) => splitCompound(_winPaths(normalizeCommand(cmd)))
-    .map(_canonPart)
-    .where((s) => s.isNotEmpty)
-    .toList();
+List<String> _canonParts(String cmd) =>
+    splitCompound(normalizeCommand(cmd))
+        .map(_canonPart)
+        .where((s) => s.isNotEmpty)
+        .toList();
 
 /// Результат проверки: либо правила, либо причина отказа.
 class RuleDecision {
@@ -229,7 +320,8 @@ class InstallRequest {
   /// Точное правило `Bash(<команда>)` — без `*`.
   final String rule;
 
-  /// «Всегда» можно (нельзя для npm, pip, python: у пакетов бывают скрипты).
+  /// «Всегда» можно (нельзя для npm, pip, python, winget: пакеты ставят
+  /// и запускают чужой код).
   final bool canAlways;
 }
 
@@ -252,7 +344,7 @@ const _wingetFlags = {
 /// Менеджеры пакетов и интерпретаторы: «Всегда» им нельзя.
 const _noAlwaysWords = {
   'python', 'python3', 'py', 'node', 'npm', 'npx', 'pip', 'pip3', 'pnpm', //
-  'yarn', 'deno', 'bun', 'ruby', 'perl', 'php',
+  'yarn', 'deno', 'bun', 'ruby', 'perl', 'php', 'winget',
 };
 
 InstallRequest? _make(String what, List<String> tokens) {
@@ -419,6 +511,22 @@ const catastrophicToolPatterns = [
   'Bash(gh secret*)',
   'Bash(cipher /w*)',
   'Bash(vssadmin*)',
+  // git: запись файлов, чужие программы, смена настроек, потеря работы
+  'Bash(git * --output*)',
+  'Bash(git * --no-index*)',
+  'Bash(git * --upload-pack*)',
+  'Bash(git * --receive-pack*)',
+  'Bash(git * -c *)',
+  'Bash(git -c *)',
+  'Bash(git commit * --*)',
+  'Bash(git branch * -D*)',
+  'Bash(git branch -D*)',
+  'Bash(git checkout -f*)',
+  'Bash(git checkout * -f*)',
+  'Bash(git switch --discard*)',
+  'Bash(git switch * --discard*)',
+  'Bash(gh run download * -D*)',
+  'Bash(gh run download * --dir*)',
   'AskUserQuestion',
 ];
 
@@ -454,7 +562,11 @@ enum RiskLevel { normal, dangerous, catastrophic }
 /// Результат классификации отказа в правах.
 class RiskInfo {
   const RiskInfo(this.level, this.what, this.shown,
-      {this.why = '', this.onceRule, this.alwaysRule, this.execCommand});
+      {this.why = '',
+      this.onceRule,
+      this.alwaysRule,
+      this.execCommand,
+      this.refusal});
 
   final RiskLevel level;
 
@@ -477,8 +589,16 @@ class RiskInfo {
   /// уйдёт директору. Только для Bash: катастрофа или спецсимволы.
   final String? execCommand;
 
+  /// Выполнить нельзя вообще (плитка показывает причину, кнопка «один раз»
+  /// не работает).
+  final String? refusal;
+
   bool get direct => execCommand != null;
 }
+
+const quotesRefusalText =
+    'AI Studio не выполняет команды с кавычками: попроси директора '
+    'написать команду без кавычек.';
 
 const catastrophicWhy =
     'Это может стереть диск, сломать Windows или стереть доступы. '
@@ -522,15 +642,12 @@ bool _isSafePathRule(String rule, {required bool once}) {
   return true;
 }
 
-bool _inDataDir(String winLower) {
-  final dd = _normPath(studioDataDir);
-  return dd.isNotEmpty && (winLower == dd || winLower.startsWith('$dd\\'));
-}
+bool _inDataDir(String path) =>
+    studioDataDir.trim().isNotEmpty && isPathInside(path, studioDataDir);
 
-bool _inAttachments(String winLower) {
-  final dd = _normPath(studioDataDir);
-  return dd.isNotEmpty && winLower.startsWith('$dd\\attachments\\');
-}
+bool _inAttachments(String path) =>
+    studioDataDir.trim().isNotEmpty &&
+    isPathInside(path, '$studioDataDir\\attachments');
 
 /// Точное правило «Всегда»: Bash(<вся команда>) обычного риска без
 /// спецсимволов, WebFetch(domain:<домен>) или Read/Edit(<путь>).
@@ -585,6 +702,54 @@ bool isSafeOnceRule(String rule) {
   return _toolNameRe.hasMatch(rule) && !_noBareRule.contains(rule);
 }
 
+/// Превращает путь в настоящий: без 8.3-имён, ссылок и junction.
+typedef PathResolver = String Function(String path);
+
+String _realPath(String p) {
+  try {
+    var cur = p;
+    final tail = <String>[];
+    for (var n = 0; n < 40; n++) {
+      if (FileSystemEntity.typeSync(cur) != FileSystemEntityType.notFound) {
+        final real = File(cur).resolveSymbolicLinksSync();
+        return tail.isEmpty ? real : '$real\\${tail.reversed.join('\\')}';
+      }
+      final i = cur.lastIndexOf('\\') > cur.lastIndexOf('/')
+          ? cur.lastIndexOf('\\')
+          : cur.lastIndexOf('/');
+      if (i < 3) return p; // дошли до корня диска
+      tail.add(cur.substring(i + 1));
+      cur = cur.substring(0, i);
+    }
+  } catch (_) {}
+  return p;
+}
+
+/// Резолвер путей. Тесты подменяют его своим.
+PathResolver pathResolver = _realPath;
+
+/// Путь [path] внутри папки [dir]: и как написано, и по настоящим путям
+/// (через [resolve], по умолчанию [pathResolver]). Регистр не важен.
+bool isPathInside(String path, String dir, {PathResolver? resolve}) {
+  bool inside(String a, String b) {
+    final n = _normPath(a);
+    final d = _normPath(b);
+    return d.isNotEmpty && (n == d || n.startsWith('$d\\'));
+  }
+
+  if (inside(path, dir)) return true;
+  final r = resolve ?? pathResolver;
+  String safe(String x) {
+    try {
+      return r(x);
+    } catch (_) {
+      return x;
+    }
+  }
+
+  return inside(safe(path), safe(dir));
+}
+
 String _normPath(String p) {
   var n = p.trim().toLowerCase().replaceAll('/', '\\');
   while (n.length > 1 && n.endsWith('\\')) {
@@ -593,15 +758,8 @@ String _normPath(String p) {
   return n;
 }
 
-bool _insideAny(String path, List<String> dirs) {
-  final n = _normPath(path);
-  for (final d in dirs) {
-    final dn = _normPath(d);
-    if (dn.isEmpty) continue;
-    if (n == dn || n.startsWith('$dn\\')) return true;
-  }
-  return false;
-}
+bool _insideAny(String path, List<String> dirs) =>
+    dirs.any((d) => d.trim().isNotEmpty && isPathInside(path, d));
 
 final _drivePathRe = RegExp('(?<![A-Za-z])[a-zA-Z]:[\\\\/][^\\s"\']*');
 final _cmdFlagRe = RegExp(r'^/[a-z0-9?:=,.-]{1,12}$');
@@ -622,7 +780,7 @@ final _secretPathRe = RegExp(r'\.ssh|\.env\b|id_rsa|id_ed25519|credentials'
 
 /// Удаление, форматирование и правка системы внутри обёрток.
 final _wrapDangerRe = RegExp(
-    r'(^|[\s;&|(=\\/])(rm|del|erase|rmdir|rd|remove-item|ri|format|diskpart|shutdown|bcdedit|vssadmin|cipher)(\.exe)?(?=$|[\s;&|)])'
+    r'(^|[\s;&|(=\\/])(rm|del|erase|rmdir|rd|remove-item|ri|format|diskpart|shutdown|bcdedit|vssadmin|cipher)(\.exe)?(?=$|[\s;&|)/])'
     r'|(^|[\s;&|(\\/])reg(\.exe)?\s+(delete|add)\b'
     r'|\s-(enc\w*|ec)(\s|$)'
     r'|rmtree|rmdirsync|rmsync|unlinksync|shutil\.|os\.remove|os\.system');
@@ -640,12 +798,20 @@ const _netDanger = {
   'start', 'stop', 'pause', 'continue', 'user', 'localgroup', 'use', 'share', //
 };
 
-bool _isRecursiveFlag(String t) =>
-    t == '--recursive' ||
-    t == '-r' ||
-    t.startsWith('-rec') ||
-    (RegExp(r'^-[a-z]{1,4}$').hasMatch(t) && t.contains('r')) ||
-    RegExp(r'^/s([/:]|$)').hasMatch(t);
+/// Флаг рекурсии: `-r`, `-rf`, `--recursive`, `-Recurse`, `/s`, `/q/s`,
+/// `/f/s/q` (слитные флаги cmd разбираются по частям).
+bool _isRecursiveFlag(String t) {
+  if (t == '--recursive' ||
+      t == '-r' ||
+      t.startsWith('-rec') ||
+      (RegExp(r'^-[a-z]{1,4}$').hasMatch(t) && t.contains('r'))) {
+    return true;
+  }
+  if (t.startsWith('/')) {
+    return t.substring(1).split('/').any((x) => x == 's' || x.startsWith('s:'));
+  }
+  return false;
+}
 
 /// Аргументы-пути (без флагов).
 List<String> _pathTokens(Iterable<String> toks) {
@@ -657,21 +823,30 @@ List<String> _pathTokens(Iterable<String> toks) {
       if (eq > 0 && eq < t.length - 1) out.add(t.substring(eq + 1));
       continue;
     }
-    if (_cmdFlagRe.hasMatch(t)) continue;
+    if (_cmdFlagRe.hasMatch(t) || _flagChainRe.hasMatch(t)) continue;
     out.add(t);
   }
   return out;
 }
 
 /// 0 — путь обычный, 1 — `..`, UNC, `~`, переменная; 2 — вне папок студии.
-int _pathKind(String t, List<String> dirs, bool pathCheck) {
+int _pathKind(String t, List<String> dirs, bool pathCheck,
+    {bool strict = false}) {
   final x = t.trim();
   if (x.isEmpty) return 0;
+  // 8.3-имена (`DAMIR~1`) и `$`/`%` прячут настоящий путь. Для Bash смотрим
+  // только то, что похоже на путь (`HEAD~1`, `%h` — не путь).
+  final pathLike = strict ||
+      x.contains('\\') ||
+      x.contains('/') ||
+      RegExp(r'^[a-z]:', caseSensitive: false).hasMatch(x);
   if (x.startsWith(r'\\') ||
       x.startsWith('//') ||
       x.startsWith('~') ||
       _envRefRe.hasMatch(x) ||
       _envVarRe.hasMatch(x) ||
+      (pathLike &&
+          (x.contains(r'$') || x.contains('%') || RegExp(r'~\d').hasMatch(x))) ||
       x.split(RegExp(r'[\\/]')).contains('..')) {
     return 1;
   }
@@ -747,6 +922,131 @@ bool _noAlways(List<String> canonParts) {
   return false;
 }
 
+const _gitSubs = {
+  'status', 'diff', 'log', 'show', 'add', 'commit', 'fetch', 'pull', 'merge', //
+  'switch', 'checkout', 'branch', 'worktree',
+};
+
+/// Флаги git, которые пишут файлы, запускают чужие программы или меняют
+/// настройки.
+const _gitBadFlags = [
+  '--output', '--no-index', '--upload-pack', '--receive-pack', '--exec', //
+  '--config', '--ext-diff', '--textconv', '--git-dir', '--work-tree',
+  '--open-files-in-pager',
+];
+
+const _gitBranchBadLong = [
+  '--delete', '--move', '--copy', '--force', '--set-upstream', //
+  '--unset-upstream', '--edit-description',
+];
+
+final _gitBranchBad = RegExp(r'^-[a-zA-Z]*[dDmMcCf][a-zA-Z]*$');
+final _gitCommitFlag = RegExp(r'^-[mqa]+$');
+
+bool _gitSafe(List<String> t) {
+  if (t.length < 2 || !_gitSubs.contains(t[1])) return false;
+  final sub = t[1];
+  final args = t.skip(2).toList();
+  for (final a in args) {
+    if (a == '-c' || _gitBadFlags.any(a.startsWith)) return false;
+    if ((sub == 'fetch' || sub == 'pull' || sub == 'merge') &&
+        (a.contains('::') ||
+            a.contains('://') ||
+            (a.contains('@') && a.contains(':')))) {
+      return false;
+    }
+  }
+  switch (sub) {
+    case 'commit':
+      // только -m / -q / -a; после -m идёт текст сообщения
+      for (var i = 0; i < args.length; i++) {
+        final a = args[i];
+        if (!a.startsWith('-')) continue;
+        if (!_gitCommitFlag.hasMatch(a)) return false;
+        if (a.endsWith('m') && i + 1 < args.length) i++;
+      }
+      return true;
+    case 'add':
+      return !args.any((a) => a == '-f' || a == '--force');
+    case 'branch':
+      return !args.any((a) =>
+          _gitBranchBadLong.any(a.startsWith) ||
+          (!a.startsWith('--') && _gitBranchBad.hasMatch(a)));
+    case 'checkout':
+    case 'switch':
+      return !args.any((a) =>
+          a == '-f' ||
+          a == '--force' ||
+          a == '-b' || // команда уже в нижнем регистре: и -B
+          a == '-c' || // и -C
+          a == '--force-create' ||
+          a == '--orphan' ||
+          a.startsWith('--discard') ||
+          a == '--' ||
+          a == '.' ||
+          a == '--theirs' ||
+          a == '--ours' ||
+          a == '-p' ||
+          a == '--patch');
+    case 'worktree':
+      return args.isNotEmpty && (args.first == 'list' || args.first == 'add');
+  }
+  return true;
+}
+
+const _studioScripts = {
+  'scripts/ci_status.py', 'scripts/status.py', 'scripts/lessons.py', //
+};
+
+const _findBad = {
+  '-delete', '-exec', '-execdir', '-ok', '-okdir', '-fprint', '-fprint0', //
+  '-fprintf', '-fls',
+};
+
+/// Известная безопасная команда (п. 6): всё остальное — «опасно».
+bool _isKnownSafe(List<String> t) {
+  final w = t.first;
+  final sub = t.length > 1 ? t[1] : '';
+  switch (w) {
+    case 'ls':
+    case 'dir':
+    case 'cat':
+    case 'type':
+    case 'echo':
+    case 'where':
+    case 'findstr':
+    case 'head':
+    case 'tail':
+    case 'wc':
+    case 'pwd':
+    case 'cd':
+    case 'tree':
+      return true;
+    case 'find':
+      return !t.skip(1).any(_findBad.contains);
+    case 'git':
+      return _gitSafe(t);
+    case 'gh':
+      return t.length >= 3 &&
+          (sub == 'run' || sub == 'pr') &&
+          (t[2] == 'list' || t[2] == 'view');
+    case 'flutter':
+      return sub == 'analyze' ||
+          sub == 'test' ||
+          (sub == 'pub' && t.length == 3 && t[2] == 'get');
+    case 'dart':
+      return sub == 'analyze' || sub == 'format' || sub == 'test';
+    case 'npm':
+      return (t.length == 2 && sub == 'test') ||
+          (t.length == 3 && sub == 'run' && t[2] == 'build');
+    case 'python':
+    case 'python3':
+    case 'py':
+      return t.length == 2 && _studioScripts.contains(sub.replaceAll('\\', '/'));
+  }
+  return false;
+}
+
 RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
   final toks = part.split(' ');
   final w = toks.first;
@@ -759,6 +1059,8 @@ RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
       'Остановка или запуск службы может отключить сеть, защиту или саму систему.';
   const innerWhy =
       'Внутри может быть любая команда, и её не проверить заранее.';
+  final redirected = part.contains('>') || part.contains('<');
+  final known = !redirected && _isKnownSafe(toks);
 
   if (w == 'format') return cat('форматировать диск');
   if (w == 'diskpart') return cat('управлять дисками и разделами');
@@ -853,6 +1155,18 @@ RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
     return dan('изменить вход или секреты GitHub',
         'Это касается доступа к аккаунту и ключей.');
   }
+  // Удалитель, format, shutdown или reg в любой позиции (`if exist x del y`,
+  // `x del /s y`): минимум «опасно», с рекурсией или путём вне студии —
+  // «катастрофа».
+  if (!known && _wrapDangerRe.hasMatch(part)) {
+    final rest = toks.skip(1);
+    if (rest.any(_isRecursiveFlag) ||
+        _pathTokens(rest).any((t) => _deleteTargetOutside(t, dirs))) {
+      return cat('удалить или сломать файлы вне папок студии');
+    }
+    return dan('удалить, форматировать или выключить',
+        'Внутри есть команда удаления, форматирования или выключения.');
+  }
   if (part.contains(r'$(') || part.contains('`')) {
     return dan('выполнить команду со вложенной командой', innerWhy);
   }
@@ -871,6 +1185,15 @@ RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
           'Директор тронет файлы, которые не относятся к проектам студии.');
     }
   }
+  if (redirected) {
+    return dan('записать вывод в файл или читать ввод из файла',
+        'Команда может перезаписать любой файл, до которого дотянется.');
+  }
+  if (!known) {
+    return dan('выполнить незнакомую команду',
+        'AI Studio не знает эту команду и не может проверить заранее, '
+            'что она сделает.');
+  }
   return RiskInfo(RiskLevel.normal, _describeNormal(w, sub), part);
 }
 
@@ -879,7 +1202,11 @@ RiskInfo _worse(RiskInfo a, RiskInfo? b) =>
 
 RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck) {
   final cmd = raw.trim();
-  final shown = sanitizeForDisplay(cmd);
+  final codes = hiddenCodes(raw); // до trim: он съедает NBSP по краям
+  final hidden = codes.isNotEmpty;
+  final shown = hidden
+      ? '${sanitizeForDisplay(cmd)}\n⚠ скрытые символы в команде: $codes'
+      : sanitizeForDisplay(cmd);
   final nFull = _winPaths(normalizeCommand(cmd));
   final nBack = nFull.replaceAll('/', '\\');
   final parts = _canonParts(cmd);
@@ -900,6 +1227,14 @@ RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck) {
     }
   }
   var worst = best ?? RiskInfo(RiskLevel.normal, 'выполнить команду', shown);
+  if (hidden) {
+    worst = _worse(
+        worst,
+        RiskInfo(RiskLevel.dangerous, 'выполнить команду со скрытыми символами',
+            shown,
+            why: 'Невидимые символы ($codes) могут прятать настоящий смысл '
+                'команды: то, что видно, может быть не тем, что выполнится.'));
+  }
 
   RiskInfo cat(String what, [String why = catastrophicWhy]) =>
       RiskInfo(RiskLevel.catastrophic, what, shown, why: why);
@@ -912,6 +1247,16 @@ RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck) {
   if (dd.isNotEmpty) {
     scrub = scrub.replaceAll('$dd\\attachments', '');
     dataTouched = scrub.contains(dd);
+    if (!dataTouched) {
+      // 8.3-имена, ссылки и junction: сравниваем настоящие пути
+      for (final m in _drivePathRe.allMatches(nFull)) {
+        final pth = m.group(0)!;
+        if (_inDataDir(pth) && !_inAttachments(pth)) {
+          dataTouched = true;
+          break;
+        }
+      }
+    }
   }
   if (RegExp(r'appdata\S*pult-studii').hasMatch(scrub)) dataTouched = true;
   if (dataTouched) {
@@ -945,14 +1290,23 @@ RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck) {
   }
 
   final level = worst.level;
-  final hidden = _invisibleRe.hasMatch(cmd) || cmd.contains('\t');
   final multiline = cmd.contains('\n') || cmd.contains('\r');
-  final direct = level == RiskLevel.catastrophic || hidden || _cmdMeta.hasMatch(cmd);
-  final exec = direct && !multiline && cmd.isNotEmpty
+  final direct = level == RiskLevel.catastrophic ||
+      hidden ||
+      cmd.contains('\t') ||
+      _cmdMeta.hasMatch(cmd);
+  var exec = direct && !multiline && cmd.isNotEmpty
       ? cmd.replaceAll(_invisibleRe, '').replaceAll('\t', ' ')
       : null;
+  // Кавычки ломаются при передаче в cmd.exe (экранирование Dart): не выполняем.
+  String? refusal;
+  if (exec != null && exec.contains('"')) {
+    exec = null;
+    refusal = quotesRefusalText;
+  }
   return RiskInfo(level, worst.what, shown,
       why: worst.why,
+      refusal: refusal,
       onceRule: !direct && cmd.length <= 3000 ? 'Bash($cmd)' : null,
       alwaysRule: level == RiskLevel.normal &&
               !direct &&
@@ -1065,8 +1419,8 @@ RiskInfo _classifyFile(String tool, Map<String, dynamic> input,
   final shown = sanitizeForDisplay('$tool ${raw is String ? raw : ''}'.trim());
   final win = _absWin(path, dirs);
   final lower = _normPath(win ?? path);
-  final inData = win != null && _inDataDir(lower);
-  final attach = inData && _inAttachments(lower);
+  final inData = win != null && _inDataDir(win);
+  final attach = inData && _inAttachments(win);
   if (inData && write) {
     return RiskInfo(
         RiskLevel.catastrophic, 'менять данные AI Studio', shown,
@@ -1077,7 +1431,7 @@ RiskInfo _classifyFile(String tool, Map<String, dynamic> input,
   final rule = ruleP == null ? null : '${write ? 'Edit' : 'Read'}($ruleP)';
   final secret = !attach && _secretPathRe.hasMatch(lower);
   final special = path.isNotEmpty &&
-      (_pathKind(path, dirs, false) == 1 || win == null);
+      (_pathKind(path, dirs, false, strict: true) == 1 || win == null);
   final outside = pathCheck && (win == null || !_insideAny(win, dirs));
   final what = write ? 'изменить файл' : 'прочитать файл или папку';
   if (inData && !attach) {
@@ -1126,8 +1480,8 @@ RiskInfo classifyRisk(String tool, Map<String, dynamic> input,
     {List<String> studioDirs = const [], bool pathCheck = true}) {
   if (tool == 'Bash') {
     final c = input['command'];
-    final cmd = c is String ? c.trim() : '';
-    if (cmd.isEmpty) {
+    final cmd = c is String ? c : '';
+    if (cmd.trim().isEmpty) {
       return const RiskInfo(RiskLevel.normal, 'выполнить команду', 'Bash');
     }
     return _classifyBash(cmd, studioDirs, pathCheck);
@@ -1152,9 +1506,11 @@ RiskInfo classifyRisk(String tool, Map<String, dynamic> input,
   if (_fileTools.contains(tool)) {
     return _classifyFile(tool, input, studioDirs, pathCheck);
   }
-  // Task, mcp__*, прочие: показываем весь ввод, «Всегда» нет.
-  return RiskInfo(RiskLevel.normal, 'использовать инструмент $tool',
+  // Task, mcp__*, прочие: показываем весь ввод; только с галочкой, «Всегда» нет.
+  return RiskInfo(RiskLevel.dangerous, 'использовать инструмент $tool',
       _jsonShown(tool, input),
+      why: 'Инструмент может запустить другого агента или внешнюю программу, '
+          'и заранее не видно, что именно он сделает.',
       onceRule: _toolNameRe.hasMatch(tool) && !_noBareRule.contains(tool)
           ? tool
           : null);

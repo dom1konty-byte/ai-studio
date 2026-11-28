@@ -68,7 +68,7 @@ void main() {
             '--disallowedTools',
             'AskUserQuestion',
             '--allowedTools',
-            'Bash(python scripts/*)'
+            'Bash(python scripts/ci_status.py)'
           ]));
       final next = ClaudeRunner.buildArgs(
           prompt: 'да', sessionId: _sid, allowedTools: const ['X']);

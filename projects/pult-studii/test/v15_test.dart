@@ -197,7 +197,7 @@ void main() {
       expect(parseInstall('npm i left-pad')!.rule, 'Bash(npm i left-pad)');
       expect(parseInstall('npm i left-pad')!.canAlways, isFalse);
       expect(parseInstall('pip install requests')!.canAlways, isFalse);
-      expect(parseInstall('winget install Git.Git')!.canAlways, isTrue);
+      expect(parseInstall('winget install Git.Git')!.canAlways, isFalse);
     });
   });
 
@@ -356,15 +356,29 @@ void main() {
         'flutter test',
         'ls build',
         'dir',
+        'npm run build',
+        'type C:\\ai\\README.md',
+        'echo hi',
+        'gh run list',
+        'git diff --stat',
+      ]) {
+        expect(bash(c), RiskLevel.normal, reason: c);
+      }
+    });
+
+    test('незнакомые команды — «опасно» (инверсия)', () {
+      for (final c in [
         'Get-Service',
         'sc query wuauserv',
         'winget install --id Git.Git -e',
         'mkdir out',
-        'npm run build',
-        'type C:\\ai\\README.md',
         'git clone https://github.com/x/y',
+        'setx PATH x',
+        'git push origin alpha',
+        'python scripts/merge_pr.py',
+        'npm run foo',
       ]) {
-        expect(bash(c), RiskLevel.normal, reason: c);
+        expect(bash(c), RiskLevel.dangerous, reason: c);
       }
     });
 
@@ -549,6 +563,7 @@ void main() {
       expect(m.kind, MsgKind.ask);
       expect(m.risk!.onceRule, isNull);
       expect(m.risk!.execCommand, 'dir > out.txt');
+      expect(m.risk!.level, RiskLevel.dangerous); // перенаправление
       final before = proc.started.length;
       await chat.allowAskAlways(m);
       expect(state.allowedTools('alpha'), isEmpty);
@@ -557,6 +572,8 @@ void main() {
       expect(proc.started.length, before);
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowAskOnce(m);
+      expect(cmdRuns(proc), isEmpty); // опасное — без галочки нельзя
+      await chat.allowAskOnce(m, ack: true);
       final runs = cmdRuns(proc);
       expect(runs, hasLength(1));
       expect(runs.single.sublist(1), ['/d', '/s', '/c', 'dir > out.txt']);
@@ -615,7 +632,7 @@ void main() {
           ? ProcResult(0, 'x' * 9000)
           : const ProcResult(0);
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
-      await chat.allowAskOnce(chat.messages.last);
+      await chat.allowAskOnce(chat.messages.last, ack: true);
       final prompt = proc.started.last[2];
       final out = prompt.substring(prompt.indexOf('Вывод: ') + 7);
       expect(out.length, lessThanOrEqualTo(4000));
@@ -682,11 +699,14 @@ void main() {
       final m = chat.messages.last;
       expect(m.risk!.shown, contains('сделай что-то'));
       expect(m.risk!.alwaysRule, isNull);
+      expect(m.risk!.level, RiskLevel.dangerous);
       await chat.allowAskAlways(m);
       expect(state.allowedTools('alpha'), isEmpty);
       expect(m.resolved, isFalse);
+      await chat.allowAskOnce(m); // без галочки нельзя
+      expect(m.resolved, isFalse);
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
-      await chat.allowAskOnce(m);
+      await chat.allowAskOnce(m, ack: true);
       expect(proc.started.last, contains('Task'));
     });
   });

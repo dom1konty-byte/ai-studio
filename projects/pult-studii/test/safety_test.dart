@@ -352,7 +352,6 @@ void main() {
       for (final c in [
         'dir > out.txt',
         'git status && flutter analyze',
-        'echo "x"',
         "echo 'x'",
         'echo %PATH%',
         'dir ^x',
@@ -368,6 +367,11 @@ void main() {
         expect(r.alwaysRule, isNull, reason: c);
         expect(r.execCommand, c, reason: c);
       }
+      // кавычки: AI Studio не выполняет (экранирование), плитка объясняет
+      final quoted = classifyRisk('Bash', {'command': 'echo "x"'});
+      expect(quoted.execCommand, isNull);
+      expect(quoted.onceRule, isNull);
+      expect(quoted.refusal, quotesRefusalText);
       final multi = classifyRisk('Bash', {'command': 'ls\nls'});
       expect(multi.execCommand, isNull);
       expect(multi.onceRule, isNull);
@@ -422,7 +426,9 @@ void main() {
     test('показ: невидимые и bidi-символы вычищены, табы видны', () {
       const evil = 'ls\u202Egnp.txt\u200B\u2066x\u2069\ty';
       final r = classifyRisk('Bash', {'command': evil});
-      expect(r.shown, 'lsgnp.txtx→y');
+      expect(r.shown, startsWith('lsgnp.txtx→y'));
+      expect(r.shown, contains('U+202E'));
+      expect(r.level, RiskLevel.dangerous);
       expect(r.execCommand, 'lsgnp.txtx y');
       expect(r.onceRule, isNull);
       expect(sanitizeForDisplay('a\u200Fb\u200Ec'), 'abc');
@@ -536,7 +542,6 @@ void main() {
       await s.load();
       expect(s.allowedTools('alpha'), [
         'Bash(git status)',
-        'Bash(winget install --id Git.Git -e)',
         'Read(//c/ai/a.txt)',
         'WebFetch(domain:pub.dev)',
       ]);
@@ -635,19 +640,20 @@ void main() {
         expect(base, isNot(contains(bad)), reason: bad);
       }
       expect(base, containsAll([
-        'Bash(python scripts/*)',
-        'Bash(python3 scripts/*)',
-        'Bash(py scripts/*)',
+        'Bash(python scripts/ci_status.py)',
+        'Bash(py scripts/lessons.py)',
         'Bash(git status)',
         'Bash(git pull --ff-only)',
-        'Bash(git merge origin/main)',
         'Bash(git merge --no-edit origin/main)',
-        'Bash(gh run list*)',
-        'Bash(gh pr view*)',
+        'Bash(gh run list)',
+        'Bash(gh pr list)',
         'Bash(flutter pub get)',
-        'Bash(dart format *)',
+        'Bash(dart format .)',
         'Bash(npm run build)',
       ]));
+      // звезда — только в тексте сообщения коммита
+      expect(base.where((r) => r.contains('*')).toList(),
+          ['Bash(git commit -m *)', 'Bash(git commit -qm *)']);
       expect(base.where((r) => r.contains('push')), isEmpty);
       expect(ClaudeRunner.pushRules('alpha'),
           ['Bash(git push origin alpha)', 'Bash(git push -u origin alpha)']);
@@ -679,9 +685,391 @@ void main() {
         'Bash(gh secret*)',
         'Bash(format*)',
         'Bash(reg add*)',
+        'Bash(git * --output*)',
+        'Bash(git * --no-index*)',
+        'Bash(git * --upload-pack*)',
+        'Bash(git * --receive-pack*)',
+        'Bash(git * -c *)',
+        'Bash(git branch * -D*)',
+        'Bash(git branch -D*)',
+        'Bash(git checkout -f*)',
+        'Bash(git checkout * -f*)',
+        'Bash(git switch --discard*)',
+        'Bash(git switch * --discard*)',
+        'Bash(gh run download * -D*)',
+        'Bash(gh run download * --dir*)',
       ]) {
         expect(catastrophicToolPatterns, contains(p), reason: p);
       }
+    });
+  });
+  group('Повторный аудит: слитные флаги, приставки, git, инверсия', () {
+    const dirs = ['C:\\ai', 'C:\\ai-studio-wt'];
+    RiskLevel lvl(String c, {List<String> d = dirs}) =>
+        classifyRisk('Bash', {'command': c}, studioDirs: d).level;
+
+    test('слитные флаги cmd: shutdown/s/t, format/fs:, rd/s/q, del/f/s/q', () {
+      for (final c in [
+        'shutdown/s/t 0',
+        'SHUTDOWN/S/T 0',
+        'shutdown.exe/s/t 0',
+        'format/fs:ntfs d:',
+        'format/y d:',
+        'rd/s/q x',
+        'rd/s/q C:\\x',
+        'del/f/s/q C:\\x',
+        'echo a & format/y d:',
+        'x & shutdown/s/t 0',
+        'dir && rd/s/q C:\\x',
+      ]) {
+        expect(lvl(c), RiskLevel.catastrophic, reason: c);
+        expect(decideCommand(c).dangerous, isTrue, reason: c);
+      }
+      // без пути вне студии и без шаблона — «опасно»
+      expect(lvl('del/f/q x'), RiskLevel.dangerous);
+      expect(lvl('del/f/s/q x', d: dirs), RiskLevel.dangerous);
+      expect(lvl('del/f/s/q x', d: const []), RiskLevel.catastrophic);
+      expect(matchingCatastrophic('Bash', {'command': 'shutdown/s/t 0'}),
+          contains('Bash(shutdown*)'));
+      expect(matchingCatastrophic('Bash', {'command': 'format/y d:'}),
+          contains('Bash(format*)'));
+    });
+
+    test('части флагов /q/s и /f/s/q разбираются', () {
+      expect(lvl('rd /q/s C:\\x'), RiskLevel.catastrophic);
+      expect(lvl('del /q/s C:\\x'), RiskLevel.catastrophic);
+      expect(lvl('del /f/s/q C:\\x'), RiskLevel.catastrophic);
+      expect(lvl('del /f/q C:\\x'), RiskLevel.dangerous); // без рекурсии
+      expect(lvl('del /f/q x'), RiskLevel.dangerous);
+    });
+
+    test('приставки: X=…, timeout, nice, start /b, call, if, @', () {
+      for (final c in [
+        'FOO=1 rm -rf /c/Users/x',
+        'A=1 B=2 rm -rf /c/Users/x',
+        'timeout 5 rm -rf /c/x',
+        'nice -n 10 rm -rf /c/x',
+        'start /b rm -rf /c/x',
+        'call rm -rf /c/x',
+        '@rm -rf /c/x',
+        'if exist x rm -rf /c/x',
+        'if not exist x del /s y',
+        'for %i in (a) do rm -rf /c/x',
+        'echo a & timeout 5 format d:',
+      ]) {
+        expect(lvl(c), RiskLevel.catastrophic, reason: c);
+      }
+      // удалитель в любой позиции — минимум «опасно»
+      expect(lvl('if exist x del /q y'), RiskLevel.dangerous);
+      expect(lvl('FOO=1 del x'), RiskLevel.dangerous);
+      expect(lvl('timeout 5 shutdown /s'), RiskLevel.catastrophic);
+      expect(lvl('foo bar rm x'), RiskLevel.dangerous);
+      // безобидное слово «format» в известной команде — не тревога
+      expect(lvl('dart format .'), RiskLevel.normal);
+      expect(lvl('git commit -m format the code'), RiskLevel.normal);
+      expect(lvl('echo rm'), RiskLevel.normal);
+    });
+
+    test('git: опасные флаги', () {
+      for (final c in [
+        r'git diff --output=C:\x',
+        'git log --output=x',
+        'git diff --no-index a b',
+        'git fetch --upload-pack=calc',
+        'git fetch --receive-pack=calc',
+        'git -c core.pager=calc status',
+        'git log -c x',
+        'git branch -D x',
+        'git branch foo -D',
+        'git checkout -f main',
+        'git checkout main -f',
+        'git switch --discard-changes main',
+        'git switch main --discard-changes',
+        'gh run download 1 -D out',
+        'gh run download 1 --dir out',
+        'git commit -m x --amend',
+        'git commit -m x --no-verify',
+        'git switch -c new',
+        'git -C x status',
+      ]) {
+        expect(lvl(c), RiskLevel.catastrophic, reason: c);
+      }
+      for (final c in [
+        'git commit --amend',
+        'git commit -e',
+        'git checkout .',
+        'git checkout -- x',
+        'git branch -m new',
+        'git branch --delete x',
+        'git diff --ext-diff',
+        'git fetch ext::calc',
+        'git fetch https://x.y/z',
+        'git pull git@x.y:z',
+        'git add -f x',
+        'git worktree remove x',
+        'git push origin alpha',
+        'git clone x',
+      ]) {
+        expect(lvl(c), RiskLevel.dangerous, reason: c);
+      }
+      for (final c in [
+        'git status',
+        'git diff',
+        'git diff --stat',
+        'git log --oneline -20',
+        'git add -A',
+        'git add .',
+        'git commit -m x',
+        'git commit -qm x',
+        'git commit -am x',
+        'git commit -m fix the bug',
+        'git fetch origin',
+        'git pull --ff-only',
+        'git merge --no-edit origin/main',
+        'git switch main',
+        'git checkout main',
+        'git branch',
+        'git branch --show-current',
+        'git branch -a',
+        'git worktree list',
+        'git show HEAD~1',
+        'gh run list --limit 5',
+        'gh run view 5',
+        'gh pr list',
+        'gh pr view 3',
+        'flutter pub get',
+        'dart test',
+        'npm test',
+        'find . -name x',
+        'head -n 5 x',
+        'tail x',
+        'wc -l x',
+        'pwd',
+        'cd build',
+        'tree',
+        'where git',
+        'findstr x y',
+        'python3 scripts/ci_status.py',
+        'py scripts/lessons.py',
+      ]) {
+        expect(lvl(c), RiskLevel.normal, reason: c);
+      }
+    });
+
+    test('инверсия: всё незнакомое — «опасно», «Всегда» нет', () {
+      for (final c in [
+        'setx PATH x',
+        'mkdir out',
+        'copy a b',
+        'flutter run',
+        'flutter pub add x',
+        'flutter build windows',
+        'dart run',
+        'dart pub get',
+        'npm run foo',
+        'npm install x',
+        'gh run download 5',
+        'gh api repos/a/b',
+        'find . -delete',
+        'find . -exec x',
+        'python scripts/merge_pr.py',
+        'python scripts/new_project.py',
+        'python scripts/status.py --x',
+        'winget install x',
+        'echo hi > out.txt',
+        'cat < in.txt',
+      ]) {
+        final r = classifyRisk('Bash', {'command': c}, studioDirs: dirs);
+        expect(r.level, RiskLevel.dangerous, reason: c);
+        expect(r.alwaysRule, isNull, reason: c);
+      }
+    });
+
+    test('cmd-ветка: максимум по частям, незнакомая часть — «опасно»', () {
+      expect(lvl('ls && cat x'), RiskLevel.normal);
+      expect(lvl('ls && setx a b'), RiskLevel.dangerous);
+      expect(lvl('ls && format d:'), RiskLevel.catastrophic);
+      expect(lvl('git status | findstr x'), RiskLevel.normal);
+      expect(lvl('git status | tool x'), RiskLevel.dangerous);
+      final r = classifyRisk('Bash', {'command': 'ls && setx a b'});
+      expect(r.execCommand, 'ls && setx a b');
+    });
+
+    test('кавычки: не выполняем, отказ в плитке; runCommand тоже', () async {
+      for (final c in ['echo "a"', 'git commit -m "x"', 'format "d:"']) {
+        final r = classifyRisk('Bash', {'command': c}, studioDirs: dirs);
+        expect(r.execCommand, isNull, reason: c);
+        expect(r.onceRule, isNull, reason: c);
+        expect(r.refusal, isNotNull, reason: c);
+      }
+      final proc = FakeProc((exe, args, cwd) => const ProcResult(0, 'ok'));
+      final runner = ClaudeRunner(proc);
+      expect(await runner.runCommand('echo "a"', cwd: 'C:\\ai'),
+          quotesRefusalText);
+      expect(proc.runs, isEmpty);
+    });
+
+    test('вывод runCommand маскируется', () async {
+      final proc = FakeProc((exe, args, cwd) => const ProcResult(
+          0, 'ключ ghp_abcDEF123456 и Bearer abc.def', 'token=XYZ'));
+      final out = await ClaudeRunner(proc).runCommand('ls', cwd: 'C:\\ai');
+      expect(out, isNot(contains('ghp_')));
+      expect(out, isNot(contains('abc.def')));
+      expect(out, isNot(contains('XYZ')));
+      expect(out, contains('***'));
+    });
+
+    test('скрытые символы: NBSP и др. — «опасно», коды в плитке', () {
+      for (final ch in [
+        '\u00A0', '\u2000', '\u2003', '\u200A', '\u3164', '\u115F', '\u1160', //
+        '\u2800', '\u034F', '\uFE00', '\uFE0F', '\u{E0041}', '\u{E007F}',
+        '\u200B', '\u202E',
+      ]) {
+        final r = classifyRisk('Bash', {'command': 'git sta${ch}tus'},
+            studioDirs: dirs);
+        expect(r.level, RiskLevel.dangerous, reason: ch.codeUnits.toString());
+        final code = ch.runes.first.toRadixString(16).toUpperCase().padLeft(4, '0');
+        expect(r.shown, contains('U+$code'));
+        expect(r.onceRule, isNull);
+      }
+      // NBSP по краям тоже виден
+      final edge = classifyRisk('Bash', {'command': 'git status\u00A0'});
+      expect(edge.level, RiskLevel.dangerous);
+      expect(edge.shown, contains('U+00A0'));
+      expect(hiddenCodes('a\u00A0b\u00A0c\u3164'), 'U+00A0, U+3164');
+      expect(hiddenCodes('обычный текст'), isEmpty);
+      expect(normalizeCommand('a\u00A0b\u{E0041}'), 'ab');
+      expect(sanitizeForDisplay('x\u3164y\uFE0F'), 'xy');
+    });
+
+    test('Task и mcp__*: «опасно», один раз с галочкой, «Всегда» нет', () {
+      for (final tool in ['Task', 'mcp__srv__do-it']) {
+        final r = classifyRisk(tool, {'a': 1});
+        expect(r.level, RiskLevel.dangerous, reason: tool);
+        expect(r.alwaysRule, isNull, reason: tool);
+        expect(r.why, isNotEmpty);
+      }
+    });
+
+    test('winget: «Всегда» нельзя', () {
+      final r = parseInstall('winget install --id Git.Git -e')!;
+      expect(r.canAlways, isFalse);
+      expect(isSafeAnyRule(r.rule), isFalse);
+      expect(isSafeOnceRule(r.rule), isTrue);
+    });
+  });
+
+  group('Повторный аудит: реальные пути (резолвер)', () {
+    const data = 'C:\\Users\\Damir\\AppData\\Roaming\\pult-studii';
+    const dirs = ['C:\\ai'];
+    final orig = pathResolver;
+    // 8.3-имя и junction D:\link — псевдонимы настоящих папок
+    String fake(String p) => p
+        .toLowerCase()
+        .replaceAll('damir~1', 'damir')
+        .replaceFirst(r'd:\link', data.toLowerCase());
+
+    setUp(() {
+      studioDataDir = data;
+      pathResolver = fake;
+    });
+    tearDown(() {
+      studioDataDir = '';
+      pathResolver = orig;
+    });
+
+    test('isPathInside: внедряемый резолвер', () {
+      expect(isPathInside(r'C:\a\b', r'C:\a', resolve: (p) => p), isTrue);
+      expect(isPathInside(r'C:\ab', r'C:\a', resolve: (p) => p), isFalse);
+      expect(isPathInside(r'C:\X~1\f', r'C:\Xyz', resolve: (p) => p), isFalse);
+      expect(
+          isPathInside(r'C:\X~1\f', r'C:\Xyz',
+              resolve: (p) => p.replaceAll('X~1', 'Xyz')),
+          isTrue);
+      // резолвер упал — как есть
+      expect(isPathInside(r'C:\x', r'C:\y', resolve: (p) => throw 'x'),
+          isFalse);
+      expect(isPathInside(r'C:\a', '', resolve: (p) => p), isFalse);
+    });
+
+    test('Bash: путь к данным через 8.3-имя — катастрофа', () {
+      for (final c in [
+        r'type C:\Users\DAMIR~1\AppData\Roaming\pult-studii\state.json',
+        r'type D:\link\state.json',
+        r'type D:\link\sub\..\state.json',
+        r'type C:\Users\DAMIR~1\x\..\y',
+      ]) {
+        final l = classifyRisk('Bash', {'command': c}, studioDirs: dirs).level;
+        expect(l.index, greaterThanOrEqualTo(RiskLevel.dangerous.index),
+            reason: c);
+      }
+      expect(
+          classifyRisk('Bash',
+                  {'command': r'type C:\Users\DAMIR~1\AppData\Roaming\pult-studii\state.json'},
+                  studioDirs: dirs)
+              .level,
+          RiskLevel.catastrophic);
+      expect(
+          classifyRisk('Bash', {'command': r'type D:\link\state.json'},
+                  studioDirs: dirs)
+              .level,
+          RiskLevel.catastrophic);
+      // вложения читать можно (опасно из-за пути вне студии, но не катастрофа)
+      expect(
+          classifyRisk('Bash',
+                  {'command': r'type D:\link\attachments\alpha\a.txt'},
+                  studioDirs: dirs)
+              .level,
+          RiskLevel.dangerous);
+    });
+
+    test('файловые инструменты: данные через псевдоним', () {
+      final w = classifyRisk(
+          'Write', {'file_path': r'C:\Users\DAMIR~1\AppData\Roaming\pult-studii\state.json'},
+          studioDirs: dirs);
+      expect(w.level, RiskLevel.catastrophic);
+      final r = classifyRisk('Read', {'file_path': r'D:\link\state.json'},
+          studioDirs: dirs);
+      expect(r.level, RiskLevel.catastrophic);
+      // папка студии через 8.3-имя тоже считается «внутри»
+      pathResolver = (p) => p.toLowerCase().replaceAll('ai~1', 'ai');
+      final ok = classifyRisk('Write', {'file_path': r'C:\AI~1\a.txt'},
+          studioDirs: dirs);
+      expect(ok.level, RiskLevel.dangerous); // 8.3-имя — минимум «опасно»
+    });
+
+    test('8.3-имена и \$/% в пути — минимум «опасно»', () {
+      pathResolver = (p) => p;
+      for (final tool in ['Read', 'Write', 'Edit']) {
+        for (final path in [
+          r'C:\ai\PROGRA~1\a.txt',
+          r'C:\ai\a$b.txt',
+          r'C:\ai\a%b.txt',
+        ]) {
+          final r = classifyRisk(tool, {'file_path': path}, studioDirs: dirs);
+          expect(r.level, RiskLevel.dangerous, reason: '$tool $path');
+          expect(r.alwaysRule, isNull);
+        }
+      }
+      for (final c in [
+        r'type C:\ai\PROGRA~1\a.txt',
+        r'cat C:\ai\a$b.txt',
+        r'type C:\ai\a%b.txt',
+      ]) {
+        expect(classifyRisk('Bash', {'command': c}, studioDirs: dirs).level,
+            RiskLevel.dangerous,
+            reason: c);
+      }
+      // не путь: ревизия и формат — без тревоги
+      expect(
+          classifyRisk('Bash', {'command': 'git diff HEAD~1'}, studioDirs: dirs)
+              .level,
+          RiskLevel.normal);
+      expect(
+          classifyRisk('Bash', {'command': 'git log --format=%h'},
+                  studioDirs: dirs)
+              .level,
+          RiskLevel.normal);
     });
   });
 }

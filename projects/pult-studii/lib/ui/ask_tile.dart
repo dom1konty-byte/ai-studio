@@ -41,7 +41,7 @@ class _AskTileState extends State<AskTile> {
     final confirmed = level == RiskLevel.normal ||
         (level == RiskLevel.dangerous && _ack) ||
         (level == RiskLevel.catastrophic && _typedYes);
-    final canOnce = !disabled && confirmed;
+    final canOnce = !disabled && confirmed && risk.refusal == null;
     final title = level == RiskLevel.catastrophic
         ? 'Директор хочет (очень опасно): ${risk.what}'
         : level == RiskLevel.dangerous
@@ -68,6 +68,12 @@ class _AskTileState extends State<AskTile> {
                 'Эту команду выполнит сама AI Studio, один раз, в папке '
                 'проекта. Директор получит её вывод.',
                 style: Rubka.body(size: 13, color: Rubka.text2)),
+          ],
+          if (risk.refusal != null) ...[
+            const SizedBox(height: 6),
+            Text(risk.refusal!,
+                key: const Key('ask-refusal'),
+                style: Rubka.body(size: 13, color: Rubka.error)),
           ],
           if (red && risk.why.isNotEmpty) ...[
             const SizedBox(height: 6),
