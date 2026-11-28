@@ -279,11 +279,18 @@ class StateRepo {
     return _save();
   }
 
-  /// Прочитанные из файла правила тоже проверяем.
+  /// Прочитанные из файла правила тоже проверяем: только точные (без `*`),
+  /// без голых инструментов и без интерпретаторов; всё, что не проходит
+  /// проверки безопасности, отбрасывается (файл могли подменить).
   List<String> allowedTools(String slug) {
     final v = _proj(slug)['allowedTools'];
     return v is List
-        ? v.whereType<String>().where(isSafeAnyRule).toSet().toList()
+        ? v
+            .whereType<String>()
+            .where((r) => !r.contains('*') && isSafeAnyRule(r))
+            .take(500)
+            .toSet()
+            .toList()
         : <String>[];
   }
 

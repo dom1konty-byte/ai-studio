@@ -1,8 +1,15 @@
-// Проверки безопасности: правила разрешений, id сессии, маскировка секретов.
+// Проверки безопасности: правила разрешений, id сессии, маскировка секретов,
+// классификатор риска («Всё с моим разрешением»).
+import 'dart:convert';
 
-/// Первое слово команды, которое можно разрешить.
+/// Папка данных AI Studio (`%APPDATA%\pult-studii`). Задаётся в main().
+/// Директору туда писать нельзя никогда; пусто — не задана.
+String studioDataDir = '';
+
+/// Первое слово команды, которое можно разрешить («Всегда» в старой карточке).
+/// Интерпретаторов и менеджеров пакетов здесь нет: им «Всегда» нельзя.
 const allowedCommandWords = {
-  'git', 'gh', 'flutter', 'dart', 'python', 'python3', 'py', 'npm', 'node', //
+  'git', 'gh', 'flutter', 'dart', //
   'ls', 'dir', 'cat', 'type', 'findstr', 'where',
 };
 
@@ -13,29 +20,106 @@ const forbiddenCommandWords = {
   'taskkill', 'schtasks', 'icacls', 'takeown',
 };
 
+/// Обёртки и интерпретаторы: внутри может быть что угодно.
+const _wrapperWords = {
+  'cmd', 'powershell', 'pwsh', 'bash', 'sh', 'zsh', 'wsl', 'eval', 'start', //
+  'wmic', 'mshta', 'rundll32', 'regsvr32', 'msiexec', 'cscript', 'wscript',
+  'xargs', 'iex', 'invoke-expression', 'forfiles', 'conhost',
+};
+
 const dangerousText = 'Это опасная команда — AI Studio её не разрешает';
 const notAllowedText =
     'AI Studio не может разрешить такую команду: её нет в белом списке '
     'или в ней есть кавычки, перенаправление или другие спецсимволы.';
 
-final _ruleRe = RegExp(r'^Bash\([A-Za-z0-9._-]+( [A-Za-z0-9._:/\\ *-]*)?\)$');
-final _badChars = RegExp('[&|<>^%"\'`\r\n]');
+final _ruleRe = RegExp(r'^Bash\([A-Za-z0-9._-]+( [A-Za-z0-9._:/\\ -]*)?\)$');
+
+/// Символы, из-за которых команду нельзя отдать claude правилом: такую
+/// команду (после подтверждения) выполняет сама AI Studio.
+final _cmdMeta = RegExp('[&|<>^%"\'`!;\$*?()\\[\\]{}\r\n\x00]');
+
+/// Символы, которые в аргументе ломают запуск `.cmd` без кавычек.
+final _cmdInject = RegExp('[&|<>^%"\'`!\r\n\x00]');
+
+/// В тексте есть спецсимволы командной строки.
+bool hasCmdMeta(String s) => _cmdMeta.hasMatch(s);
+
+/// В аргументе есть символы, опасные для запуска через `.cmd`.
+bool hasCmdInjection(String s) => _cmdInject.hasMatch(s);
+
 final _splitRe = RegExp(r'&&|\|\||[;&|\r\n]');
-final _dangerousPatterns = [
-  RegExp(r'^git\s+push\b.*(--force|\s-f\b)', caseSensitive: false),
-  RegExp(r'^gh\s+repo\s+delete\b', caseSensitive: false),
-  RegExp(r'^gh\s+(auth|secret)\b', caseSensitive: false),
-];
 
-/// Синтаксис правила `Bash(...)` и отсутствие запрещённых символов.
+/// Невидимые и управляющие символы (кроме \t \n \r): U+200B–U+200F,
+/// U+202A–U+202E, U+2066–U+2069 и подобные.
+final _invisibleRe = RegExp('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F'
+    '\u0085\u00AD\u061C\u180E\u200B-\u200F\u2028\u2029\u202A-\u202E'
+    '\u2060-\u2064\u2066-\u2069\uFEFF]');
+
+/// Текст для показа в плитке: без невидимых символов, табы — видимой стрелкой.
+String sanitizeForDisplay(String s) => s
+    .replaceAll(_invisibleRe, '')
+    .replaceAll('\r\n', '\n')
+    .replaceAll('\r', '\n')
+    .replaceAll('\t', '→');
+
+/// Обрезать текст до [max] символов (с многоточием).
+String clipText(String s, int max) =>
+    s.length <= max ? s : '${s.substring(0, max - 1)}…';
+
+/// Синтаксис правила `Bash(...)` (точное, без `*`) и отсутствие спецсимволов.
 bool isValidRule(String rule) =>
-    !_badChars.hasMatch(rule) && _ruleRe.hasMatch(rule);
+    !_cmdMeta.hasMatch(rule) && _ruleRe.hasMatch(rule);
 
-String _firstWord(String part) {
-  var w = part.trim().split(RegExp(r'\s+')).first.toLowerCase();
+/// Нормализация для проверок: без невидимых символов, в нижнем регистре,
+/// без кавычек и `^`, пробелы сжаты.
+String normalizeCommand(String cmd) {
+  var s = cmd.replaceAll(_invisibleRe, '').toLowerCase();
+  s = s.replaceAll(RegExp('["\'^]'), '');
+  s = s.replaceAll(RegExp(r'[ \t]+'), ' ');
+  s = s.replaceAll(RegExp(r' ?[\r\n]+ ?'), '\n');
+  return s.trim();
+}
+
+/// Пути Git Bash `/c/Users` → `c:/Users`.
+String _winPaths(String s) => s.replaceAllMapped(
+    RegExp(r'(^|[\s=(])/([a-z])(?=[/\\])', caseSensitive: false),
+    (m) => '${m[1]}${m[2]}:');
+
+const _prefixWords = {
+  'call', 'command', 'exec', 'nohup', 'time', 'env', 'sudo', //
+};
+
+/// Слово команды: без пути, `.exe/.cmd/.bat/.com`, скобок, в нижнем регистре.
+String _wordOf(String tok) {
+  var w = tok.toLowerCase().replaceFirst(RegExp(r'^[(@]+'), '');
   w = w.split(RegExp(r'[\\/]')).last;
   return w.replaceFirst(RegExp(r'\.(exe|cmd|bat|com)$'), '');
 }
+
+int _headIndex(List<String> t) {
+  var i = 0;
+  while (i < t.length - 1 && _prefixWords.contains(_wordOf(t[i]))) {
+    i++;
+  }
+  return i;
+}
+
+List<String> _tokens(String part) =>
+    part.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+
+/// Часть команды в каноническом виде: первое слово без пути и `.exe`.
+String _canonPart(String part) {
+  final t = _tokens(part);
+  if (t.isEmpty) return '';
+  final i = _headIndex(t);
+  return [_wordOf(t[i]), ...t.skip(i + 1)].join(' ');
+}
+
+/// Все части составной команды в каноническом виде (для проверок).
+List<String> _canonParts(String cmd) => splitCompound(_winPaths(normalizeCommand(cmd)))
+    .map(_canonPart)
+    .where((s) => s.isNotEmpty)
+    .toList();
 
 /// Результат проверки: либо правила, либо причина отказа.
 class RuleDecision {
@@ -60,21 +144,32 @@ List<String> splitCompound(String cmd) => cmd
     .where((s) => s.isNotEmpty)
     .toList();
 
-/// Можно ли разрешить команду. Каждая часть составной команды должна пройти.
+/// Можно ли разрешить команду (старая карточка). Каждая часть составной
+/// команды должна пройти; правила точные, без `*`.
 RuleDecision decideCommand(String cmd) {
   final parts = splitCompound(cmd);
   if (parts.isEmpty) return const RuleDecision.refused(notAllowedText);
-  for (final part in parts) {
-    if (forbiddenCommandWords.contains(_firstWord(part)) ||
-        _dangerousPatterns.any((re) => re.hasMatch(part))) {
+  final canon = _canonParts(cmd);
+  for (final part in canon) {
+    final w = part.split(' ').first;
+    if (forbiddenCommandWords.contains(w) ||
+        _wrapperWords.contains(w) ||
+        _matchCat(part)) {
       return const RuleDecision.refused(dangerousText, dangerous: true);
     }
+  }
+  if (classifyRisk('Bash', {'command': cmd}, pathCheck: false).level ==
+      RiskLevel.catastrophic) {
+    return const RuleDecision.refused(dangerousText, dangerous: true);
   }
   final rules = <String>[];
   for (final part in parts) {
     final first = part.split(RegExp(r'\s+')).first.toLowerCase();
     final rule = 'Bash($part)';
-    if (!allowedCommandWords.contains(first) || !isValidRule(rule)) {
+    if (!allowedCommandWords.contains(first) ||
+        !isValidRule(rule) ||
+        classifyRisk('Bash', {'command': part}, pathCheck: false).alwaysRule !=
+            rule) {
       return const RuleDecision.refused(notAllowedText);
     }
     if (!rules.contains(rule)) rules.add(rule);
@@ -118,7 +213,8 @@ enum AccessLevel { normal, install }
 
 /// Разобранная команда установки.
 class InstallRequest {
-  const InstallRequest(this.what, this.command, this.rule);
+  const InstallRequest(this.what, this.command, this.rule,
+      {this.canAlways = true});
 
   /// Что ставим (для показа и для текста отказа).
   final String what;
@@ -126,8 +222,11 @@ class InstallRequest {
   /// Нормализованная команда (аргументы через один пробел).
   final String command;
 
-  /// Точное правило `Bash(<команда>*)`.
+  /// Точное правило `Bash(<команда>)` — без `*`.
   final String rule;
+
+  /// «Всегда» можно (нельзя для npm, pip, python: у пакетов бывают скрипты).
+  final bool canAlways;
 }
 
 final _installBad = RegExp('[&|;<>^%"\'`!,\\\\\r\n\x00\$(){}*?~#]');
@@ -146,9 +245,16 @@ const _wingetFlags = {
   '--accept-package-agreements',
 };
 
+/// Менеджеры пакетов и интерпретаторы: «Всегда» им нельзя.
+const _noAlwaysWords = {
+  'python', 'python3', 'py', 'node', 'npm', 'npx', 'pip', 'pip3', 'pnpm', //
+  'yarn', 'deno', 'bun', 'ruby', 'perl', 'php',
+};
+
 InstallRequest? _make(String what, List<String> tokens) {
   final command = tokens.join(' ');
-  return InstallRequest(what, command, 'Bash($command*)');
+  return InstallRequest(what, command, 'Bash($command)',
+      canAlways: !_noAlwaysWords.contains(tokens.first));
 }
 
 InstallRequest? _parseWinget(List<String> t) {
@@ -180,6 +286,8 @@ InstallRequest? _parseWinget(List<String> t) {
   return target == null ? null : _make(target, t);
 }
 
+/// `npm install` без пакетов (запускает скрипты проекта) сюда не попадает:
+/// это «опасно» с галочкой.
 InstallRequest? _parseNpm(List<String> t) {
   const verbs = {'install', 'i', 'ci', 'uninstall'};
   if (t.length < 2 || !verbs.contains(t[1])) return null;
@@ -190,17 +298,8 @@ InstallRequest? _parseNpm(List<String> t) {
     if (a.startsWith('-') || !_npmPkg.hasMatch(a)) return null;
     pkgs.add(a);
   }
-  return _make(pkgs.isEmpty ? 'зависимости проекта (npm)' : pkgs.join(' '), t);
-}
-
-InstallRequest? _parseNpx(List<String> t) {
-  String? pkg;
-  for (final a in t.skip(1)) {
-    if (a == '--yes' || a == '-y') continue;
-    if (pkg != null || a.startsWith('-') || !_npmPkg.hasMatch(a)) return null;
-    pkg = a;
-  }
-  return pkg == null ? null : _make(pkg, t);
+  if (pkgs.isEmpty) return null;
+  return _make(pkgs.join(' '), t);
 }
 
 InstallRequest? _parsePip(List<String> t, int verbAt) {
@@ -228,6 +327,7 @@ InstallRequest? _parsePub(List<String> t) {
 
 /// Разбор команды установки по белому списку. Без shell: одна команда,
 /// никаких кавычек, перенаправлений, адресов и путей. Иначе null.
+/// `npx` и `npm install` без пакетов — не установка (уровень «опасно»).
 InstallRequest? parseInstall(String cmd) {
   if (cmd.trim().isEmpty || _installBad.hasMatch(cmd)) return null;
   final t = cmd.trim().split(RegExp(r'\s+'));
@@ -237,8 +337,6 @@ InstallRequest? parseInstall(String cmd) {
       return _parseWinget(t);
     case 'npm':
       return _parseNpm(t);
-    case 'npx':
-      return _parseNpx(t);
     case 'pip':
     case 'pip3':
       return _parsePip(t, 1);
@@ -254,22 +352,33 @@ InstallRequest? parseInstall(String cmd) {
   return null;
 }
 
-/// Правило установки `Bash(<команда>*)` можно сохранить и передать claude.
+/// Правило установки `Bash(<команда>)` (точное, без `*`).
 bool isSafeInstallRule(String rule) {
-  if (!rule.startsWith('Bash(') || !rule.endsWith('*)')) return false;
-  final inner = rule.substring(5, rule.length - 2);
+  if (!rule.startsWith('Bash(') || !rule.endsWith(')')) return false;
+  final inner = rule.substring(5, rule.length - 1);
+  if (inner.contains('*')) return false;
   final r = parseInstall(inner);
   return r != null && r.rule == rule;
 }
 
-/// Обычное правило, правило установки или точное правило «Всегда» (v1.5).
-bool isSafeAnyRule(String rule) =>
-    isSafeRule(rule) || isSafeInstallRule(rule) || isSafeExactRule(rule);
+/// Правило, которое можно СОХРАНИТЬ («Всегда»): точное, без `*`, без голых
+/// имён инструментов, без интерпретаторов и менеджеров пакетов.
+bool isSafeAnyRule(String rule) {
+  if (rule.contains('*')) return false;
+  if (isSafeRule(rule) || isSafeExactRule(rule)) return true;
+  if (isSafeInstallRule(rule)) {
+    final inner = rule.substring(5, rule.length - 1);
+    return parseInstall(inner)?.canAlways ?? false;
+  }
+  return false;
+}
 
 // ---------------------------------------------------------------------------
 // «Всё с моим разрешением»: классификатор риска и точные правила.
 
 /// Катастрофический список: идёт в `--disallowedTools` на ВСЕХ уровнях.
+/// Эти команды директор не выполняет никогда: после «ДА» их выполняет
+/// сама AI Studio (одну, без снятия запретов).
 const catastrophicToolPatterns = [
   'Bash(format*)',
   'Bash(diskpart*)',
@@ -284,9 +393,24 @@ const catastrophicToolPatterns = [
   'Bash(rmdir /s*)',
   'Bash(Remove-Item -Recurse*)',
   'Bash(shutdown*)',
+  'Bash(git push * --force*)',
+  'Bash(git push * -f*)',
   'Bash(git push --force*)',
   'Bash(git push -f*)',
+  'Bash(git push * +*)',
+  'Bash(git push --mirror*)',
+  'Bash(git push * --mirror*)',
+  'Bash(git push --delete*)',
+  'Bash(git push * --delete*)',
+  'Bash(git clean*)',
+  'Bash(git reset --hard*)',
   'Bash(gh repo delete*)',
+  'Bash(gh release delete*)',
+  'Bash(gh api * -X DELETE*)',
+  'Bash(gh api -X DELETE*)',
+  'Bash(gh api * --method DELETE*)',
+  'Bash(gh api --method DELETE*)',
+  'Bash(gh api * --method=DELETE*)',
   'Bash(gh auth*)',
   'Bash(gh secret*)',
   'Bash(cipher /w*)',
@@ -294,25 +418,31 @@ const catastrophicToolPatterns = [
   'AskUserQuestion',
 ];
 
-/// Какие шаблоны катастрофического списка совпали с командой (для повтора
-/// «один раз»: только они убираются из `--disallowedTools`).
+RegExp _globRe(String g) {
+  final body = g.split('*').map(RegExp.escape).join('.*');
+  return RegExp('^$body${g.endsWith('*') ? '' : r'$'}', dotAll: true);
+}
+
+final _catRegexes = <String, RegExp>{
+  for (final pat in catastrophicToolPatterns)
+    if (pat.startsWith('Bash(') && pat.endsWith(')'))
+      pat: _globRe(pat.substring(5, pat.length - 1).toLowerCase()),
+};
+
+bool _matchCat(String canonPart) =>
+    _catRegexes.values.any((re) => re.hasMatch(canonPart));
+
+/// Какие шаблоны катастрофического списка совпали с командой. Матчинг после
+/// нормализации (пробелы, кавычки, `^`, `.exe`, регистр, пути Git Bash).
 List<String> matchingCatastrophic(String tool, Map<String, dynamic> input) {
   if (tool != 'Bash') return const [];
   final cmd = input['command'];
   if (cmd is! String) return const [];
-  final parts = [cmd.trim(), ...splitCompound(cmd)]
-      .map((s) => s.toLowerCase())
-      .toList();
-  final res = <String>[];
-  for (final pat in catastrophicToolPatterns) {
-    if (!pat.startsWith('Bash(') || !pat.endsWith(')')) continue;
-    var body = pat.substring(5, pat.length - 1).toLowerCase();
-    final star = body.endsWith('*');
-    if (star) body = body.substring(0, body.length - 1);
-    final hit = parts.any((x) => star ? x.startsWith(body) : x == body);
-    if (hit) res.add(pat);
-  }
-  return res;
+  final parts = _canonParts(cmd);
+  return [
+    for (final e in _catRegexes.entries)
+      if (parts.any(e.value.hasMatch)) e.key,
+  ];
 }
 
 enum RiskLevel { normal, dangerous, catastrophic }
@@ -320,30 +450,30 @@ enum RiskLevel { normal, dangerous, catastrophic }
 /// Результат классификации отказа в правах.
 class RiskInfo {
   const RiskInfo(this.level, this.what, this.shown,
-      {this.why = '', this.onceRule, this.alwaysRule});
+      {this.why = '', this.onceRule, this.alwaysRule, this.execCommand});
 
   final RiskLevel level;
 
   /// Простое описание: «установить программу».
   final String what;
 
-  /// Команда или инструмент полностью (моноширинным текстом).
+  /// Команда или инструмент полностью (моноширинным текстом, очищено).
   final String shown;
 
   /// Что может случиться (для опасных и катастрофических).
   final String why;
 
-  /// Правило для повтора «один раз» (--allowedTools).
+  /// Правило для повтора «один раз» (--allowedTools). null — правила нет.
   final String? onceRule;
 
   /// Точное правило для «Всегда» (null — сохранять нельзя).
   final String? alwaysRule;
 
-  /// Тот же отказ, но с другим классом риска («Всегда» только у обычного).
-  RiskInfo withLevel(RiskLevel l, {String? why}) => RiskInfo(l, what, shown,
-      why: why ?? this.why,
-      onceRule: onceRule,
-      alwaysRule: l == RiskLevel.normal ? alwaysRule : null);
+  /// Команду выполнит сама AI Studio (cmd /c) после подтверждения; вывод
+  /// уйдёт директору. Только для Bash: катастрофа или спецсимволы.
+  final String? execCommand;
+
+  bool get direct => execCommand != null;
 }
 
 const catastrophicWhy =
@@ -355,45 +485,100 @@ final _shellSpecial = RegExp('[&|<>^`\r\n]');
 /// В команде есть спецсимволы shell: «Всегда» не сохраняется никогда.
 bool hasShellSpecial(String cmd) => _shellSpecial.hasMatch(cmd);
 
-final _exactBashBad = RegExp('[&|<>^`\r\n*()"\'\$%!;\x00]');
 final _domainRe = RegExp(r'^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$');
-final _toolNameRe = RegExp(r'^[A-Za-z][A-Za-z0-9_]*$');
+final _toolNameRe = RegExp(r'^[A-Za-z][A-Za-z0-9_.-]*$');
 const _writeTools = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'};
 const _fileTools = {
   'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', //
 };
 
+/// Голые имена, которые правилом быть не могут.
+const _noBareRule = {
+  'Bash', 'AskUserQuestion', 'WebFetch', 'WebSearch', //
+  ..._fileTools,
+};
+
+final _pathRuleRe = RegExp(r'^(Read|Edit)\(//([A-Za-z])/([^()]+)\)$');
+final _badRulePath = RegExp('[*?\\[\\]{}<>|"\x00-\x1f]');
+
+/// Правило с путём: `Read(//c/ai/a.txt)` / `Edit(//c/ai/a.txt)`.
+/// [once]: для «один раз» допустимо читать данные AI Studio (не писать).
+bool _isSafePathRule(String rule, {required bool once}) {
+  final m = _pathRuleRe.firstMatch(rule);
+  if (m == null) return false;
+  final rest = m[3]!;
+  if (_badRulePath.hasMatch(rest) || rest.trim() != rest) return false;
+  final segs = rest.split('/');
+  if (segs.any((s) => s.isEmpty || s == '.' || s == '..')) return false;
+  final win = '${m[2]!.toLowerCase()}:\\${rest.replaceAll('/', '\\').toLowerCase()}';
+  final inData = _inDataDir(win);
+  final attach = _inAttachments(win);
+  if (inData && (m[1] == 'Edit' || !once || !attach)) return false;
+  if (!once && !attach && _secretPathRe.hasMatch(win)) return false;
+  return true;
+}
+
+bool _inDataDir(String winLower) {
+  final dd = _normPath(studioDataDir);
+  return dd.isNotEmpty && (winLower == dd || winLower.startsWith('$dd\\'));
+}
+
+bool _inAttachments(String winLower) {
+  final dd = _normPath(studioDataDir);
+  return dd.isNotEmpty && winLower.startsWith('$dd\\attachments\\');
+}
+
 /// Точное правило «Всегда»: Bash(<вся команда>) обычного риска без
-/// спецсимволов, WebFetch(domain:<домен>) или имя инструмента.
+/// спецсимволов, WebFetch(domain:<домен>) или Read/Edit(<путь>).
+/// Голые имена инструментов — никогда.
 bool isSafeExactRule(String rule) {
   if (rule.startsWith('Bash(') && rule.endsWith(')')) {
     final inner = rule.substring(5, rule.length - 1);
-    if (inner.trim() != inner || inner.isEmpty || inner.length > 500) {
+    if (inner.trim() != inner ||
+        inner.isEmpty ||
+        inner.length > 500 ||
+        inner.contains('\t') ||
+        _cmdMeta.hasMatch(inner)) {
       return false;
     }
-    if (_exactBashBad.hasMatch(inner)) return false;
-    return classifyRisk('Bash', {'command': inner}).level == RiskLevel.normal;
+    return classifyRisk('Bash', {'command': inner}, pathCheck: false)
+            .alwaysRule ==
+        rule;
   }
   if (rule.startsWith('WebFetch(domain:') && rule.endsWith(')')) {
     return _domainRe.hasMatch(rule.substring(16, rule.length - 1));
   }
-  return _toolNameRe.hasMatch(rule) &&
-      rule != 'Bash' &&
-      rule != 'AskUserQuestion' &&
-      !_writeTools.contains(rule);
+  if (rule.startsWith('Read(') || rule.startsWith('Edit(')) {
+    return _isSafePathRule(rule, once: false);
+  }
+  return false;
 }
 
-/// Правило для повтора «один раз»: мягче, чем для сохранения.
+/// Правило для повтора «один раз»: мягче, чем для сохранения, но тоже
+/// без `*`, без голых имён файловых инструментов и без катастрофы.
 bool isSafeOnceRule(String rule) {
-  if (isSafeAnyRule(rule)) return true;
-  if (rule.length > 3000 || rule.contains('\x00')) return false;
+  if (rule.length > 3100 || rule.contains('\x00') || rule.contains('*')) {
+    return false;
+  }
+  if (isSafeAnyRule(rule) || isSafeInstallRule(rule)) return true;
+  if (rule == 'WebSearch') return true;
   if (rule.startsWith('Bash(') && rule.endsWith(')') && rule.length > 6) {
-    return true;
+    final inner = rule.substring(5, rule.length - 1);
+    if (inner.trim() != inner ||
+        inner.contains('\t') ||
+        _cmdMeta.hasMatch(inner)) {
+      return false;
+    }
+    return classifyRisk('Bash', {'command': inner}, pathCheck: false).level !=
+        RiskLevel.catastrophic;
   }
   if (rule.startsWith('WebFetch(domain:') && rule.endsWith(')')) {
     return _domainRe.hasMatch(rule.substring(16, rule.length - 1));
   }
-  return _toolNameRe.hasMatch(rule) && rule != 'Bash';
+  if (rule.startsWith('Read(') || rule.startsWith('Edit(')) {
+    return _isSafePathRule(rule, once: true);
+  }
+  return _toolNameRe.hasMatch(rule) && !_noBareRule.contains(rule);
 }
 
 String _normPath(String p) {
@@ -404,26 +589,21 @@ String _normPath(String p) {
   return n;
 }
 
-bool _isAbsolute(String n) =>
-    RegExp(r'^[a-z]:').hasMatch(n) || n.startsWith('\\');
-
-/// Путь вне папок студии. Пустой список папок — ничего не известно, не вне.
-bool _outsideStudio(String path, List<String> dirs) {
-  if (dirs.isEmpty) return false;
+bool _insideAny(String path, List<String> dirs) {
   final n = _normPath(path);
-  if (n.isEmpty) return false;
-  if (n.contains('\\..\\') || n.endsWith('\\..') || n.startsWith('..')) {
-    return true;
-  }
-  if (!_isAbsolute(n)) return false;
   for (final d in dirs) {
     final dn = _normPath(d);
-    if (n == dn || n.startsWith('$dn\\')) return false;
+    if (dn.isEmpty) continue;
+    if (n == dn || n.startsWith('$dn\\')) return true;
   }
-  return true;
+  return false;
 }
 
 final _drivePathRe = RegExp('(?<![A-Za-z])[a-zA-Z]:[\\\\/][^\\s"\']*');
+final _cmdFlagRe = RegExp(r'^/[a-z0-9?:=,.-]{1,12}$');
+final _envVarRe = RegExp(r'%[^%\s]+%');
+final _envRefRe = RegExp(
+    r'\$\{?(home|env:|userprofile|appdata|localappdata|temp|systemroot|windir)');
 
 final _rmDirTargets = [
   RegExp('(^|\\s)["\']?[a-z]:[\\\\/]*\\*?["\']?(\\s|\$)'),
@@ -432,8 +612,16 @@ final _rmDirTargets = [
   RegExp(r'%(systemroot|windir|systemdrive)%|\$env:(systemroot|windir|systemdrive)'),
 ];
 
-final _secretPathRe = RegExp(
-    r'\.ssh|\.env|id_rsa|credentials|\.git-credentials|\\appdata\\|\.aws');
+final _secretPathRe = RegExp(r'\.ssh|\.env\b|id_rsa|id_ed25519|credentials'
+    r'|\.git-credentials|\\appdata\\|\.aws|\.npmrc|\.netrc|\.gnupg|\.kube\b'
+    r'|\\gh\\hosts\.yml');
+
+/// Удаление, форматирование и правка системы внутри обёрток.
+final _wrapDangerRe = RegExp(
+    r'(^|[\s;&|(=\\/])(rm|del|erase|rmdir|rd|remove-item|ri|format|diskpart|shutdown|bcdedit|vssadmin|cipher)(\.exe)?(?=$|[\s;&|)])'
+    r'|(^|[\s;&|(\\/])reg(\.exe)?\s+(delete|add)\b'
+    r'|\s-(enc\w*|ec)(\s|$)'
+    r'|rmtree|rmdirsync|rmsync|unlinksync|shutil\.|os\.remove|os\.system');
 
 const _deleteWords = {'rm', 'del', 'erase', 'rmdir', 'rd', 'remove-item', 'ri'};
 const _networkWords = {
@@ -448,10 +636,116 @@ const _netDanger = {
   'start', 'stop', 'pause', 'continue', 'user', 'localgroup', 'use', 'share', //
 };
 
-RiskInfo _bashPart(String part, List<String> dirs) {
-  final lower = part.toLowerCase();
-  final toks = lower.split(RegExp(r'\s+'));
-  final w = _firstWord(part);
+bool _isRecursiveFlag(String t) =>
+    t == '--recursive' ||
+    t == '-r' ||
+    t.startsWith('-rec') ||
+    (RegExp(r'^-[a-z]{1,4}$').hasMatch(t) && t.contains('r')) ||
+    RegExp(r'^/s([/:]|$)').hasMatch(t);
+
+/// Аргументы-пути (без флагов).
+List<String> _pathTokens(Iterable<String> toks) {
+  final out = <String>[];
+  for (final t in toks) {
+    if (t.isEmpty) continue;
+    if (t.startsWith('-')) {
+      final eq = t.indexOf('=');
+      if (eq > 0 && eq < t.length - 1) out.add(t.substring(eq + 1));
+      continue;
+    }
+    if (_cmdFlagRe.hasMatch(t)) continue;
+    out.add(t);
+  }
+  return out;
+}
+
+/// 0 — путь обычный, 1 — `..`, UNC, `~`, переменная; 2 — вне папок студии.
+int _pathKind(String t, List<String> dirs, bool pathCheck) {
+  final x = t.trim();
+  if (x.isEmpty) return 0;
+  if (x.startsWith(r'\\') ||
+      x.startsWith('//') ||
+      x.startsWith('~') ||
+      _envRefRe.hasMatch(x) ||
+      _envVarRe.hasMatch(x) ||
+      x.split(RegExp(r'[\\/]')).contains('..')) {
+    return 1;
+  }
+  if (!pathCheck) return 0;
+  final abs = RegExp(r'^[a-z]:([\\/]|$)', caseSensitive: false).hasMatch(x) ||
+      x.startsWith('/') ||
+      x.startsWith('\\');
+  if (!abs) return 0;
+  return _insideAny(x, dirs) ? 0 : 2;
+}
+
+/// Цель удаления вне папок студии (пустые папки студии — всегда «вне»).
+bool _deleteTargetOutside(String t, List<String> dirs) {
+  if (dirs.isEmpty) return true;
+  return _pathKind(t, dirs, true) != 0;
+}
+
+bool _isWrapperPart(List<String> toks) {
+  final w = toks.first;
+  if (_wrapperWords.contains(w)) return true;
+  final sub = toks.length > 1 ? toks[1] : '';
+  if ((w == 'python' || w == 'python3' || w == 'py') &&
+      toks.skip(1).any((t) => t == '-c')) {
+    return true;
+  }
+  if (w == 'node' && toks.skip(1).any((t) => t == '-e' || t == '--eval' || t == '-p')) {
+    return true;
+  }
+  if (w == 'npm' && sub == 'exec') return true;
+  if (toks.contains('-delete')) return true;
+  if (w == 'find' && toks.contains('-exec')) return true;
+  return false;
+}
+
+bool _pipBad(List<String> toks) {
+  final w = toks.first;
+  var i = -1;
+  if (w == 'pip' || w == 'pip3') {
+    i = 1;
+  } else if ((w == 'python' || w == 'python3' || w == 'py') &&
+      toks.length > 3 &&
+      toks[1] == '-m' &&
+      toks[2] == 'pip') {
+    i = 3;
+  }
+  if (i < 0 || toks.length <= i || toks[i] != 'install') return false;
+  return toks.skip(i + 1).any((t) =>
+      t == '-i' ||
+      t == '-f' ||
+      t.startsWith('--index-url') ||
+      t.startsWith('--extra-index-url') ||
+      t.startsWith('--find-links') ||
+      t.startsWith('git+') ||
+      t.contains('http') ||
+      t.contains('://'));
+}
+
+/// «Всегда» таким командам нельзя: интерпретаторы, менеджеры пакетов,
+/// `flutter run`, `dart run`, `git config`, `gh alias`.
+bool _noAlways(List<String> canonParts) {
+  for (final part in canonParts) {
+    final t = part.split(' ');
+    final w = t.first;
+    final sub = t.length > 1 ? t[1] : '';
+    if (_noAlwaysWords.contains(w)) return true;
+    if ((w == 'flutter' || w == 'dart') &&
+        (sub == 'run' || t.skip(1).contains('run'))) {
+      return true;
+    }
+    if (w == 'git' && sub == 'config') return true;
+    if (w == 'gh' && sub == 'alias') return true;
+  }
+  return false;
+}
+
+RiskInfo _bashPart(String part, List<String> dirs, bool pathCheck) {
+  final toks = part.split(' ');
+  final w = toks.first;
   final sub = toks.length > 1 ? toks[1] : '';
   RiskInfo cat(String what) =>
       RiskInfo(RiskLevel.catastrophic, what, part, why: catastrophicWhy);
@@ -459,6 +753,8 @@ RiskInfo _bashPart(String part, List<String> dirs) {
       RiskInfo(RiskLevel.dangerous, what, part, why: why);
   const svcWhy =
       'Остановка или запуск службы может отключить сеть, защиту или саму систему.';
+  const innerWhy =
+      'Внутри может быть любая команда, и её не проверить заранее.';
 
   if (w == 'format') return cat('форматировать диск');
   if (w == 'diskpart') return cat('управлять дисками и разделами');
@@ -467,20 +763,28 @@ RiskInfo _bashPart(String part, List<String> dirs) {
   if (w == 'cipher' && toks.any((t) => t.startsWith('/w'))) {
     return cat('стереть свободное место на диске');
   }
-  if (w == 'reg' &&
-      sub == 'delete' &&
-      (lower.contains('hklm') || lower.contains('hkey_local_machine'))) {
-    return cat('удалить записи системного реестра');
-  }
-  if (_deleteWords.contains(w) && _rmDirTargets.any((r) => r.hasMatch(lower))) {
-    return cat('удалить весь диск или системные папки');
+  if (w == 'reg' && sub == 'delete') return cat('удалить записи реестра');
+  if (_deleteWords.contains(w)) {
+    if (_rmDirTargets.any((r) => r.hasMatch(part))) {
+      return cat('удалить весь диск или системные папки');
+    }
+    final targets = _pathTokens(toks.skip(1));
+    if (toks.skip(1).any(_isRecursiveFlag) &&
+        (targets.isEmpty ||
+            targets.any((t) => _deleteTargetOutside(t, dirs)))) {
+      return cat('рекурсивно удалить файлы вне папок студии');
+    }
+    return dan('удалить файлы или папки',
+        'Удалённое может не вернуться: корзину команда обходит.');
   }
   if (w == 'gh' && sub == 'repo' && toks.length > 2 && toks[2] == 'delete') {
     return cat('удалить репозиторий на GitHub');
   }
-  if (_deleteWords.contains(w)) {
-    return dan('удалить файлы или папки',
-        'Удалённое может не вернуться: корзину команда обходит.');
+  if (w == 'git' &&
+      sub == 'push' &&
+      toks.skip(2).any((t) =>
+          t.startsWith('+') || t.startsWith(':') || t.contains(':+'))) {
+    return cat('принудительно отправить или удалить ветку на GitHub');
   }
   if (w == 'reg') {
     return dan('изменить реестр Windows',
@@ -501,13 +805,27 @@ RiskInfo _bashPart(String part, List<String> dirs) {
         'PowerShell может сделать на компьютере почти что угодно, '
             'и по тексту команды трудно понять, что именно.');
   }
-  if (w == 'cmd') {
-    return dan('запустить командную строку',
-        'Внутри может быть любая команда, и её не проверить заранее.');
+  if (w == 'cmd') return dan('запустить командную строку', innerWhy);
+  if (_isWrapperPart(toks)) {
+    return dan('запустить вложенную команду или код', innerWhy);
   }
   if (_networkWords.contains(w)) {
     return dan('скачать из интернета или отправить данные',
         'Скачанное может оказаться вредным, а отправленные данные могут утечь.');
+  }
+  if (w == 'npx') {
+    return dan('скачать и запустить пакет npm',
+        'Пакет выполнит любой код на компьютере.');
+  }
+  if (w == 'npm' &&
+      (sub == 'install' || sub == 'i' || sub == 'ci' || sub == 'add') &&
+      toks.skip(2).every((t) => t.startsWith('-'))) {
+    return dan('поставить зависимости проекта (npm)',
+        'При установке запускаются скрипты из пакетов.');
+  }
+  if (_pipBad(toks)) {
+    return dan('поставить пакет Python не из обычного источника',
+        'Пакет с чужого адреса может выполнить любой код.');
   }
   if (w == 'takeown' || w == 'icacls' || w == 'cacls') {
     return dan('изменить права доступа к файлам',
@@ -527,27 +845,118 @@ RiskInfo _bashPart(String part, List<String> dirs) {
     return dan('выключить или перезагрузить компьютер',
         'Всё несохранённое на компьютере пропадёт.');
   }
-  if (w == 'git' && sub == 'push' && _dangerousPatterns.first.hasMatch(part)) {
-    return dan('принудительно отправить в GitHub',
-        'Это перезапишет историю на GitHub: старые и чужие изменения пропадут.');
-  }
   if (w == 'gh' && (sub == 'auth' || sub == 'secret')) {
     return dan('изменить вход или секреты GitHub',
         'Это касается доступа к аккаунту и ключей.');
   }
-  if (lower.contains(r'$(') || lower.contains('`')) {
-    return dan('выполнить команду со вложенной командой',
-        'Внутри спрятана ещё одна команда, и её не проверить заранее.');
+  if (part.contains(r'$(') || part.contains('`')) {
+    return dan('выполнить команду со вложенной командой', innerWhy);
   }
-  if (dirs.isNotEmpty) {
-    for (final m in _drivePathRe.allMatches(part)) {
-      if (_outsideStudio(m.group(0)!, dirs)) {
-        return dan('работать вне папок студии',
-            'Директор тронет файлы, которые не относятся к проектам студии.');
-      }
+  final cands = [
+    ..._pathTokens(toks.skip(1)),
+    ..._drivePathRe.allMatches(part).map((m) => m.group(0)!),
+  ];
+  for (final t in cands) {
+    final k = _pathKind(t, dirs, pathCheck);
+    if (k == 1) {
+      return dan('обратиться к пути с «..», «~», сетевой папкой или переменной',
+          'Такой путь может вести за пределы проекта или в чужие папки.');
+    }
+    if (k == 2) {
+      return dan('работать вне папок студии',
+          'Директор тронет файлы, которые не относятся к проектам студии.');
     }
   }
   return RiskInfo(RiskLevel.normal, _describeNormal(w, sub), part);
+}
+
+RiskInfo _worse(RiskInfo a, RiskInfo? b) =>
+    b != null && b.level.index > a.level.index ? b : a;
+
+RiskInfo _classifyBash(String raw, List<String> dirs, bool pathCheck) {
+  final cmd = raw.trim();
+  final shown = sanitizeForDisplay(cmd);
+  final nFull = _winPaths(normalizeCommand(cmd));
+  final nBack = nFull.replaceAll('/', '\\');
+  final parts = _canonParts(cmd);
+  final list = parts.isEmpty ? [_canonPart(nFull)] : parts;
+
+  RiskInfo? best;
+  var wrapper = false;
+  var encoded = false;
+  for (final part in list) {
+    if (part.isEmpty) continue;
+    final r = _bashPart(part, dirs, pathCheck);
+    if (best == null || r.level.index > best.level.index) best = r;
+    final toks = part.split(' ');
+    if (_isWrapperPart(toks)) wrapper = true;
+    if ((toks.first == 'powershell' || toks.first == 'pwsh') &&
+        toks.skip(1).any((t) => t == '-e' || t == '-ec' || t.startsWith('-enc'))) {
+      encoded = true;
+    }
+  }
+  var worst = best ?? RiskInfo(RiskLevel.normal, 'выполнить команду', shown);
+
+  RiskInfo cat(String what, [String why = catastrophicWhy]) =>
+      RiskInfo(RiskLevel.catastrophic, what, shown, why: why);
+  RiskInfo dan(String what, String why) =>
+      RiskInfo(RiskLevel.dangerous, what, shown, why: why);
+
+  final dd = _normPath(studioDataDir);
+  var scrub = nBack;
+  var dataTouched = false;
+  if (dd.isNotEmpty) {
+    scrub = scrub.replaceAll('$dd\\attachments', '');
+    dataTouched = scrub.contains(dd);
+  }
+  if (RegExp(r'appdata\S*pult-studii').hasMatch(scrub)) dataTouched = true;
+  if (dataTouched) {
+    worst = _worse(
+        worst,
+        cat('трогать данные AI Studio',
+            'Там настройки, права и история программы. Директору туда нельзя.'));
+  }
+  if (matchingCatastrophic('Bash', {'command': cmd}).isNotEmpty) {
+    worst = _worse(
+        worst,
+        worst.level == RiskLevel.catastrophic
+            ? null
+            : cat('выполнить очень опасную команду'));
+  }
+  if (wrapper && (encoded || _wrapDangerRe.hasMatch(nFull))) {
+    worst = _worse(
+        worst, cat('запустить вложенную команду, которая удаляет или ломает'));
+  }
+  if (_secretPathRe.hasMatch(scrub)) {
+    worst = _worse(
+        worst,
+        dan('открыть личный или секретный файл',
+            'В таких файлах могут лежать пароли и ключи.'));
+  }
+  if (_envVarRe.hasMatch(nFull) || _envRefRe.hasMatch(nFull)) {
+    worst = _worse(
+        worst,
+        dan('использовать переменные окружения в команде',
+            'Что именно подставится, заранее не видно.'));
+  }
+
+  final level = worst.level;
+  final hidden = _invisibleRe.hasMatch(cmd) || cmd.contains('\t');
+  final multiline = cmd.contains('\n') || cmd.contains('\r');
+  final direct = level == RiskLevel.catastrophic || hidden || _cmdMeta.hasMatch(cmd);
+  final exec = direct && !multiline && cmd.isNotEmpty
+      ? cmd.replaceAll(_invisibleRe, '').replaceAll('\t', ' ')
+      : null;
+  return RiskInfo(level, worst.what, shown,
+      why: worst.why,
+      onceRule: !direct && cmd.length <= 3000 ? 'Bash($cmd)' : null,
+      alwaysRule: level == RiskLevel.normal &&
+              !direct &&
+              cmd.length <= 500 &&
+              !_noAlways(list)
+          ? 'Bash($cmd)'
+          : null,
+      execCommand: exec);
 }
 
 String _describeNormal(String w, String sub) {
@@ -609,78 +1018,139 @@ String? _domainOf(String? url) {
   return _domainRe.hasMatch(host) ? host : null;
 }
 
+/// Полный путь Windows без `.`/`..`; относительный — от первой папки студии.
+/// null — путь не годится (UNC, корень без диска, выход выше корня).
+String? _absWin(String path, List<String> dirs) {
+  var x = path.trim().replaceAll('/', '\\');
+  if (x.isEmpty) return null;
+  if (!RegExp(r'^[A-Za-z]:\\').hasMatch(x)) {
+    if (x.startsWith('\\') || RegExp(r'^[A-Za-z]:').hasMatch(x)) return null;
+    if (dirs.isEmpty) return null;
+    x = '${dirs.first}\\$x'.replaceAll('/', '\\');
+  }
+  final segs = x.split('\\');
+  final out = <String>[];
+  for (final s in segs.skip(1)) {
+    if (s.isEmpty || s == '.') continue;
+    if (s == '..') {
+      if (out.isEmpty) return null;
+      out.removeLast();
+    } else {
+      out.add(s);
+    }
+  }
+  if (out.isEmpty) return null;
+  final res = '${segs.first}\\${out.join('\\')}';
+  return RegExp(r'^[A-Za-z]:\\').hasMatch(res) ? res : null;
+}
+
+/// Путь для правила claude: `C:\ai\a.txt` → `//c/ai/a.txt`. null — нельзя.
+String? _ruleForm(String win) {
+  if (_badRulePath.hasMatch(win)) return null;
+  return '//${win[0].toLowerCase()}/${win.substring(3).replaceAll('\\', '/')}';
+}
+
+RiskInfo _classifyFile(String tool, Map<String, dynamic> input,
+    List<String> dirs, bool pathCheck) {
+  final raw = input['file_path'] ?? input['path'] ?? input['notebook_path'];
+  var path = raw is String ? _winPaths(raw.trim()) : '';
+  if (path.isEmpty && dirs.isNotEmpty && (tool == 'Glob' || tool == 'Grep')) {
+    path = dirs.first;
+  }
+  final write = _writeTools.contains(tool);
+  final shown = sanitizeForDisplay('$tool ${raw is String ? raw : ''}'.trim());
+  final win = _absWin(path, dirs);
+  final lower = _normPath(win ?? path);
+  final inData = win != null && _inDataDir(lower);
+  final attach = inData && _inAttachments(lower);
+  if (inData && write) {
+    return RiskInfo(
+        RiskLevel.catastrophic, 'менять данные AI Studio', shown,
+        why: 'Там настройки, права и история программы. Директору туда '
+            'писать нельзя.');
+  }
+  final ruleP = win == null ? null : _ruleForm(win);
+  final rule = ruleP == null ? null : '${write ? 'Edit' : 'Read'}($ruleP)';
+  final secret = !attach && _secretPathRe.hasMatch(lower);
+  final special = path.isNotEmpty &&
+      (_pathKind(path, dirs, false) == 1 || win == null);
+  final outside = pathCheck && (win == null || !_insideAny(win, dirs));
+  final what = write ? 'изменить файл' : 'прочитать файл или папку';
+  if (secret) {
+    return RiskInfo(
+        RiskLevel.dangerous, 'открыть личный или секретный файл', shown,
+        why: 'В таких файлах могут лежать пароли и ключи.', onceRule: rule);
+  }
+  if (inData && !attach) {
+    return RiskInfo(
+        RiskLevel.dangerous, 'прочитать данные AI Studio', shown,
+        why: 'Там настройки и история программы. Читать их директору нельзя.');
+  }
+  if (special) {
+    return RiskInfo(RiskLevel.dangerous,
+        'обратиться к пути с «..», «~» или сетевой папкой', shown,
+        why: 'Такой путь может вести за пределы проекта или в чужие папки.',
+        onceRule: rule);
+  }
+  if (write && outside) {
+    return RiskInfo(RiskLevel.dangerous, 'изменить файл вне папок студии', shown,
+        why: 'Директор тронет файл, который не относится к проектам студии.',
+        onceRule: rule);
+  }
+  return RiskInfo(RiskLevel.normal, what, shown,
+      onceRule: rule, alwaysRule: outside || inData ? null : rule);
+}
+
+String _jsonShown(String tool, Map<String, dynamic> input) {
+  String j;
+  try {
+    j = jsonEncode(input);
+  } catch (_) {
+    j = '$input';
+  }
+  final cut = j.length > 1500;
+  return sanitizeForDisplay(
+      '$tool\n${cut ? j.substring(0, 1500) : j}${cut ? '\n… показано не полностью' : ''}');
+}
+
 /// Классификатор риска отказа в правах. Чистая функция.
-/// [studioDirs] — папки студии (пусто: проверка «вне папок» не делается).
+/// [studioDirs] — папки студии (пусто: любой абсолютный путь — «вне»).
+/// [pathCheck] false — проверка «вне папок студии» не делается (для
+/// проверки правил, сохранённых в state.json).
 RiskInfo classifyRisk(String tool, Map<String, dynamic> input,
-    {List<String> studioDirs = const []}) {
+    {List<String> studioDirs = const [], bool pathCheck = true}) {
   if (tool == 'Bash') {
     final c = input['command'];
     final cmd = c is String ? c.trim() : '';
     if (cmd.isEmpty) {
       return const RiskInfo(RiskLevel.normal, 'выполнить команду', 'Bash');
     }
-    var parts = splitCompound(cmd);
-    if (parts.isEmpty) parts = [cmd];
-    var worst = _bashPart(parts.first, studioDirs);
-    for (final part in parts.skip(1)) {
-      final r = _bashPart(part, studioDirs);
-      if (r.level.index > worst.level.index) worst = r;
-    }
-    // Вложенные команды: проверяем всю строку целиком.
-    if (worst.level == RiskLevel.normal &&
-        (cmd.contains(r'$(') || cmd.contains('`'))) {
-      worst = _bashPart(cmd, studioDirs);
-    }
-    final level = worst.level;
-    return RiskInfo(level, worst.what, cmd,
-        why: worst.why,
-        onceRule: 'Bash($cmd)',
-        alwaysRule: level == RiskLevel.normal &&
-                !hasShellSpecial(cmd) &&
-                !_exactBashBad.hasMatch(cmd) &&
-                cmd.length <= 500
-            ? 'Bash($cmd)'
-            : null);
+    return _classifyBash(cmd, studioDirs, pathCheck);
   }
   if (tool == 'WebFetch') {
     final url = input['url'];
     final dom = _domainOf(url is String ? url : null);
-    final rule = dom == null ? 'WebFetch' : 'WebFetch(domain:$dom)';
+    final rule = dom == null ? null : 'WebFetch(domain:$dom)';
     return RiskInfo(
         RiskLevel.normal,
         dom == null ? 'открыть сайт' : 'открыть сайт $dom',
-        '$tool ${url ?? ''}'.trim(),
+        sanitizeForDisplay('$tool ${url ?? ''}'.trim()),
         onceRule: rule,
-        alwaysRule: dom == null ? null : rule);
+        alwaysRule: rule);
   }
   if (tool == 'WebSearch') {
     final q = input['query'];
     return RiskInfo(RiskLevel.normal, 'поискать в интернете',
-        'WebSearch ${q is String ? q : ''}'.trim(),
-        onceRule: 'WebSearch', alwaysRule: 'WebSearch');
+        sanitizeForDisplay('WebSearch ${q is String ? q : ''}'.trim()),
+        onceRule: 'WebSearch');
   }
   if (_fileTools.contains(tool)) {
-    final raw = input['file_path'] ?? input['path'] ?? input['notebook_path'];
-    final path = raw is String ? raw : '';
-    final shown = '$tool $path'.trim();
-    final outside = _outsideStudio(path, studioDirs);
-    final write = _writeTools.contains(tool);
-    if (_secretPathRe.hasMatch(path.toLowerCase().replaceAll('/', '\\'))) {
-      return RiskInfo(
-          RiskLevel.dangerous, 'открыть личный или секретный файл', shown,
-          why: 'В таких файлах могут лежать пароли и ключи.', onceRule: tool);
-    }
-    if (write && outside) {
-      return RiskInfo(
-          RiskLevel.dangerous, 'изменить файл вне папок студии', shown,
-          why: 'Директор тронет файл, который не относится к проектам студии.',
-          onceRule: tool);
-    }
-    return RiskInfo(RiskLevel.normal,
-        write ? 'изменить файл' : 'прочитать файл или папку', shown,
-        onceRule: tool, alwaysRule: write || outside ? null : tool);
+    return _classifyFile(tool, input, studioDirs, pathCheck);
   }
-  return RiskInfo(RiskLevel.normal, 'использовать инструмент $tool', tool,
-      onceRule: _toolNameRe.hasMatch(tool) ? tool : null,
-      alwaysRule: isSafeExactRule(tool) ? tool : null);
+  // Task, mcp__*, прочие: показываем весь ввод, «Всегда» нет.
+  return RiskInfo(RiskLevel.normal, 'использовать инструмент $tool',
+      _jsonShown(tool, input),
+      onceRule: _toolNameRe.hasMatch(tool) && !_noBareRule.contains(tool)
+          ? tool
+          : null);
 }

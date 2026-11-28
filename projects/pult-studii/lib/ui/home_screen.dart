@@ -9,7 +9,6 @@ import '../services/notifications.dart';
 import '../services/rate_limit.dart';
 import '../services/readme_parser.dart';
 import '../state/app_controller.dart';
-import 'access_ui.dart';
 import 'board_panel.dart';
 import 'chat_panel.dart';
 import 'motion.dart';

@@ -906,12 +906,13 @@ class _ChatPanelState extends State<ChatPanel> {
                       disabled ? null : () => chat.allowInstallOnce(m),
                   child: const Text('Разрешить'),
                 ),
-                OutlinedButton(
-                  key: const Key('install-always'),
-                  onPressed:
-                      disabled ? null : () => chat.allowInstallAlways(m),
-                  child: const Text('Всегда для этой программы'),
-                ),
+                if (req.canAlways)
+                  OutlinedButton(
+                    key: const Key('install-always'),
+                    onPressed:
+                        disabled ? null : () => chat.allowInstallAlways(m),
+                    child: const Text('Всегда для этой программы'),
+                  ),
                 TextButton(
                   key: const Key('install-deny'),
                   onPressed: disabled ? null : () => chat.denyInstall(m),

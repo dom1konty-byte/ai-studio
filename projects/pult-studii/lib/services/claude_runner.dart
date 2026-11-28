@@ -18,16 +18,57 @@ class ClaudeRunner {
 
   final ProcessRunner _proc;
 
+  /// Базовые разрешения: узкие и точные. Остальное — через плитку.
   static const defaultAllowedTools = [
-    'Bash(git *)',
-    'Bash(gh *)',
-    'Bash(python *)',
-    'Bash(python3 *)',
-    'Bash(flutter *)',
-    'Bash(dart *)',
-    'Bash(npm *)',
-    'Bash(node *)',
+    // скрипты студии
+    'Bash(python scripts/*)',
+    'Bash(python3 scripts/*)',
+    'Bash(py scripts/*)',
+    // git: безопасные команды (шаблоны точные)
+    'Bash(git status)', 'Bash(git status *)',
+    'Bash(git diff)', 'Bash(git diff *)',
+    'Bash(git log)', 'Bash(git log *)',
+    'Bash(git show)', 'Bash(git show *)',
+    'Bash(git add *)',
+    'Bash(git commit *)',
+    'Bash(git fetch)', 'Bash(git fetch *)',
+    'Bash(git pull --ff-only)',
+    'Bash(git merge origin/main)',
+    'Bash(git merge --no-edit origin/main)',
+    'Bash(git switch *)',
+    'Bash(git checkout *)',
+    'Bash(git branch)', 'Bash(git branch *)',
+    'Bash(git worktree list)', 'Bash(git worktree list *)',
+    // gh: только чтение
+    'Bash(gh run list*)',
+    'Bash(gh run view*)',
+    'Bash(gh run download*)',
+    'Bash(gh pr view*)',
+    'Bash(gh pr list*)',
+    // flutter / dart / npm: проверки и сборка
+    'Bash(flutter analyze)', 'Bash(flutter analyze *)',
+    'Bash(flutter test)', 'Bash(flutter test *)',
+    'Bash(flutter pub get)',
+    'Bash(dart analyze)', 'Bash(dart analyze *)',
+    'Bash(dart format)', 'Bash(dart format *)',
+    'Bash(dart test)', 'Bash(dart test *)',
+    'Bash(npm test)', 'Bash(npm test *)',
+    'Bash(npm run build)', 'Bash(npm run test)',
   ];
+
+  static final _branchRe = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
+
+  /// `git push origin <ветка>` и `git push -u origin <ветка>` — только точные
+  /// правила для текущей ветки (без `+`, `-f`, `--force`, `--mirror`, `--delete`).
+  static List<String> pushRules(String? branch) {
+    if (branch == null || !_branchRe.hasMatch(branch) || branch.contains('..')) {
+      return const [];
+    }
+    return [
+      'Bash(git push origin $branch)',
+      'Bash(git push -u origin $branch)',
+    ];
+  }
 
   /// Всегда запрещено (побеждает любое разрешение).
   static const disallowedTools = [
@@ -49,10 +90,27 @@ class ClaudeRunner {
     'Bash(gh secret *)',
   ];
 
-  /// Катастрофический список (диски, реестр, массовое удаление, токены):
-  /// идёт в --disallowedTools на ВСЕХ уровнях, даже сохранённое «Всегда» его
-  /// не открывает. Снимается только на один повтор после «ДА».
+  /// Катастрофический список (диски, реестр, массовое удаление, токены,
+  /// опасный git и gh): идёт в --disallowedTools на ВСЕХ уровнях и НИКОГДА
+  /// не снимается. «Один раз» такую команду выполняет сама AI Studio.
   static const catastrophicTools = catastrophicToolPatterns;
+
+  /// Запрет записи в папку данных AI Studio (все формы пути) и любых
+  /// Bash-команд с этим путём.
+  static List<String> dataDirDenied(String dir) {
+    final d = dir.trim();
+    if (d.isEmpty) return const [];
+    final fwd = d.replaceAll('\\', '/');
+    final drive = RegExp(r'^([A-Za-z]):/(.*)$').firstMatch(fwd);
+    final forms = <String>{
+      fwd,
+      if (drive != null) '//${drive[1]!.toLowerCase()}/${drive[2]}',
+    };
+    return [
+      for (final f in forms) ...['Write($f/**)', 'Edit($f/**)'],
+      'Bash(*$fwd*)',
+    ];
+  }
 
   /// Аргументы ровно по architecture.md. Каждый — отдельный элемент списка.
   /// [prompt] == null → запрос пойдёт через stdin (для claude.cmd).
@@ -64,14 +122,15 @@ class ClaudeRunner {
     required List<String> allowedTools,
     List<String> addDirs = const [],
     AccessLevel level = AccessLevel.install,
-    List<String> unblock = const [],
+    String? dataDir,
   }) {
     // normal: как в 1.4 (весь список). install: жёстких запретов нет,
-    // только катастрофический список (и AskUserQuestion).
+    // только катастрофический список, папка данных и AskUserQuestion.
     final denied = <String>{
       if (level == AccessLevel.normal) ...disallowedTools,
       ...catastrophicTools,
-    }..removeAll(unblock);
+      ...dataDirDenied(dataDir ?? studioDataDir),
+    };
     return [
       '-p',
       if (prompt != null) prompt.startsWith('-') ? ' $prompt' : prompt,
@@ -91,6 +150,22 @@ class ClaudeRunner {
     ];
   }
 
+  /// Одна команда, которую после подтверждения выполняет сама AI Studio:
+  /// `cmd.exe /d /s /c <команда>` в папке проекта. Вывод — не больше
+  /// [maxOutput] символов.
+  Future<String> runCommand(String command,
+      {required String cwd, int maxOutput = 4000}) async {
+    final r = await _proc.run(sys32('cmd.exe'), ['/d', '/s', '/c', command],
+        cwd: cwd);
+    final out = [r.stdout, r.stderr]
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .join('\n');
+    final text = '${r.exitCode == 0 ? '' : '(код выхода ${r.exitCode}) '}'
+        '${out.isEmpty ? '(вывода нет)' : out}';
+    return clipText(text, maxOutput);
+  }
+
   Future<ClaudeTurn> start({
     required String prompt,
     required String cwd,
@@ -99,13 +174,14 @@ class ClaudeRunner {
     List<String> addDirs = const [],
     AccessLevel level = AccessLevel.install,
     List<String> onceTools = const [],
-    List<String> unblock = const [],
+    String? branch,
   }) async {
     final exe = await _proc.resolveExecutable('claude');
     if (exe == null) throw ToolNotFound('claude');
     final viaStdin = isShellScript(exe);
     final tools = <String>{
       ...defaultAllowedTools,
+      ...pushRules(branch),
       ...extraTools.where(isSafeAnyRule),
       ...onceTools.where(isSafeOnceRule),
     }.toList();
@@ -115,7 +191,6 @@ class ClaudeRunner {
       allowedTools: tools,
       addDirs: addDirs,
       level: level,
-      unblock: unblock,
     );
     final proc =
         await _proc.start(exe, args, cwd: cwd, stdin: viaStdin ? prompt : null);

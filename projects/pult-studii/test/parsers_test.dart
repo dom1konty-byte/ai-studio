@@ -62,7 +62,14 @@ void main() {
           prompt: 'привет "мир" & dir', allowedTools: ClaudeRunner.defaultAllowedTools);
       expect(first.take(2), ['-p', 'привет "мир" & dir']);
       expect(first, isNot(contains('--resume')));
-      expect(first, containsAllInOrder(['--disallowedTools', 'AskUserQuestion', '--allowedTools', 'Bash(git *)']));
+      expect(
+          first,
+          containsAllInOrder([
+            '--disallowedTools',
+            'AskUserQuestion',
+            '--allowedTools',
+            'Bash(python scripts/*)'
+          ]));
       final next = ClaudeRunner.buildArgs(
           prompt: 'да', sessionId: _sid, allowedTools: const ['X']);
       expect(next, containsAllInOrder(['--resume', _sid]));

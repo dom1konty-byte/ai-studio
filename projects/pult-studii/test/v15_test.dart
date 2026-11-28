@@ -135,8 +135,6 @@ void main() {
         'winget install Git.Git --silent --scope user',
         'npm i left-pad',
         'npm install -g @scope/pkg@1.2.3',
-        'npx create-foo',
-        'npx --yes create-foo',
         'py -m pip install requests',
         'pip install requests==2.0 --user',
         'python -m pip install -U requests',
@@ -166,6 +164,10 @@ void main() {
         'npm install ./local',
         'npm install --foo x',
         'npx create-foo --evil',
+        'npx create-foo', // npx — только «опасно» с галочкой
+        'npx --yes create-foo',
+        'npm install', // без пакетов: скрипты проекта
+        'npm exec foo',
         'pip install -r req.txt',
         'pip install --index-url http://x y',
         'pip install C:\\x\\y.whl',
@@ -184,12 +186,18 @@ void main() {
     test('правило: точное, проходит проверку', () {
       final r = parseInstall('winget  install --id Git.Git')!;
       expect(r.command, 'winget install --id Git.Git');
-      expect(r.rule, 'Bash(winget install --id Git.Git*)');
+      expect(r.rule, 'Bash(winget install --id Git.Git)'); // точное, без *
       expect(r.what, 'Git.Git');
       expect(isSafeInstallRule(r.rule), isTrue);
       expect(isSafeInstallRule('Bash(rm *)'), isFalse);
       expect(isSafeInstallRule('Bash(winget install x && del y*)'), isFalse);
       expect(isSafeInstallRule('Bash(winget install *)'), isFalse);
+      expect(isSafeInstallRule('Bash(winget install --id Git.Git*)'), isFalse);
+      expect(isSafeInstallRule(r.rule), isTrue);
+      expect(parseInstall('npm i left-pad')!.rule, 'Bash(npm i left-pad)');
+      expect(parseInstall('npm i left-pad')!.canAlways, isFalse);
+      expect(parseInstall('pip install requests')!.canAlways, isFalse);
+      expect(parseInstall('winget install Git.Git')!.canAlways, isTrue);
     });
   });
 
@@ -267,7 +275,7 @@ void main() {
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowInstallOnce(m);
       expect(proc.started.last,
-          contains('Bash(winget install --id Git.Git -e*)'));
+          contains('Bash(winget install --id Git.Git -e)'));
       expect(state.allowedTools('alpha'), isEmpty);
       expect(m.resolved, isTrue);
     });
@@ -280,9 +288,9 @@ void main() {
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowInstallAlways(m);
       expect(state.allowedTools('alpha'),
-          ['Bash(winget install --id Git.Git -e*)']);
+          ['Bash(winget install --id Git.Git -e)']);
       expect(proc.started.last,
-          contains('Bash(winget install --id Git.Git -e*)'));
+          contains('Bash(winget install --id Git.Git -e)'));
     });
 
     test('«Отказать»: директору уходит текст отказа', () async {
@@ -364,7 +372,6 @@ void main() {
       for (final c in [
         'rm -rf build',
         'del foo.txt',
-        'reg add HKCU\\Software\\x /v a',
         'sc stop wuauserv',
         'net start spooler',
         'powershell -c ls',
@@ -375,9 +382,6 @@ void main() {
         'icacls x /grant a:F',
         'schtasks /query',
         'taskkill /im x.exe',
-        'git push --force origin x',
-        'gh auth login',
-        'gh secret set X',
         'Stop-Service foo',
         'type C:\\Users\\me\\x.txt',
         'git commit -m x && del y',
@@ -401,6 +405,10 @@ void main() {
         'Remove-Item -Recurse -Force C:\\',
         'gh repo delete x',
         'dir && format d:',
+        'reg add HKCU\\Software\\x /v a',
+        'git push --force origin x',
+        'gh auth login',
+        'gh secret set X',
       ]) {
         expect(bash(c), RiskLevel.catastrophic, reason: c);
       }
@@ -420,12 +428,14 @@ void main() {
       expect(web.level, RiskLevel.normal);
       expect(web.alwaysRule, 'WebFetch(domain:pub.dev)');
       expect(web.onceRule, 'WebFetch(domain:pub.dev)');
-      expect(classifyRisk('WebSearch', {'query': 'flutter'}).alwaysRule,
-          'WebSearch');
+      final search = classifyRisk('WebSearch', {'query': 'flutter'});
+      expect(search.onceRule, 'WebSearch');
+      expect(search.alwaysRule, isNull);
       final inside = classifyRisk('Read', {'file_path': 'C:\\ai\\a.txt'},
           studioDirs: dirs);
       expect(inside.level, RiskLevel.normal);
-      expect(inside.alwaysRule, 'Read');
+      expect(inside.alwaysRule, 'Read(//c/ai/a.txt)');
+      expect(inside.onceRule, 'Read(//c/ai/a.txt)');
       final outsideRead = classifyRisk('Read', {'file_path': 'D:\\x\\a.txt'},
           studioDirs: dirs);
       expect(outsideRead.level, RiskLevel.normal);
@@ -439,7 +449,9 @@ void main() {
                   studioDirs: dirs)
               .level,
           RiskLevel.dangerous);
-      expect(classifyRisk('Foo', const {}).alwaysRule, 'Foo');
+      final foo = classifyRisk('Foo', const {});
+      expect(foo.onceRule, 'Foo');
+      expect(foo.alwaysRule, isNull);
     });
 
     test('точное правило «Всегда»', () {
@@ -467,20 +479,13 @@ void main() {
   });
 
   group('buildArgs: катастрофический список на всех уровнях', () {
-    test('install и normal, повтор без шаблона', () {
+    test('install и normal: шаблоны никогда не снимаются', () {
       for (final l in AccessLevel.values) {
         final a = ClaudeRunner.buildArgs(
-            prompt: 'hi', allowedTools: ['Bash(git *)'], level: l);
+            prompt: 'hi', allowedTools: ['Bash(git status)'], level: l);
         for (final t in ClaudeRunner.catastrophicTools) {
           expect(a, contains(t), reason: '$l $t');
         }
-        final b = ClaudeRunner.buildArgs(
-            prompt: 'hi',
-            allowedTools: ['Bash(git *)'],
-            level: l,
-            unblock: ['Bash(format*)']);
-        expect(b, isNot(contains('Bash(format*)')));
-        expect(b, contains('Bash(diskpart*)'));
       }
       final inst = ClaudeRunner.buildArgs(
           prompt: 'hi', allowedTools: [], level: AccessLevel.install);
@@ -533,22 +538,33 @@ void main() {
       expect(chat3.messages.any((x) => x.outcome == 'Отказано'), isTrue);
     });
 
-    test('«Всегда» не сохраняет правило со спецсимволами', () async {
+    List<List<String>> cmdRuns(FakeProc proc) => proc.runs
+        .where((r) => r.first.toLowerCase().endsWith('cmd.exe'))
+        .toList();
+
+    test('спецсимволы: «Всегда» нет, команду выполняет AI Studio', () async {
       final (chat, proc, state) =
           await asked('Bash', {'command': 'dir > out.txt'});
       final m = chat.messages.last;
       expect(m.kind, MsgKind.ask);
+      expect(m.risk!.onceRule, isNull);
+      expect(m.risk!.execCommand, 'dir > out.txt');
       final before = proc.started.length;
       await chat.allowAskAlways(m);
       expect(state.allowedTools('alpha'), isEmpty);
       expect(m.resolved, isFalse);
       expect(m.text, isNotEmpty);
       expect(proc.started.length, before);
-      // «один раз» допустимо
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowAskOnce(m);
-      expect(proc.started.last, contains('Bash(dir > out.txt)'));
+      final runs = cmdRuns(proc);
+      expect(runs, hasLength(1));
+      expect(runs.single.sublist(1), ['/d', '/s', '/c', 'dir > out.txt']);
+      expect(proc.started.last[2],
+          startsWith('Я выполнил команду: dir > out.txt. Вывод: '));
+      expect(proc.started.last, isNot(contains('Bash(dir > out.txt)')));
       expect(state.allowedTools('alpha'), isEmpty);
+      expect(m.outcome, 'Выполнено AI Studio');
     });
 
     test('опасный: только после галочки, «Всегда» нельзя', () async {
@@ -568,7 +584,7 @@ void main() {
       expect(state.allowedTools('alpha'), isEmpty);
     });
 
-    test('катастрофический: «ДА» и шаблон снят только на этот запуск',
+    test('катастрофический: «ДА», выполняет AI Studio, шаблоны не снимаются',
         () async {
       final (chat, proc, state) =
           await asked('Bash', {'command': 'format d:'});
@@ -579,18 +595,31 @@ void main() {
       await chat.allowAskOnce(m, ack: true, typed: 'нет');
       await chat.allowAskOnce(m, ack: true);
       expect(proc.started.length, before);
+      expect(cmdRuns(proc), isEmpty);
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowAskOnce(m, typed: 'ДА');
+      final runs = cmdRuns(proc);
+      expect(runs.single.sublist(1), ['/d', '/s', '/c', 'format d:']);
       final a = proc.started.last;
-      expect(a, contains('Bash(format d:)'));
-      expect(a, isNot(contains('Bash(format*)')));
+      expect(a[2], startsWith('Я выполнил команду: format d:. Вывод: '));
+      // запреты на месте, правила на команду нет
+      expect(a, contains('Bash(format*)'));
       expect(a, contains('Bash(diskpart*)'));
+      expect(a, isNot(contains('Bash(format d:)')));
       expect(state.allowedTools('alpha'), isEmpty);
-      // следующий ход снова с шаблоном
+    });
+
+    test('вывод команды обрезается до 4000 символов', () async {
+      final (chat, proc, _) = await asked('Bash', {'command': 'dir > a.txt'});
+      proc.handler = (exe, args, cwd) => exe.toLowerCase().endsWith('cmd.exe')
+          ? ProcResult(0, 'x' * 9000)
+          : const ProcResult(0);
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
-      await chat.send('дальше');
-      expect(proc.started.last, contains('Bash(format*)'));
-      expect(proc.started.last, isNot(contains('Bash(format d:)')));
+      await chat.allowAskOnce(chat.messages.last);
+      final prompt = proc.started.last[2];
+      final out = prompt.substring(prompt.indexOf('Вывод: ') + 7);
+      expect(out.length, lessThanOrEqualTo(4000));
+      expect(out, endsWith('…'));
     });
 
     test('WebFetch: правило по домену', () async {
@@ -604,19 +633,61 @@ void main() {
       expect(proc.started.last, contains('WebFetch(domain:pub.dev)'));
     });
 
-    test('install: force-push спрашивает «ДА»', () async {
-      final (chat, proc, _) = await asked(
-          'Bash', {'command': 'git push --force origin x'});
+    test('force-push: «ДА», выполняет AI Studio, шаблоны остаются', () async {
+      final (chat, proc, _) =
+          await asked('Bash', {'command': 'git push origin main --force'});
       final m = chat.messages.last;
       expect(m.kind, MsgKind.ask);
       expect(m.risk!.level, RiskLevel.catastrophic);
-      expect(proc.started.last, contains('Bash(git push --force*)'));
+      expect(proc.started.last, contains('Bash(git push * --force*)'));
       proc.queue.add(FakeRunning(const [_init, _resultOk]));
       await chat.allowAskOnce(m, typed: 'да');
+      expect(cmdRuns(proc).single.last, 'git push origin main --force');
       final a = proc.started.last;
-      expect(a, isNot(contains('Bash(git push --force*)')));
+      expect(a, contains('Bash(git push --force*)'));
       expect(a, contains('Bash(git push -f*)'));
       expect(a, isNot(contains('bypassPermissions')));
+    });
+
+    test('опасный со спецсимволами: после галочки, без «Всегда»', () async {
+      final (chat, proc, state) =
+          await asked('Bash', {'command': 'del *.tmp'});
+      final m = chat.messages.last;
+      expect(m.risk!.level, RiskLevel.dangerous);
+      expect(m.risk!.alwaysRule, isNull);
+      await chat.allowAskOnce(m);
+      expect(cmdRuns(proc), isEmpty);
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskOnce(m, ack: true);
+      expect(cmdRuns(proc).single.last, 'del *.tmp');
+      expect(state.allowedTools('alpha'), isEmpty);
+    });
+
+    test('Read: правило с путём, «Всегда» сохраняется с путём', () async {
+      final (chat, proc, state) =
+          await asked('Read', {'file_path': 'C:\\ai\\docs\\a.md'});
+      final m = chat.messages.last;
+      expect(m.risk!.onceRule, 'Read(//c/ai/docs/a.md)');
+      expect(m.risk!.alwaysRule, 'Read(//c/ai/docs/a.md)');
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskAlways(m);
+      expect(state.allowedTools('alpha'), ['Read(//c/ai/docs/a.md)']);
+      expect(proc.started.last, contains('Read(//c/ai/docs/a.md)'));
+      expect(proc.started.last, isNot(contains('Read')));
+    });
+
+    test('Task: показан JSON ввода, «Всегда» нет', () async {
+      final (chat, proc, state) =
+          await asked('Task', {'prompt': 'сделай что-то'});
+      final m = chat.messages.last;
+      expect(m.risk!.shown, contains('сделай что-то'));
+      expect(m.risk!.alwaysRule, isNull);
+      await chat.allowAskAlways(m);
+      expect(state.allowedTools('alpha'), isEmpty);
+      expect(m.resolved, isFalse);
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskOnce(m);
+      expect(proc.started.last, contains('Task'));
     });
   });
 
@@ -678,6 +749,22 @@ void main() {
       await open(tester,
           'powershell -Command "Get-ChildItem C:\\Users | Out-File C:\\x\\out.txt" && echo ${'очень-длинный-аргумент ' * 12}');
       expect(find.byKey(const Key('ask-ack')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('очень длинная команда: счётчик символов и прокрутка',
+        (tester) async {
+      await open(tester, 'ls ${'очень-длинный-аргумент ' * 40}');
+      expect(find.textContaining('симв.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('спецсимволы: плитка говорит, что выполнит AI Studio',
+        (tester) async {
+      await open(tester, 'dir > out.txt');
+      expect(find.textContaining('выполнит сама AI Studio'), findsOneWidget);
+      expect(find.byKey(const Key('ask-always')), findsNothing);
+      expect(find.byKey(const Key('ask-once')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

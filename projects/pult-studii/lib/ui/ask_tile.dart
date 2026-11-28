@@ -19,10 +19,12 @@ class AskTile extends StatefulWidget {
 class _AskTileState extends State<AskTile> {
   bool _ack = false;
   final _yes = TextEditingController();
+  final _scroll = ScrollController();
 
   @override
   void dispose() {
     _yes.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -59,7 +61,14 @@ class _AskTileState extends State<AskTile> {
               key: Key('ask-title-${level.name}'),
               style: Rubka.head(15, color: red ? Rubka.error : Rubka.onAmber)),
           const SizedBox(height: 4),
-          SelectableText(risk.shown, style: Rubka.mono()),
+          _shown(risk.shown),
+          if (risk.direct) ...[
+            const SizedBox(height: 6),
+            Text(
+                'Эту команду выполнит сама AI Studio, один раз, в папке '
+                'проекта. Директор получит её вывод.',
+                style: Rubka.body(size: 13, color: Rubka.text2)),
+          ],
           if (red && risk.why.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text('Что может случиться: ${risk.why}',
@@ -77,6 +86,25 @@ class _AskTileState extends State<AskTile> {
           ],
         ],
       ),
+    );
+  }
+
+  /// Команда или ввод целиком: длинное прокручивается, число символов видно.
+  Widget _shown(String text) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 140),
+          child: SingleChildScrollView(
+            controller: _scroll,
+            child: SelectableText(text, style: Rubka.mono()),
+          ),
+        ),
+        if (text.length > 120)
+          Text('${text.length} симв. — прокрути, чтобы увидеть всё',
+              style: Rubka.body(size: 12, color: Rubka.text2)),
+      ],
     );
   }
 

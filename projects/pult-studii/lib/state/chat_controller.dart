@@ -334,7 +334,6 @@ class ChatController extends ChangeNotifier {
   Future<void> send(String text,
       {bool approval = false,
       List<String> onceTools = const [],
-      List<String> unblock = const [],
       bool withAttachments = false,
       String? scheduled}) async {
     final t = text.trim();
@@ -357,7 +356,7 @@ class ChatController extends ChangeNotifier {
     final body = t.isEmpty ? 'Посмотри вложения.' : t;
     final raw = files.isEmpty ? body : '$body\n\n${attachmentsBlock(files)}';
     _lastRaw = raw;
-    await _run(raw, onceTools, unblock);
+    await _run(raw, onceTools);
   }
 
   /// Итоговый запрос по ТЕКУЩЕЙ сессии: в новом разговоре — со стартовым
@@ -384,7 +383,7 @@ class ChatController extends ChangeNotifier {
     final raw = _lastRaw;
     if (raw == null || !canSend || limitBlocked) return;
     messages.removeWhere((m) => m.kind == MsgKind.error);
-    await _run(raw, const [], const []);
+    await _run(raw, const []);
   }
 
   /// «Разрешить один раз» ([always] false: правило не сохраняется)
@@ -465,8 +464,7 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  Future<void> _run(
-      String raw, List<String> onceTools, List<String> unblock) async {
+  Future<void> _run(String raw, List<String> onceTools) async {
     working = true;
     _stopRequested = false;
     _canRetrySession = true;
@@ -474,14 +472,14 @@ class ChatController extends ChangeNotifier {
     notifyListeners();
     var ok = false;
     try {
-      ok = await _attempt(raw, onceTools, unblock);
+      ok = await _attempt(raw, onceTools);
       if (_sessionLost && !_stopRequested) {
         // «No conversation found»: сбросить сессию и повторить один раз.
         _canRetrySession = false;
         await _safe(() => state.setSessionId(slug, null));
         _add(ChatMessage(MsgKind.note,
             'Прежний разговор не найден — начинаю новый и повторяю запрос.'));
-        ok = await _attempt(raw, onceTools, unblock);
+        ok = await _attempt(raw, onceTools);
       }
     } finally {
       _turn = null;
@@ -512,8 +510,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Один запуск claude. true — ход закончился успешно.
-  Future<bool> _attempt(
-      String raw, List<String> onceTools, List<String> unblock) async {
+  Future<bool> _attempt(String raw, List<String> onceTools) async {
     _turnShowedText = false;
     _resultSeen = false;
     _resultError = false;
@@ -527,7 +524,7 @@ class ChatController extends ChangeNotifier {
         sessionId: state.sessionId(slug),
         extraTools: state.allowedTools(slug),
         onceTools: onceTools,
-        unblock: unblock,
+        branch: slug,
         addDirs: _addDirs(),
         level: state.accessLevel,
       );
@@ -666,12 +663,8 @@ class ChatController extends ChangeNotifier {
         _add(ChatMessage(MsgKind.install, '', denials: [d], install: req));
         continue;
       }
-      var risk = classifyRisk(d.toolName, d.input, studioDirs: _studioDirs());
-      // Всё из катастрофического списка спрашивает «ДА».
-      if (risk.level != RiskLevel.catastrophic &&
-          matchingCatastrophic(d.toolName, d.input).isNotEmpty) {
-        risk = risk.withLevel(RiskLevel.catastrophic, why: catastrophicWhy);
-      }
+      final risk =
+          classifyRisk(d.toolName, d.input, studioDirs: _studioDirs());
       _add(ChatMessage(MsgKind.ask, '', denials: [d], risk: risk));
     }
     if (rest.isNotEmpty) _add(ChatMessage(MsgKind.denial, '', denials: rest));
@@ -679,8 +672,9 @@ class ChatController extends ChangeNotifier {
 
   /// Плитка «Директор хочет»: «Разрешить (один раз)». Опасное — только с
   /// галочкой [ack], катастрофическое — только с вводом «ДА» в [typed].
-  /// Повтор идёт с точным правилом; совпавший катастрофический шаблон
-  /// снимается из --disallowedTools только на этот запуск.
+  /// Катастрофу и команды со спецсимволами выполняет САМА AI Studio
+  /// (одну, в папке проекта), вывод уходит директору; запреты не снимаются.
+  /// Остальное — повтор хода с точным правилом на один запуск.
   Future<void> allowAskOnce(ChatMessage m,
       {bool ack = false, String typed = ''}) async {
     final r = m.risk;
@@ -690,19 +684,45 @@ class ChatController extends ChangeNotifier {
         typed.trim().toUpperCase() != 'ДА') {
       return;
     }
+    final exec = r.execCommand;
+    if (exec != null) {
+      await _runDirect(m, exec);
+      return;
+    }
     final rule = r.onceRule;
     if (rule == null || !isSafeOnceRule(rule)) {
-      m.text = 'Разрешить нельзя: правило не прошло проверку безопасности.';
+      m.text = r.level == RiskLevel.catastrophic
+          ? 'Разрешить нельзя: AI Studio такое не выполняет.'
+          : 'Разрешить нельзя: правило не прошло проверку безопасности '
+              '(или команда в несколько строк — попроси одну строку).';
       notifyListeners();
       return;
     }
-    final d = m.denials.first;
     m.text = '';
     m.resolved = true;
     m.outcome = 'Разрешено один раз';
     notifyListeners();
     await send('Разрешение выдано. Повтори то, что не удалось.',
-        onceTools: [rule], unblock: matchingCatastrophic(d.toolName, d.input));
+        onceTools: [rule]);
+  }
+
+  /// Выполнить одну команду самой AI Studio и отправить вывод директору.
+  Future<void> _runDirect(ChatMessage m, String command) async {
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'AI Studio выполняет команду…';
+    working = true;
+    notifyListeners();
+    String out;
+    try {
+      out = await claude.runCommand(command, cwd: workDir);
+    } catch (e) {
+      out = clipText('Не удалось выполнить: $e', 4000);
+    }
+    working = false;
+    m.outcome = 'Выполнено AI Studio';
+    notifyListeners();
+    await send('Я выполнил команду: $command. Вывод: $out');
   }
 
   /// «Всегда»: только обычный риск и только точное правило без спецсимволов.
@@ -749,7 +769,7 @@ class ChatController extends ChangeNotifier {
   Future<void> allowInstallAlways(ChatMessage m) async {
     final req = m.install;
     if (!canSend || m.resolved || req == null) return;
-    if (!isSafeInstallRule(req.rule)) {
+    if (!req.canAlways || !isSafeInstallRule(req.rule)) {
       m.text = 'Правило не сохранено: оно не прошло проверку безопасности.';
       notifyListeners();
       return;
