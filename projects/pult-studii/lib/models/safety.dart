@@ -67,8 +67,12 @@ String clipText(String s, int max) =>
     s.length <= max ? s : '${s.substring(0, max - 1)}…';
 
 /// Синтаксис правила `Bash(...)` (точное, без `*`) и отсутствие спецсимволов.
-bool isValidRule(String rule) =>
-    !_cmdMeta.hasMatch(rule) && _ruleRe.hasMatch(rule);
+bool isValidRule(String rule) {
+  // Скобки самого `Bash(...)` — не спецсимволы: проверяем только содержимое.
+  if (!rule.startsWith('Bash(') || !rule.endsWith(')')) return false;
+  final inner = rule.substring(5, rule.length - 1);
+  return !_cmdMeta.hasMatch(inner) && _ruleRe.hasMatch(rule);
+}
 
 /// Нормализация для проверок: без невидимых символов, в нижнем регистре,
 /// без кавычек и `^`, пробелы сжаты.
@@ -1076,15 +1080,16 @@ RiskInfo _classifyFile(String tool, Map<String, dynamic> input,
       (_pathKind(path, dirs, false) == 1 || win == null);
   final outside = pathCheck && (win == null || !_insideAny(win, dirs));
   final what = write ? 'изменить файл' : 'прочитать файл или папку';
+  if (inData && !attach) {
+    return RiskInfo(
+        RiskLevel.catastrophic, 'прочитать данные AI Studio', shown,
+        why: 'Там настройки, права и история программы. Читать их '
+            'директору нельзя.');
+  }
   if (secret) {
     return RiskInfo(
         RiskLevel.dangerous, 'открыть личный или секретный файл', shown,
         why: 'В таких файлах могут лежать пароли и ключи.', onceRule: rule);
-  }
-  if (inData && !attach) {
-    return RiskInfo(
-        RiskLevel.dangerous, 'прочитать данные AI Studio', shown,
-        why: 'Там настройки и история программы. Читать их директору нельзя.');
   }
   if (special) {
     return RiskInfo(RiskLevel.dangerous,

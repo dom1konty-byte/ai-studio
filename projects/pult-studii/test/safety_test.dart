@@ -593,8 +593,9 @@ void main() {
       expect(isSafeOnceRule(r.onceRule!), isTrue);
       final s = classifyRisk('Read', {'file_path': '$data\\state.json'},
           studioDirs: dirs);
-      expect(s.level, RiskLevel.dangerous);
+      expect(s.level, RiskLevel.catastrophic); // читать данные студии тоже нельзя
       expect(s.onceRule, isNull);
+      expect(s.alwaysRule, isNull);
       expect(isSafeAnyRule('Edit(//c/Users/d/AppData/Roaming/pult-studii/x)'),
           isFalse);
     });
