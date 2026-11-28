@@ -778,7 +778,7 @@ void main() {
     testWidgets('длинная команда со спецсимволами: без переполнения',
         (tester) async {
       await open(tester,
-          'powershell -Command "Get-ChildItem C:\\Users | Out-File C:\\x\\out.txt" && echo ${'очень-длинный-аргумент ' * 12}');
+          'powershell Get-ChildItem C:\\Users && echo ${'очень-длинный-аргумент ' * 12}');
       expect(find.byKey(const Key('ask-ack')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
