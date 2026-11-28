@@ -27,7 +27,7 @@ const newProjectTypes = {
   'windows': 'Программа Windows',
 };
 
-enum MsgKind { user, director, action, error, denial, note, install }
+enum MsgKind { user, director, action, error, denial, note, install, ask }
 
 /// Отказ в разрешении из `result.permission_denials`.
 class PermissionDenial {
@@ -81,6 +81,7 @@ class ChatMessage {
       this.attachments = const [],
       this.scheduled,
       this.install,
+      this.risk,
       DateTime? time})
       : time = time ?? DateTime.now();
 
@@ -98,6 +99,9 @@ class ChatMessage {
 
   /// Разобранная установка (kind == install).
   final InstallRequest? install;
+
+  /// Классифицированный отказ (kind == ask): плитка «Директор хочет…».
+  final RiskInfo? risk;
 
   /// Итог по плитке: «Разрешено», «Разрешено всегда», «Отказано».
   String? outcome;

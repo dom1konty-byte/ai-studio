@@ -136,7 +136,7 @@ class AppController extends ChangeNotifier {
     try {
       await state.setAccessLevel(AccessLevel.install);
     } catch (_) {}
-    toast('Полный доступ закончился, включён режим установки');
+    toast('Полный доступ закончился, включён режим «Всё с моим разрешением»');
     _ensureAccessTimer();
     notifyListeners();
   }

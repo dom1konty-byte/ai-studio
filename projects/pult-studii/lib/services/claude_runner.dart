@@ -49,30 +49,10 @@ class ClaudeRunner {
     'Bash(gh secret *)',
   ];
 
-  /// Запрещено в режиме «Полный доступ» (диски, реестр, массовое удаление, токены).
-  static const catastrophicTools = [
-    'Bash(format*)',
-    'Bash(diskpart*)',
-    'Bash(bcdedit*)',
-    'Bash(reg delete*)',
-    'Bash(reg add*)',
-    'Bash(rm -rf /*)',
-    'Bash(rm -rf ~*)',
-    'Bash(rm -rf C:*)',
-    'Bash(del /s*)',
-    'Bash(rd /s*)',
-    'Bash(rmdir /s*)',
-    'Bash(Remove-Item -Recurse*)',
-    'Bash(shutdown*)',
-    'Bash(git push --force*)',
-    'Bash(git push -f*)',
-    'Bash(gh repo delete*)',
-    'Bash(gh auth*)',
-    'Bash(gh secret*)',
-    'Bash(cipher /w*)',
-    'Bash(vssadmin*)',
-    'AskUserQuestion',
-  ];
+  /// Катастрофический список (диски, реестр, массовое удаление, токены):
+  /// идёт в --disallowedTools на ВСЕХ уровнях, даже сохранённое «Всегда» его
+  /// не открывает. Снимается только на один повтор после «ДА».
+  static const catastrophicTools = catastrophicToolPatterns;
 
   /// Аргументы ровно по architecture.md. Каждый — отдельный элемент списка.
   /// [prompt] == null → запрос пойдёт через stdin (для claude.cmd).
@@ -84,12 +64,15 @@ class ClaudeRunner {
     required List<String> allowedTools,
     List<String> addDirs = const [],
     AccessLevel level = AccessLevel.install,
+    List<String> unblock = const [],
   }) {
     final full = level == AccessLevel.full;
+    // normal: как в 1.4 (весь список). install и full: жёстких запретов нет,
+    // только катастрофический список (и AskUserQuestion).
     final denied = <String>{
-      ...disallowedTools,
-      if (full) ...catastrophicTools,
-    };
+      if (level == AccessLevel.normal) ...disallowedTools,
+      ...catastrophicTools,
+    }..removeAll(unblock);
     return [
       '-p',
       if (prompt != null) prompt.startsWith('-') ? ' $prompt' : prompt,
@@ -115,6 +98,8 @@ class ClaudeRunner {
     List<String> extraTools = const [],
     List<String> addDirs = const [],
     AccessLevel level = AccessLevel.install,
+    List<String> onceTools = const [],
+    List<String> unblock = const [],
   }) async {
     final exe = await _proc.resolveExecutable('claude');
     if (exe == null) throw ToolNotFound('claude');
@@ -122,6 +107,7 @@ class ClaudeRunner {
     final tools = <String>{
       ...defaultAllowedTools,
       ...extraTools.where(isSafeAnyRule),
+      ...onceTools.where(isSafeOnceRule),
     }.toList();
     final args = buildArgs(
       prompt: viaStdin ? null : prompt,
@@ -129,6 +115,7 @@ class ClaudeRunner {
       allowedTools: tools,
       addDirs: addDirs,
       level: level,
+      unblock: unblock,
     );
     final proc =
         await _proc.start(exe, args, cwd: cwd, stdin: viaStdin ? prompt : null);

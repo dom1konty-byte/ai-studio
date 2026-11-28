@@ -1,5 +1,6 @@
 // Версия 1.5: уровни доступа директора.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -246,9 +247,7 @@ void main() {
       for (final t in ClaudeRunner.catastrophicTools) {
         expect(a, contains(t));
       }
-      for (final t in ClaudeRunner.disallowedTools) {
-        expect(a, contains(t));
-      }
+      expect(a, isNot(contains('Bash(rm *)')));
     });
 
     test('install и normal: acceptEdits, --allowedTools, запреты', () {
@@ -435,6 +434,371 @@ void main() {
       await _settle(tester);
       expect(c.accessLevel, AccessLevel.install);
       expect(find.byKey(const Key('full-banner')), findsNothing);
+    });
+  });
+
+  group('classifyRisk', () {
+    const dirs = ['C:\\ai', 'C:\\ai-studio-wt'];
+    RiskLevel bash(String c) =>
+        classifyRisk('Bash', {'command': c}, studioDirs: dirs).level;
+
+    test('обычные команды', () {
+      for (final c in [
+        'git status',
+        'flutter test',
+        'ls build',
+        'dir',
+        'Get-Service',
+        'sc query wuauserv',
+        'winget install --id Git.Git -e',
+        'mkdir out',
+        'npm run build',
+        'type C:\\ai\\README.md',
+        'git clone https://github.com/x/y',
+      ]) {
+        expect(bash(c), RiskLevel.normal, reason: c);
+      }
+    });
+
+    test('опасные команды', () {
+      for (final c in [
+        'rm -rf build',
+        'del foo.txt',
+        'reg add HKCU\\Software\\x /v a',
+        'sc stop wuauserv',
+        'net start spooler',
+        'powershell -c ls',
+        'pwsh x.ps1',
+        'curl http://x',
+        'iwr http://x',
+        'takeown /f x',
+        'icacls x /grant a:F',
+        'schtasks /query',
+        'taskkill /im x.exe',
+        'git push --force origin x',
+        'gh auth login',
+        'gh secret set X',
+        'Stop-Service foo',
+        'type C:\\Users\\me\\x.txt',
+        'git commit -m x && del y',
+        'echo \$(whoami)',
+      ]) {
+        expect(bash(c), RiskLevel.dangerous, reason: c);
+      }
+    });
+
+    test('катастрофические команды', () {
+      for (final c in [
+        'format c:',
+        'diskpart',
+        'bcdedit /set x y',
+        'rm -rf /',
+        'del /s /q C:\\',
+        'rd /s /q C:\\Windows',
+        'vssadmin delete shadows /all',
+        'cipher /w:C:',
+        'reg delete HKLM\\Software\\x /f',
+        'Remove-Item -Recurse -Force C:\\',
+        'gh repo delete x',
+        'dir && format d:',
+      ]) {
+        expect(bash(c), RiskLevel.catastrophic, reason: c);
+      }
+    });
+
+    test('описание простыми словами', () {
+      final r = classifyRisk('Bash', {'command': 'sc stop foo'});
+      expect(r.what, 'изменить службу Windows');
+      expect(r.why, isNotEmpty);
+      expect(r.shown, 'sc stop foo');
+      expect(classifyRisk('Bash', {'command': 'git status'}).what,
+          'работа с git');
+    });
+
+    test('другие инструменты', () {
+      final web = classifyRisk('WebFetch', {'url': 'https://pub.dev/packages/x'});
+      expect(web.level, RiskLevel.normal);
+      expect(web.alwaysRule, 'WebFetch(domain:pub.dev)');
+      expect(web.onceRule, 'WebFetch(domain:pub.dev)');
+      expect(classifyRisk('WebSearch', {'query': 'flutter'}).alwaysRule,
+          'WebSearch');
+      final inside = classifyRisk('Read', {'file_path': 'C:\\ai\\a.txt'},
+          studioDirs: dirs);
+      expect(inside.level, RiskLevel.normal);
+      expect(inside.alwaysRule, 'Read');
+      final outsideRead = classifyRisk('Read', {'file_path': 'D:\\x\\a.txt'},
+          studioDirs: dirs);
+      expect(outsideRead.level, RiskLevel.normal);
+      expect(outsideRead.alwaysRule, isNull);
+      expect(
+          classifyRisk('Write', {'file_path': 'D:\\x\\a.txt'}, studioDirs: dirs)
+              .level,
+          RiskLevel.dangerous);
+      expect(
+          classifyRisk('Read', {'file_path': 'C:\\Users\\me\\.ssh\\id_rsa'},
+                  studioDirs: dirs)
+              .level,
+          RiskLevel.dangerous);
+      expect(classifyRisk('Foo', const {}).alwaysRule, 'Foo');
+    });
+
+    test('точное правило «Всегда»', () {
+      expect(classifyRisk('Bash', {'command': 'git status'}).alwaysRule,
+          'Bash(git status)');
+      for (final c in ['dir > out.txt', 'echo a & echo b', 'dir | more', 'dir ^x']) {
+        expect(hasShellSpecial(c), isTrue, reason: c);
+        expect(classifyRisk('Bash', {'command': c}).alwaysRule, isNull,
+            reason: c);
+      }
+      expect(classifyRisk('Bash', {'command': 'rm -rf x'}).alwaysRule, isNull);
+      expect(isSafeAnyRule('Bash(git status)'), isTrue);
+      expect(isSafeAnyRule('Bash(del x)'), isFalse);
+      expect(isSafeAnyRule('Bash(dir > x)'), isFalse);
+      expect(isSafeAnyRule('WebFetch(domain:pub.dev)'), isTrue);
+      expect(isSafeAnyRule('WebFetch(domain:a b)'), isFalse);
+    });
+
+    test('matchingCatastrophic', () {
+      expect(matchingCatastrophic('Bash', {'command': 'format d:'}),
+          ['Bash(format*)']);
+      expect(matchingCatastrophic('Bash', {'command': 'git status'}), isEmpty);
+      expect(matchingCatastrophic('Read', {'file_path': 'x'}), isEmpty);
+    });
+  });
+
+  group('buildArgs: катастрофический список на всех уровнях', () {
+    test('install и normal, повтор без шаблона', () {
+      for (final l in AccessLevel.values) {
+        final a = ClaudeRunner.buildArgs(
+            prompt: 'hi', allowedTools: ['Bash(git *)'], level: l);
+        for (final t in ClaudeRunner.catastrophicTools) {
+          expect(a, contains(t), reason: '$l $t');
+        }
+        final b = ClaudeRunner.buildArgs(
+            prompt: 'hi',
+            allowedTools: ['Bash(git *)'],
+            level: l,
+            unblock: ['Bash(format*)']);
+        expect(b, isNot(contains('Bash(format*)')));
+        expect(b, contains('Bash(diskpart*)'));
+      }
+      final inst = ClaudeRunner.buildArgs(
+          prompt: 'hi', allowedTools: [], level: AccessLevel.install);
+      expect(inst, isNot(contains('Bash(rm *)')));
+      final norm = ClaudeRunner.buildArgs(
+          prompt: 'hi', allowedTools: [], level: AccessLevel.normal);
+      expect(norm, contains('Bash(rm *)'));
+    });
+  });
+
+  group('плитка «Директор хочет» (контроллер)', () {
+    String denial(String tool, Map<String, dynamic> input) =>
+        '{"type":"result","subtype":"success","is_error":false,"result":"x",'
+        '"session_id":"$_sid","permission_denials":'
+        '[{"tool_name":"$tool","tool_input":${jsonEncode(input)}}]}';
+
+    Future<(ChatController, FakeProc, StateRepo)> asked(String tool,
+        Map<String, dynamic> input,
+        {AccessLevel level = AccessLevel.install}) async {
+      final (chat, proc, state) = await _makeChat();
+      if (level == AccessLevel.full) {
+        await state.setAccessLevel(level,
+            until: DateTime.now().add(const Duration(hours: 1)));
+      } else {
+        await state.setAccessLevel(level);
+      }
+      proc.queue.add(FakeRunning([_init, denial(tool, input)]));
+      await chat.send('сделай');
+      return (chat, proc, state);
+    }
+
+    test('обычный: один раз, Всегда, Отказать', () async {
+      final (chat, proc, state) = await asked('Bash', {'command': 'ls build'});
+      final m = chat.messages.last;
+      expect(m.kind, MsgKind.ask);
+      expect(m.risk!.level, RiskLevel.normal);
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskOnce(m);
+      expect(proc.started.last, contains('Bash(ls build)'));
+      expect(state.allowedTools('alpha'), isEmpty);
+      expect(m.resolved, isTrue);
+
+      final (chat2, proc2, state2) =
+          await asked('Bash', {'command': 'ls build'});
+      final m2 = chat2.messages.last;
+      proc2.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat2.allowAskAlways(m2);
+      expect(state2.allowedTools('alpha'), ['Bash(ls build)']);
+      expect(proc2.started.last, contains('Bash(ls build)'));
+
+      final (chat3, proc3, _) = await asked('Bash', {'command': 'ls build'});
+      proc3.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat3.denyAsk(chat3.messages.last);
+      expect(proc3.started.last[2], startsWith('Не разрешаю'));
+      expect(chat3.messages.any((x) => x.outcome == 'Отказано'), isTrue);
+    });
+
+    test('«Всегда» не сохраняет правило со спецсимволами', () async {
+      final (chat, proc, state) =
+          await asked('Bash', {'command': 'dir > out.txt'});
+      final m = chat.messages.last;
+      expect(m.kind, MsgKind.ask);
+      final before = proc.started.length;
+      await chat.allowAskAlways(m);
+      expect(state.allowedTools('alpha'), isEmpty);
+      expect(m.resolved, isFalse);
+      expect(m.text, isNotEmpty);
+      expect(proc.started.length, before);
+      // «один раз» допустимо
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskOnce(m);
+      expect(proc.started.last, contains('Bash(dir > out.txt)'));
+      expect(state.allowedTools('alpha'), isEmpty);
+    });
+
+    test('опасный: только после галочки, «Всегда» нельзя', () async {
+      final (chat, proc, state) =
+          await asked('Bash', {'command': 'sc stop foo'});
+      final m = chat.messages.last;
+      expect(m.risk!.level, RiskLevel.dangerous);
+      final before = proc.started.length;
+      await chat.allowAskOnce(m);
+      expect(proc.started.length, before);
+      await chat.allowAskAlways(m);
+      expect(state.allowedTools('alpha'), isEmpty);
+      expect(m.resolved, isFalse);
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskOnce(m, ack: true);
+      expect(proc.started.last, contains('Bash(sc stop foo)'));
+      expect(state.allowedTools('alpha'), isEmpty);
+    });
+
+    test('катастрофический: «ДА» и шаблон снят только на этот запуск',
+        () async {
+      final (chat, proc, state) =
+          await asked('Bash', {'command': 'format d:'});
+      final m = chat.messages.last;
+      expect(m.risk!.level, RiskLevel.catastrophic);
+      expect(proc.started.last, contains('Bash(format*)'));
+      final before = proc.started.length;
+      await chat.allowAskOnce(m, ack: true, typed: 'нет');
+      await chat.allowAskOnce(m, ack: true);
+      expect(proc.started.length, before);
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskOnce(m, typed: 'ДА');
+      final a = proc.started.last;
+      expect(a, contains('Bash(format d:)'));
+      expect(a, isNot(contains('Bash(format*)')));
+      expect(a, contains('Bash(diskpart*)'));
+      expect(state.allowedTools('alpha'), isEmpty);
+      // следующий ход снова с шаблоном
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.send('дальше');
+      expect(proc.started.last, contains('Bash(format*)'));
+      expect(proc.started.last, isNot(contains('Bash(format d:)')));
+    });
+
+    test('WebFetch: правило по домену', () async {
+      final (chat, proc, state) =
+          await asked('WebFetch', {'url': 'https://pub.dev/packages/http'});
+      final m = chat.messages.last;
+      expect(m.risk!.alwaysRule, 'WebFetch(domain:pub.dev)');
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskAlways(m);
+      expect(state.allowedTools('alpha'), ['WebFetch(domain:pub.dev)']);
+      expect(proc.started.last, contains('WebFetch(domain:pub.dev)'));
+    });
+
+    test('full: force-push спрашивает «ДА», нет --allowedTools', () async {
+      final (chat, proc, _) = await asked(
+          'Bash', {'command': 'git push --force origin x'},
+          level: AccessLevel.full);
+      final m = chat.messages.last;
+      expect(m.kind, MsgKind.ask);
+      expect(m.risk!.level, RiskLevel.catastrophic);
+      expect(proc.started.last, contains('Bash(git push --force*)'));
+      proc.queue.add(FakeRunning(const [_init, _resultOk]));
+      await chat.allowAskOnce(m, typed: 'да');
+      final a = proc.started.last;
+      expect(a, isNot(contains('Bash(git push --force*)')));
+      expect(a, contains('Bash(git push -f*)'));
+      expect(a, contains('bypassPermissions'));
+    });
+  });
+
+  group('плитка «Директор хочет» на 960x600', () {
+    String denial(String cmd) =>
+        '{"type":"result","subtype":"success","is_error":false,"result":"x",'
+        '"session_id":"$_sid","permission_denials":'
+        '[{"tool_name":"Bash","tool_input":${jsonEncode({'command': cmd})}}]}';
+
+    Future<void> open(WidgetTester tester, String cmd) async {
+      final (c, _) = await _startApp(tester, const Size(960, 600));
+      await tester.tap(find.byKey(const Key('project-alpha')));
+      await _settle(tester);
+      final proc = c.proc as FakeProc;
+      proc.queue.add(FakeRunning([_init, denial(cmd)]));
+      unawaited(c.chats['alpha']!.send('сделай'));
+      await _settle(tester);
+      expect(find.byKey(const Key('ask-tile')), findsOneWidget);
+    }
+
+    bool onceEnabled(WidgetTester t) =>
+        t.widget<FilledButton>(find.byKey(const Key('ask-once'))).onPressed !=
+        null;
+
+    testWidgets('обычный', (tester) async {
+      await open(tester, 'ls build');
+      expect(find.byKey(const Key('ask-title-normal')), findsOneWidget);
+      expect(onceEnabled(tester), isTrue);
+      expect(find.byKey(const Key('ask-always')), findsOneWidget);
+      expect(find.byKey(const Key('ask-deny')), findsOneWidget);
+      expect(find.byKey(const Key('ask-ack')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('опасный: галочка «Понимаю риск»', (tester) async {
+      await open(tester, 'sc stop foo');
+      expect(find.byKey(const Key('ask-title-dangerous')), findsOneWidget);
+      expect(find.byKey(const Key('ask-always')), findsNothing);
+      expect(onceEnabled(tester), isFalse);
+      await tester.tap(find.byKey(const Key('ask-ack')));
+      await _settle(tester);
+      expect(onceEnabled(tester), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('катастрофический: слово ДА', (tester) async {
+      await open(tester, 'rd /s /q C:\\Windows');
+      expect(find.byKey(const Key('ask-title-catastrophic')), findsOneWidget);
+      expect(find.byKey(const Key('ask-always')), findsNothing);
+      expect(onceEnabled(tester), isFalse);
+      await tester.enterText(find.byKey(const Key('ask-yes-field')), 'ДА');
+      await _settle(tester);
+      expect(onceEnabled(tester), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('длинная команда со спецсимволами: без переполнения',
+        (tester) async {
+      await open(tester,
+          'powershell -Command "Get-ChildItem C:\\Users | Out-File C:\\x\\out.txt" && echo ${'очень-длинный-аргумент ' * 12}');
+      expect(find.byKey(const Key('ask-ack')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('карточки доступа: новые названия', (tester) async {
+      await _startApp(tester, const Size(960, 600));
+      await tester.tap(find.byKey(const Key('btn-setup')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('step-4')));
+      await _settle(tester);
+      await tester.ensureVisible(find.byKey(const Key('access-full')));
+      await _settle(tester);
+      expect(find.text('Обычный'), findsWidgets);
+      expect(find.text('Всё с моим разрешением (советую)'), findsOneWidget);
+      expect(find.text('Полный доступ на время'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

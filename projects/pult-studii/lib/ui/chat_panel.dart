@@ -17,6 +17,7 @@ import '../services/rate_limit.dart';
 import '../services/readme_parser.dart';
 import '../state/app_controller.dart';
 import '../state/chat_controller.dart';
+import 'ask_tile.dart';
 import 'docs_dialog.dart';
 import 'limit_banner.dart';
 import 'md_style.dart';
@@ -844,6 +845,8 @@ class _ChatPanelState extends State<ChatPanel> {
         );
       case MsgKind.install:
         return _installTile(m);
+      case MsgKind.ask:
+        return AskTile(message: m, chat: chat);
       case MsgKind.denial:
         return Container(
           padding: const EdgeInsets.all(16),

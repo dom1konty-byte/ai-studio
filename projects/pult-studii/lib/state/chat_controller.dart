@@ -334,6 +334,7 @@ class ChatController extends ChangeNotifier {
   Future<void> send(String text,
       {bool approval = false,
       List<String> onceTools = const [],
+      List<String> unblock = const [],
       bool withAttachments = false,
       String? scheduled}) async {
     final t = text.trim();
@@ -356,7 +357,7 @@ class ChatController extends ChangeNotifier {
     final body = t.isEmpty ? 'Посмотри вложения.' : t;
     final raw = files.isEmpty ? body : '$body\n\n${attachmentsBlock(files)}';
     _lastRaw = raw;
-    await _run(raw, onceTools);
+    await _run(raw, onceTools, unblock);
   }
 
   /// Итоговый запрос по ТЕКУЩЕЙ сессии: в новом разговоре — со стартовым
@@ -383,7 +384,7 @@ class ChatController extends ChangeNotifier {
     final raw = _lastRaw;
     if (raw == null || !canSend || limitBlocked) return;
     messages.removeWhere((m) => m.kind == MsgKind.error);
-    await _run(raw, const []);
+    await _run(raw, const [], const []);
   }
 
   /// «Разрешить один раз» ([always] false: правило не сохраняется)
@@ -464,7 +465,8 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  Future<void> _run(String raw, List<String> onceTools) async {
+  Future<void> _run(
+      String raw, List<String> onceTools, List<String> unblock) async {
     working = true;
     _stopRequested = false;
     _canRetrySession = true;
@@ -472,14 +474,14 @@ class ChatController extends ChangeNotifier {
     notifyListeners();
     var ok = false;
     try {
-      ok = await _attempt(raw, onceTools);
+      ok = await _attempt(raw, onceTools, unblock);
       if (_sessionLost && !_stopRequested) {
         // «No conversation found»: сбросить сессию и повторить один раз.
         _canRetrySession = false;
         await _safe(() => state.setSessionId(slug, null));
         _add(ChatMessage(MsgKind.note,
             'Прежний разговор не найден — начинаю новый и повторяю запрос.'));
-        ok = await _attempt(raw, onceTools);
+        ok = await _attempt(raw, onceTools, unblock);
       }
     } finally {
       _turn = null;
@@ -510,7 +512,8 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Один запуск claude. true — ход закончился успешно.
-  Future<bool> _attempt(String raw, List<String> onceTools) async {
+  Future<bool> _attempt(
+      String raw, List<String> onceTools, List<String> unblock) async {
     _turnShowedText = false;
     _resultSeen = false;
     _resultError = false;
@@ -522,7 +525,9 @@ class ChatController extends ChangeNotifier {
         prompt: _compose(raw),
         cwd: workDir,
         sessionId: state.sessionId(slug),
-        extraTools: [...state.allowedTools(slug), ...onceTools],
+        extraTools: state.allowedTools(slug),
+        onceTools: onceTools,
+        unblock: unblock,
         addDirs: _addDirs(),
         level: state.accessLevel,
       );
@@ -629,25 +634,105 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  /// Отказы в правах: установки (уровень install) — отдельные плитки.
+  /// Папки студии: всё остальное для плитки «вне папок студии».
+  List<String> _studioDirs() {
+    final store = attachStore;
+    return [
+      if (workDir.isNotEmpty) workDir,
+      if (git.repoPath.isNotEmpty) git.repoPath,
+      if (store != null) store.dirFor(slug),
+    ];
+  }
+
+  /// Отказы в правах. normal: обычная карточка. install и full: установки
+  /// из белого списка — плитка установки, остальное — плитка «Директор хочет».
   void _addDenials(List<PermissionDenial> denials) {
     if (denials.isEmpty) return;
     final rest = <PermissionDenial>[];
     final level = state.accessLevel;
     for (final d in denials) {
+      if (level == AccessLevel.normal) {
+        rest.add(d);
+        continue;
+      }
+      if (d.toolName == 'AskUserQuestion') continue;
       final cmd = d.input['command'];
       final req = level == AccessLevel.install &&
               d.toolName == 'Bash' &&
               cmd is String
           ? parseInstall(cmd)
           : null;
-      if (req == null) {
-        rest.add(d);
-      } else {
+      if (req != null) {
         _add(ChatMessage(MsgKind.install, '', denials: [d], install: req));
+        continue;
       }
+      var risk = classifyRisk(d.toolName, d.input, studioDirs: _studioDirs());
+      // В полном доступе всё из катастрофического списка спрашивает «ДА».
+      if (level == AccessLevel.full &&
+          risk.level != RiskLevel.catastrophic &&
+          matchingCatastrophic(d.toolName, d.input).isNotEmpty) {
+        risk = risk.withLevel(RiskLevel.catastrophic, why: catastrophicWhy);
+      }
+      _add(ChatMessage(MsgKind.ask, '', denials: [d], risk: risk));
     }
     if (rest.isNotEmpty) _add(ChatMessage(MsgKind.denial, '', denials: rest));
+  }
+
+  /// Плитка «Директор хочет»: «Разрешить (один раз)». Опасное — только с
+  /// галочкой [ack], катастрофическое — только с вводом «ДА» в [typed].
+  /// Повтор идёт с точным правилом; совпавший катастрофический шаблон
+  /// снимается из --disallowedTools только на этот запуск.
+  Future<void> allowAskOnce(ChatMessage m,
+      {bool ack = false, String typed = ''}) async {
+    final r = m.risk;
+    if (!canSend || m.resolved || r == null || m.denials.isEmpty) return;
+    if (r.level == RiskLevel.dangerous && !ack) return;
+    if (r.level == RiskLevel.catastrophic &&
+        typed.trim().toUpperCase() != 'ДА') {
+      return;
+    }
+    final rule = r.onceRule;
+    if (rule == null || !isSafeOnceRule(rule)) {
+      m.text = 'Разрешить нельзя: правило не прошло проверку безопасности.';
+      notifyListeners();
+      return;
+    }
+    final d = m.denials.first;
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'Разрешено один раз';
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.',
+        onceTools: [rule], unblock: matchingCatastrophic(d.toolName, d.input));
+  }
+
+  /// «Всегда»: только обычный риск и только точное правило без спецсимволов.
+  Future<void> allowAskAlways(ChatMessage m) async {
+    final r = m.risk;
+    if (!canSend || m.resolved || r == null) return;
+    final rule = r.alwaysRule;
+    if (r.level != RiskLevel.normal || rule == null || !isSafeAnyRule(rule)) {
+      m.text = 'Правило не сохранено: эту команду можно разрешить '
+          'только один раз (спецсимволы или повышенный риск).';
+      notifyListeners();
+      return;
+    }
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'Разрешено всегда';
+    await _safe(() => state.addAllowedTools(slug, [rule]));
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.');
+  }
+
+  /// «Отказать»: директору уходит отказ.
+  Future<void> denyAsk(ChatMessage m) async {
+    final r = m.risk;
+    if (!canSend || m.resolved || r == null) return;
+    m.resolved = true;
+    m.outcome = 'Отказано';
+    notifyListeners();
+    await send('Не разрешаю: ${r.what}');
   }
 
   /// Установка: «Разрешить» один раз.
