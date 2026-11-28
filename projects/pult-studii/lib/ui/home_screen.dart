@@ -102,7 +102,6 @@ class _HomeScreenState extends State<HomeScreen> {
             builder: (context, _) {
               return Column(
                 children: [
-                  FullAccessBanner(controller: c),
                   UpdateBanner(controller: c),
                   NightBanner(night: c.night, nameFor: c.nameFor),
                   Expanded(

@@ -644,7 +644,7 @@ class ChatController extends ChangeNotifier {
     ];
   }
 
-  /// Отказы в правах. normal: обычная карточка. install и full: установки
+  /// Отказы в правах. normal: обычная карточка. install: установки
   /// из белого списка — плитка установки, остальное — плитка «Директор хочет».
   void _addDenials(List<PermissionDenial> denials) {
     if (denials.isEmpty) return;
@@ -667,9 +667,8 @@ class ChatController extends ChangeNotifier {
         continue;
       }
       var risk = classifyRisk(d.toolName, d.input, studioDirs: _studioDirs());
-      // В полном доступе всё из катастрофического списка спрашивает «ДА».
-      if (level == AccessLevel.full &&
-          risk.level != RiskLevel.catastrophic &&
+      // Всё из катастрофического списка спрашивает «ДА».
+      if (risk.level != RiskLevel.catastrophic &&
           matchingCatastrophic(d.toolName, d.input).isNotEmpty) {
         risk = risk.withLevel(RiskLevel.catastrophic, why: catastrophicWhy);
       }

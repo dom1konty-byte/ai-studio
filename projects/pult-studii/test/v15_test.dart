@@ -120,7 +120,6 @@ Future<(AppController, MemoryStorage)> _startApp(
       storage: storage,
       downloadsDir: 'C:\\Downloads',
       autoRefresh: null,
-      accessEvery: null,
       clock: clock);
   await tester.pumpWidget(RubkaApp(controller: controller));
   controller.init();
@@ -198,7 +197,7 @@ void main() {
     final now = DateTime(2026, 11, 28, 12);
 
     Future<StateRepo> repo(Map<String, dynamic> s) async {
-      final r = StateRepo(MemoryStorage(state: s), () => now);
+      final r = StateRepo(MemoryStorage(state: s));
       await r.load();
       return r;
     }
@@ -206,7 +205,6 @@ void main() {
     test('нет поля после обновления -> install', () async {
       final r = await repo({});
       expect(r.accessLevel, AccessLevel.install);
-      expect(r.fullUntil, isNull);
     });
 
     test('мусор -> install; normal читается', () async {
@@ -216,40 +214,17 @@ void main() {
           AccessLevel.normal);
     });
 
-    test('full без срока или с истёкшим сроком -> install', () async {
+    test('сохранённый full из старой версии -> install', () async {
       expect((await repo({'accessLevel': 'full'})).accessLevel,
           AccessLevel.install);
-      final past = now.subtract(const Duration(minutes: 1));
-      final r = await repo(
-          {'accessLevel': 'full', 'fullUntil': past.toIso8601String()});
-      expect(r.accessLevel, AccessLevel.install);
-      expect(r.fullExpired, isTrue);
-    });
-
-    test('full со сроком в будущем действует', () async {
       final next = now.add(const Duration(hours: 1));
       final r = await repo(
           {'accessLevel': 'full', 'fullUntil': next.toIso8601String()});
-      expect(r.accessLevel, AccessLevel.full);
-      expect(r.fullUntil, next);
+      expect(r.accessLevel, AccessLevel.install);
     });
   });
 
   group('ClaudeRunner.buildArgs', () {
-    test('full: bypassPermissions, нет --allowedTools', () {
-      final a = ClaudeRunner.buildArgs(
-          prompt: 'hi', allowedTools: ['Bash(git *)'], level: AccessLevel.full);
-      expect(a, containsAllInOrder(['--permission-mode', 'bypassPermissions']));
-      expect(a, isNot(contains('--allowedTools')));
-      expect(a, isNot(contains('--dangerously-skip-permissions')));
-      expect(a, isNot(contains('acceptEdits')));
-      expect(a, contains('--disallowedTools'));
-      for (final t in ClaudeRunner.catastrophicTools) {
-        expect(a, contains(t));
-      }
-      expect(a, isNot(contains('Bash(rm *)')));
-    });
-
     test('install и normal: acceptEdits, --allowedTools, запреты', () {
       for (final l in [AccessLevel.install, AccessLevel.normal]) {
         final a = ClaudeRunner.buildArgs(
@@ -258,6 +233,10 @@ void main() {
         expect(a, contains('--allowedTools'));
         expect(a, contains('--disallowedTools'));
         expect(a, isNot(contains('bypassPermissions')));
+        expect(a, isNot(contains('--dangerously-skip-permissions')));
+        for (final t in ClaudeRunner.catastrophicTools) {
+          expect(a, contains(t));
+        }
       }
     });
   });
@@ -318,71 +297,6 @@ void main() {
       expect(m.resolved, isTrue);
       expect(m.outcome, 'Отказано');
     });
-
-    test('запуск claude на уровне full', () async {
-      final (chat, proc, state) = await _makeChat();
-      await state.setAccessLevel(AccessLevel.full,
-          until: DateTime.now().add(const Duration(hours: 1)));
-      proc.queue.add(FakeRunning(const [_init, _resultOk]));
-      await chat.send('привет');
-      final a = proc.started.single;
-      expect(a, contains('bypassPermissions'));
-      expect(a, isNot(contains('--allowedTools')));
-    });
-  });
-
-  group('истечение полного доступа', () {
-    test('запуск с уже истёкшим fullUntil -> install и тост', () async {
-      final now = DateTime(2026, 11, 28, 12);
-      final storage = MemoryStorage(state: {
-        'repoPath': 'C:\\ai-studio',
-        'accessLevel': 'full',
-        'fullUntil':
-            now.subtract(const Duration(minutes: 5)).toIso8601String(),
-      }, readme: _alphaReadme);
-      final c = AppController(
-          proc: FakeProc(_handler),
-          storage: storage,
-          downloadsDir: 'C:\\Downloads',
-          autoRefresh: null,
-          accessEvery: null,
-          clock: () => now);
-      final toasts = <String>[];
-      final sub = c.toasts.listen(toasts.add);
-      await c.init();
-      await Future<void>.delayed(Duration.zero);
-      expect(c.accessLevel, AccessLevel.install);
-      expect(storage.state['accessLevel'], 'install');
-      expect(storage.state.containsKey('fullUntil'), isFalse);
-      expect(toasts.any((t) => t.contains('Полный доступ закончился')), isTrue);
-      await sub.cancel();
-      c.dispose();
-    });
-
-    test('включили на час -> через час install', () async {
-      var now = DateTime(2026, 11, 28, 12);
-      final storage = MemoryStorage(
-          state: {'repoPath': 'C:\\ai-studio'}, readme: _alphaReadme);
-      final c = AppController(
-          proc: FakeProc(_handler),
-          storage: storage,
-          downloadsDir: 'C:\\Downloads',
-          autoRefresh: null,
-          accessEvery: null,
-          clock: () => now);
-      await c.init();
-      expect(c.accessLevel, AccessLevel.install);
-      await c.enableFull(const Duration(hours: 1));
-      expect(c.accessLevel, AccessLevel.full);
-      expect(c.fullUntil, DateTime(2026, 11, 28, 13));
-      await c.checkAccessExpiry();
-      expect(c.accessLevel, AccessLevel.full);
-      now = DateTime(2026, 11, 28, 13, 0, 1);
-      await c.checkAccessExpiry();
-      expect(c.accessLevel, AccessLevel.install);
-      expect(storage.state['accessLevel'], 'install');
-      c.dispose();
-    });
   });
 
   group('интерфейс на 960x600', () {
@@ -403,37 +317,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('карточки доступа, диалог full и плашка', (tester) async {
+    testWidgets('две карточки доступа, переключение', (tester) async {
       final (c, storage) = await _startApp(tester, const Size(960, 600));
       await tester.tap(find.byKey(const Key('btn-setup')));
       await _settle(tester);
       await tester.tap(find.byKey(const Key('step-4')));
       await _settle(tester);
-      await tester.ensureVisible(find.byKey(const Key('access-full')));
+      await tester.ensureVisible(find.byKey(const Key('access-install')));
       await _settle(tester);
       expect(find.byKey(const Key('access-normal')), findsOneWidget);
       expect(find.byKey(const Key('access-install')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byKey(const Key('access-full')));
+      await tester.tap(find.byKey(const Key('access-normal')));
       await _settle(tester);
-      expect(find.byKey(const Key('full-dialog')), findsOneWidget);
+      expect(c.accessLevel, AccessLevel.normal);
+      expect(storage.state['accessLevel'], 'normal');
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const Key('full-enable')));
-      await _settle(tester);
-
-      expect(c.accessLevel, AccessLevel.full);
-      expect(storage.state['accessLevel'], 'full');
-      final until = c.fullUntil!;
-      final left = until.difference(DateTime.now());
-      expect(left.inMinutes, inInclusiveRange(58, 60)); // по умолчанию 1 ч
-      expect(find.byKey(const Key('full-banner')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      await tester.tap(find.byKey(const Key('full-off')));
-      await _settle(tester);
-      expect(c.accessLevel, AccessLevel.install);
-      expect(find.byKey(const Key('full-banner')), findsNothing);
     });
   });
 
@@ -601,12 +501,7 @@ void main() {
         Map<String, dynamic> input,
         {AccessLevel level = AccessLevel.install}) async {
       final (chat, proc, state) = await _makeChat();
-      if (level == AccessLevel.full) {
-        await state.setAccessLevel(level,
-            until: DateTime.now().add(const Duration(hours: 1)));
-      } else {
-        await state.setAccessLevel(level);
-      }
+      await state.setAccessLevel(level);
       proc.queue.add(FakeRunning([_init, denial(tool, input)]));
       await chat.send('сделай');
       return (chat, proc, state);
@@ -709,10 +604,9 @@ void main() {
       expect(proc.started.last, contains('WebFetch(domain:pub.dev)'));
     });
 
-    test('full: force-push спрашивает «ДА», нет --allowedTools', () async {
+    test('install: force-push спрашивает «ДА»', () async {
       final (chat, proc, _) = await asked(
-          'Bash', {'command': 'git push --force origin x'},
-          level: AccessLevel.full);
+          'Bash', {'command': 'git push --force origin x'});
       final m = chat.messages.last;
       expect(m.kind, MsgKind.ask);
       expect(m.risk!.level, RiskLevel.catastrophic);
@@ -722,7 +616,7 @@ void main() {
       final a = proc.started.last;
       expect(a, isNot(contains('Bash(git push --force*)')));
       expect(a, contains('Bash(git push -f*)'));
-      expect(a, contains('bypassPermissions'));
+      expect(a, isNot(contains('bypassPermissions')));
     });
   });
 
@@ -793,11 +687,11 @@ void main() {
       await _settle(tester);
       await tester.tap(find.byKey(const Key('step-4')));
       await _settle(tester);
-      await tester.ensureVisible(find.byKey(const Key('access-full')));
+      await tester.ensureVisible(find.byKey(const Key('access-install')));
       await _settle(tester);
       expect(find.text('Обычный'), findsWidgets);
       expect(find.text('Всё с моим разрешением (советую)'), findsOneWidget);
-      expect(find.text('Полный доступ на время'), findsOneWidget);
+      expect(find.text('Полный доступ на время'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

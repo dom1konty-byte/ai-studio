@@ -114,7 +114,7 @@ bool isSafeLaunchPath(String path) =>
     !_launchBad.hasMatch(path);
 
 /// Уровень доступа директора (v1.5).
-enum AccessLevel { normal, install, full }
+enum AccessLevel { normal, install }
 
 /// Разобранная команда установки.
 class InstallRequest {

@@ -66,8 +66,7 @@ class ClaudeRunner {
     AccessLevel level = AccessLevel.install,
     List<String> unblock = const [],
   }) {
-    final full = level == AccessLevel.full;
-    // normal: как в 1.4 (весь список). install и full: жёстких запретов нет,
+    // normal: как в 1.4 (весь список). install: жёстких запретов нет,
     // только катастрофический список (и AskUserQuestion).
     final denied = <String>{
       if (level == AccessLevel.normal) ...disallowedTools,
@@ -82,12 +81,13 @@ class ClaudeRunner {
       '--verbose',
       '--include-partial-messages',
       '--permission-mode',
-      full ? 'bypassPermissions' : 'acceptEdits',
+      'acceptEdits',
       // Папка вложений: директор открывает файлы инструментом Read.
       for (final d in addDirs.where(isSafeAddDir)) ...['--add-dir', d],
       '--disallowedTools',
       ...denied,
-      if (!full) ...['--allowedTools', ...allowedTools],
+      '--allowedTools',
+      ...allowedTools,
     ];
   }
 
