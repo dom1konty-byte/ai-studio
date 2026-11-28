@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
+import '../models/safety.dart';
 import '../services/app_storage.dart';
 import '../services/attachments.dart';
 import '../services/claude_runner.dart';
@@ -523,6 +524,7 @@ class ChatController extends ChangeNotifier {
         sessionId: state.sessionId(slug),
         extraTools: [...state.allowedTools(slug), ...onceTools],
         addDirs: _addDirs(),
+        level: state.accessLevel,
       );
       _turn = turn;
       // Стоп нажали, пока процесс запускался.
@@ -623,10 +625,67 @@ class ChatController extends ChangeNotifier {
         } else if (!_turnShowedText && r.text.trim().isNotEmpty) {
           _add(ChatMessage(MsgKind.director, r.text));
         }
-        if (r.denials.isNotEmpty) {
-          _add(ChatMessage(MsgKind.denial, '', denials: r.denials));
-        }
+        _addDenials(r.denials);
     }
+  }
+
+  /// Отказы в правах: установки (уровень install) — отдельные плитки.
+  void _addDenials(List<PermissionDenial> denials) {
+    if (denials.isEmpty) return;
+    final rest = <PermissionDenial>[];
+    final level = state.accessLevel;
+    for (final d in denials) {
+      final cmd = d.input['command'];
+      final req = level == AccessLevel.install &&
+              d.toolName == 'Bash' &&
+              cmd is String
+          ? parseInstall(cmd)
+          : null;
+      if (req == null) {
+        rest.add(d);
+      } else {
+        _add(ChatMessage(MsgKind.install, '', denials: [d], install: req));
+      }
+    }
+    if (rest.isNotEmpty) _add(ChatMessage(MsgKind.denial, '', denials: rest));
+  }
+
+  /// Установка: «Разрешить» один раз.
+  Future<void> allowInstallOnce(ChatMessage m) async {
+    final req = m.install;
+    if (!canSend || m.resolved || req == null) return;
+    m.resolved = true;
+    m.outcome = 'Разрешено';
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.',
+        onceTools: [req.rule]);
+  }
+
+  /// Установка: «Всегда для этой программы» (правило проверяется).
+  Future<void> allowInstallAlways(ChatMessage m) async {
+    final req = m.install;
+    if (!canSend || m.resolved || req == null) return;
+    if (!isSafeInstallRule(req.rule)) {
+      m.text = 'Правило не сохранено: оно не прошло проверку безопасности.';
+      notifyListeners();
+      return;
+    }
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'Разрешено всегда';
+    await _safe(() => state.addAllowedTools(slug, [req.rule]));
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.');
+  }
+
+  /// Установка: «Отказать» — директору уходит отказ.
+  Future<void> denyInstall(ChatMessage m) async {
+    final req = m.install;
+    if (!canSend || m.resolved || req == null) return;
+    m.resolved = true;
+    m.outcome = 'Отказано';
+    notifyListeners();
+    await send('Установку не разрешаю: ${req.what}');
   }
 
   /// Обновление ленты при стриминге — не чаще раза в 50 мс.

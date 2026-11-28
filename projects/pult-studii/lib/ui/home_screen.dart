@@ -9,6 +9,7 @@ import '../services/notifications.dart';
 import '../services/rate_limit.dart';
 import '../services/readme_parser.dart';
 import '../state/app_controller.dart';
+import 'access_ui.dart';
 import 'board_panel.dart';
 import 'chat_panel.dart';
 import 'motion.dart';
@@ -101,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
             builder: (context, _) {
               return Column(
                 children: [
+                  FullAccessBanner(controller: c),
                   UpdateBanner(controller: c),
                   NightBanner(night: c.night, nameFor: c.nameFor),
                   Expanded(

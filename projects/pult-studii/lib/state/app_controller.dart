@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as pth;
 
 import '../models/models.dart';
+import '../models/safety.dart';
 import '../services/app_storage.dart';
 import '../services/attachments.dart';
 import '../services/rate_limit.dart';
@@ -48,10 +49,11 @@ class AppController extends ChangeNotifier {
     this.voice,
     this.sleepGuard,
     this.nightEvery = const Duration(seconds: 30),
+    this.accessEvery = const Duration(seconds: 30),
     this.offerCompact = false,
     SitePreview? sitePreview,
     DateTime Function()? clock,
-  })  : state = StateRepo(storage),
+  })  : state = StateRepo(storage, clock),
         usage = UsageRepo(storage),
         _now = clock ?? DateTime.now,
         sites = sitePreview ?? SitePreview(),
@@ -85,6 +87,59 @@ class AppController extends ChangeNotifier {
   final bool offerCompact;
 
   bool get compact => state.compact;
+
+  // ---------- Доступ директора ----------
+
+  /// Как часто проверять срок полного доступа (null — не проверять).
+  final Duration? accessEvery;
+  Timer? _accessTimer;
+
+  AccessLevel get accessLevel => state.accessLevel;
+  DateTime? get fullUntil => state.fullUntil;
+
+  /// Таймер живёт, только пока включён полный доступ.
+  void _ensureAccessTimer() {
+    final acc = accessEvery;
+    if (acc == null || _disposed) return;
+    if (accessLevel != AccessLevel.full) {
+      _accessTimer?.cancel();
+      _accessTimer = null;
+      return;
+    }
+    _accessTimer ??= Timer.periodic(acc, (_) {
+      unawaited(checkAccessExpiry());
+      _ensureAccessTimer();
+    });
+  }
+
+  Future<void> setAccessLevel(AccessLevel level) async {
+    if (level == AccessLevel.full) return; // full только через enableFull
+    try {
+      await state.setAccessLevel(level);
+    } catch (_) {}
+    _ensureAccessTimer();
+    notifyListeners();
+  }
+
+  /// Включить полный доступ на [span] (после предупреждения).
+  Future<void> enableFull(Duration span) async {
+    try {
+      await state.setAccessLevel(AccessLevel.full, until: _now().add(span));
+    } catch (_) {}
+    _ensureAccessTimer();
+    notifyListeners();
+  }
+
+  /// Срок полного доступа вышел -> режим установки и тост.
+  Future<void> checkAccessExpiry() async {
+    if (_disposed || !state.fullExpired) return;
+    try {
+      await state.setAccessLevel(AccessLevel.install);
+    } catch (_) {}
+    toast('Полный доступ закончился, включён режим установки');
+    _ensureAccessTimer();
+    notifyListeners();
+  }
 
   Future<void> setCompact(bool on) async {
     try {
@@ -262,6 +317,7 @@ class AppController extends ChangeNotifier {
     _boardTimer?.cancel();
     _updateTimer?.cancel();
     _limitTimer?.cancel();
+    _accessTimer?.cancel();
     night.dispose();
     for (final c in chats.values) {
       c.dispose();
@@ -299,6 +355,8 @@ class AppController extends ChangeNotifier {
       starting = false;
       notifyListeners();
     }
+    unawaited(checkAccessExpiry());
+    _ensureAccessTimer();
     final every = autoRefresh;
     if (every != null) {
       _boardTimer?.cancel();

@@ -27,7 +27,7 @@ const newProjectTypes = {
   'windows': 'Программа Windows',
 };
 
-enum MsgKind { user, director, action, error, denial, note }
+enum MsgKind { user, director, action, error, denial, note, install }
 
 /// Отказ в разрешении из `result.permission_denials`.
 class PermissionDenial {
@@ -80,6 +80,7 @@ class ChatMessage {
       {this.denials = const [],
       this.attachments = const [],
       this.scheduled,
+      this.install,
       DateTime? time})
       : time = time ?? DateTime.now();
 
@@ -94,6 +95,12 @@ class ChatMessage {
   final String? scheduled;
   final DateTime time;
   bool resolved = false;
+
+  /// Разобранная установка (kind == install).
+  final InstallRequest? install;
+
+  /// Итог по плитке: «Разрешено», «Разрешено всегда», «Отказано».
+  String? outcome;
 
   /// Что сохраняем в `chats/<slug>.jsonl`.
   bool get persistent =>

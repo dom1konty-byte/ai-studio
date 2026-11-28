@@ -112,3 +112,155 @@ bool isSafeLaunchPath(String path) =>
     path.length <= 400 &&
     !path.startsWith('-') &&
     !_launchBad.hasMatch(path);
+
+/// Уровень доступа директора (v1.5).
+enum AccessLevel { normal, install, full }
+
+/// Разобранная команда установки.
+class InstallRequest {
+  const InstallRequest(this.what, this.command, this.rule);
+
+  /// Что ставим (для показа и для текста отказа).
+  final String what;
+
+  /// Нормализованная команда (аргументы через один пробел).
+  final String command;
+
+  /// Точное правило `Bash(<команда>*)`.
+  final String rule;
+}
+
+final _installBad = RegExp('[&|;<>^%"\'`!,\\\\\r\n\x00\$(){}*?~#]');
+final _wingetWord = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
+final _npmPkg = RegExp(
+    r'^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$',
+    caseSensitive: false);
+final _pipPkg = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*(==[A-Za-z0-9][A-Za-z0-9._-]*)?$');
+final _pubPkg = RegExp(r'^[a-z][a-z0-9_]*$');
+
+const _wingetFlags = {
+  '-e',
+  '--exact',
+  '--silent',
+  '--accept-source-agreements',
+  '--accept-package-agreements',
+};
+
+InstallRequest? _make(String what, List<String> tokens) {
+  final command = tokens.join(' ');
+  return InstallRequest(what, command, 'Bash($command*)');
+}
+
+InstallRequest? _parseWinget(List<String> t) {
+  if (t.length < 3 || (t[1] != 'install' && t[1] != 'upgrade')) return null;
+  String? target;
+  var byId = false;
+  var i = 2;
+  while (i < t.length) {
+    final a = t[i];
+    if (_wingetFlags.contains(a)) {
+      i++;
+    } else if (a == '--id') {
+      if (byId || target != null || i + 1 >= t.length) return null;
+      final v = t[i + 1];
+      if (!_wingetWord.hasMatch(v)) return null;
+      target = v;
+      byId = true;
+      i += 2;
+    } else if (a == '--scope') {
+      if (i + 1 >= t.length || t[i + 1] != 'user') return null;
+      i += 2;
+    } else if (!a.startsWith('-') && target == null && _wingetWord.hasMatch(a)) {
+      target = a;
+      i++;
+    } else {
+      return null;
+    }
+  }
+  return target == null ? null : _make(target, t);
+}
+
+InstallRequest? _parseNpm(List<String> t) {
+  const verbs = {'install', 'i', 'ci', 'uninstall'};
+  if (t.length < 2 || !verbs.contains(t[1])) return null;
+  const flags = {'-g', '--save-dev', '-D'};
+  final pkgs = <String>[];
+  for (final a in t.skip(2)) {
+    if (flags.contains(a)) continue;
+    if (a.startsWith('-') || !_npmPkg.hasMatch(a)) return null;
+    pkgs.add(a);
+  }
+  return _make(pkgs.isEmpty ? 'зависимости проекта (npm)' : pkgs.join(' '), t);
+}
+
+InstallRequest? _parseNpx(List<String> t) {
+  String? pkg;
+  for (final a in t.skip(1)) {
+    if (a == '--yes' || a == '-y') continue;
+    if (pkg != null || a.startsWith('-') || !_npmPkg.hasMatch(a)) return null;
+    pkg = a;
+  }
+  return pkg == null ? null : _make(pkg, t);
+}
+
+InstallRequest? _parsePip(List<String> t, int verbAt) {
+  if (t.length <= verbAt + 1 || t[verbAt] != 'install') return null;
+  const flags = {'--user', '-U'};
+  final pkgs = <String>[];
+  for (final a in t.skip(verbAt + 1)) {
+    if (flags.contains(a)) continue;
+    if (a.startsWith('-') || !_pipPkg.hasMatch(a)) return null;
+    pkgs.add(a);
+  }
+  return pkgs.isEmpty ? null : _make(pkgs.join(' '), t);
+}
+
+InstallRequest? _parsePub(List<String> t) {
+  if (t.length < 3 || t[1] != 'pub') return null;
+  final verb = t[2];
+  if (verb != 'get' && verb != 'add' && verb != 'upgrade') return null;
+  final pkgs = t.skip(3).toList();
+  if (verb == 'get' && pkgs.isNotEmpty) return null;
+  if (verb == 'add' && pkgs.isEmpty) return null;
+  if (pkgs.any((a) => !_pubPkg.hasMatch(a))) return null;
+  return _make(pkgs.isEmpty ? 'пакеты проекта (${t[0]} pub $verb)' : pkgs.join(' '), t);
+}
+
+/// Разбор команды установки по белому списку. Без shell: одна команда,
+/// никаких кавычек, перенаправлений, адресов и путей. Иначе null.
+InstallRequest? parseInstall(String cmd) {
+  if (cmd.trim().isEmpty || _installBad.hasMatch(cmd)) return null;
+  final t = cmd.trim().split(RegExp(r'\s+'));
+  t[0] = t[0].toLowerCase();
+  switch (t[0]) {
+    case 'winget':
+      return _parseWinget(t);
+    case 'npm':
+      return _parseNpm(t);
+    case 'npx':
+      return _parseNpx(t);
+    case 'pip':
+    case 'pip3':
+      return _parsePip(t, 1);
+    case 'python':
+    case 'python3':
+    case 'py':
+      if (t.length < 4 || t[1] != '-m' || t[2] != 'pip') return null;
+      return _parsePip(t, 3);
+    case 'flutter':
+    case 'dart':
+      return _parsePub(t);
+  }
+  return null;
+}
+
+/// Правило установки `Bash(<команда>*)` можно сохранить и передать claude.
+bool isSafeInstallRule(String rule) {
+  if (!rule.startsWith('Bash(') || !rule.endsWith('*)')) return false;
+  final inner = rule.substring(5, rule.length - 2);
+  final r = parseInstall(inner);
+  return r != null && r.rule == rule;
+}
+
+/// Обычное правило или правило установки.
+bool isSafeAnyRule(String rule) => isSafeRule(rule) || isSafeInstallRule(rule);

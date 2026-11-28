@@ -192,9 +192,11 @@ class FileStorage implements AppStorage {
 
 /// state.json: {repoPath, projects: {slug: {sessionId, worktree, lastSeenSha, allowedTools, rcOpen}}}
 class StateRepo {
-  StateRepo(this._storage);
+  StateRepo(this._storage, [DateTime Function()? clock])
+      : _now = clock ?? DateTime.now;
 
   final AppStorage _storage;
+  final DateTime Function() _now;
   Map<String, dynamic> _data = {};
 
   Future<void> load() async => _data = await _storage.loadState();
@@ -283,12 +285,12 @@ class StateRepo {
   List<String> allowedTools(String slug) {
     final v = _proj(slug)['allowedTools'];
     return v is List
-        ? v.whereType<String>().where(isSafeRule).toSet().toList()
+        ? v.whereType<String>().where(isSafeAnyRule).toSet().toList()
         : <String>[];
   }
 
   Future<void> addAllowedTools(String slug, Iterable<String> rules) {
-    final set = allowedTools(slug).toSet()..addAll(rules.where(isSafeRule));
+    final set = allowedTools(slug).toSet()..addAll(rules.where(isSafeAnyRule));
     _proj(slug)['allowedTools'] = set.toList();
     return _save();
   }
@@ -358,6 +360,49 @@ class StateRepo {
     } else {
       _data['nightTasks'] = tasks;
     }
+    return _save();
+  }
+
+  // ---------- Доступ директора (v1.5) ----------
+
+  AccessLevel get _storedLevel {
+    final v = _data['accessLevel'];
+    return AccessLevel.values.where((l) => l.name == v).firstOrNull ??
+        AccessLevel.install;
+  }
+
+  /// Срок полного доступа из файла (только если записан корректно).
+  DateTime? get _storedUntil {
+    final v = _data['fullUntil'];
+    return v is String ? DateTime.tryParse(v) : null;
+  }
+
+  /// Полный доступ записан, но срок вышел или записан криво.
+  bool get fullExpired {
+    if (_storedLevel != AccessLevel.full) return false;
+    final until = _storedUntil;
+    return until == null || !until.isAfter(_now());
+  }
+
+  /// Действующий уровень. Нет поля, мусор или истёкший full -> install.
+  AccessLevel get accessLevel {
+    final l = _storedLevel;
+    if (l == AccessLevel.full && fullExpired) return AccessLevel.install;
+    return l;
+  }
+
+  /// До какого времени действует полный доступ (иначе null).
+  DateTime? get fullUntil =>
+      accessLevel == AccessLevel.full ? _storedUntil : null;
+
+  Future<void> setAccessLevel(AccessLevel level, {DateTime? until}) {
+    if (level == AccessLevel.full) {
+      if (until == null) return Future.value();
+      _data['fullUntil'] = until.toIso8601String();
+    } else {
+      _data.remove('fullUntil');
+    }
+    _data['accessLevel'] = level.name;
     return _save();
   }
 }
