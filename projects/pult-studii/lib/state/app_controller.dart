@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as pth;
 
 import '../models/models.dart';
+import '../models/safety.dart';
 import '../services/app_storage.dart';
 import '../services/attachments.dart';
 import '../services/rate_limit.dart';
@@ -85,6 +86,17 @@ class AppController extends ChangeNotifier {
   final bool offerCompact;
 
   bool get compact => state.compact;
+
+  // ---------- Доступ директора ----------
+
+  AccessLevel get accessLevel => state.accessLevel;
+
+  Future<void> setAccessLevel(AccessLevel level) async {
+    try {
+      await state.setAccessLevel(level);
+    } catch (_) {}
+    notifyListeners();
+  }
 
   Future<void> setCompact(bool on) async {
     try {

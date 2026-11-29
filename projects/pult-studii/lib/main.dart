@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
+import 'models/safety.dart';
 import 'services/app_storage.dart';
 import 'services/attachments.dart';
 import 'services/phone_share.dart';
@@ -50,6 +51,8 @@ Future<void> main() async {
   final env = Platform.environment;
   final appData = env['APPDATA'] ?? env['HOME'] ?? '.';
   final home = env['USERPROFILE'] ?? env['HOME'] ?? '.';
+  // Папка данных AI Studio: директору писать туда нельзя.
+  studioDataDir = p.join(appData, 'pult-studii');
   final proc = RealProcessRunner();
   final win = Platform.isWindows;
   final attachments =

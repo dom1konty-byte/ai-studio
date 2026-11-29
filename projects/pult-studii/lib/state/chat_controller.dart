@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
+import '../models/safety.dart';
 import '../services/app_storage.dart';
 import '../services/attachments.dart';
 import '../services/claude_runner.dart';
@@ -521,8 +522,11 @@ class ChatController extends ChangeNotifier {
         prompt: _compose(raw),
         cwd: workDir,
         sessionId: state.sessionId(slug),
-        extraTools: [...state.allowedTools(slug), ...onceTools],
+        extraTools: state.allowedTools(slug),
+        onceTools: onceTools,
+        branch: slug,
         addDirs: _addDirs(),
+        level: state.accessLevel,
       );
       _turn = turn;
       // Стоп нажали, пока процесс запускался.
@@ -623,10 +627,174 @@ class ChatController extends ChangeNotifier {
         } else if (!_turnShowedText && r.text.trim().isNotEmpty) {
           _add(ChatMessage(MsgKind.director, r.text));
         }
-        if (r.denials.isNotEmpty) {
-          _add(ChatMessage(MsgKind.denial, '', denials: r.denials));
-        }
+        _addDenials(r.denials);
     }
+  }
+
+  /// Папки студии: всё остальное для плитки «вне папок студии».
+  List<String> _studioDirs() {
+    final store = attachStore;
+    return [
+      if (workDir.isNotEmpty) workDir,
+      if (git.repoPath.isNotEmpty) git.repoPath,
+      if (store != null) store.dirFor(slug),
+    ];
+  }
+
+  /// Отказы в правах. normal: обычная карточка. install: установки
+  /// из белого списка — плитка установки, остальное — плитка «Директор хочет».
+  void _addDenials(List<PermissionDenial> denials) {
+    if (denials.isEmpty) return;
+    final rest = <PermissionDenial>[];
+    final level = state.accessLevel;
+    for (final d in denials) {
+      if (level == AccessLevel.normal) {
+        rest.add(d);
+        continue;
+      }
+      if (d.toolName == 'AskUserQuestion') continue;
+      final cmd = d.input['command'];
+      final req = level == AccessLevel.install &&
+              d.toolName == 'Bash' &&
+              cmd is String
+          ? parseInstall(cmd)
+          : null;
+      if (req != null) {
+        _add(ChatMessage(MsgKind.install, '', denials: [d], install: req));
+        continue;
+      }
+      final risk =
+          classifyRisk(d.toolName, d.input, studioDirs: _studioDirs());
+      _add(ChatMessage(MsgKind.ask, '', denials: [d], risk: risk));
+    }
+    if (rest.isNotEmpty) _add(ChatMessage(MsgKind.denial, '', denials: rest));
+  }
+
+  /// Плитка «Директор хочет»: «Разрешить (один раз)». Опасное — только с
+  /// галочкой [ack], катастрофическое — только с вводом «ДА» в [typed].
+  /// Катастрофу и команды со спецсимволами выполняет САМА AI Studio
+  /// (одну, в папке проекта), вывод уходит директору; запреты не снимаются.
+  /// Остальное — повтор хода с точным правилом на один запуск.
+  Future<void> allowAskOnce(ChatMessage m,
+      {bool ack = false, String typed = ''}) async {
+    final r = m.risk;
+    if (!canSend || m.resolved || r == null || m.denials.isEmpty) return;
+    if (r.level == RiskLevel.dangerous && !ack) return;
+    if (r.level == RiskLevel.catastrophic &&
+        typed.trim().toUpperCase() != 'ДА') {
+      return;
+    }
+    if (r.refusal != null) {
+      m.text = r.refusal!;
+      notifyListeners();
+      return;
+    }
+    final exec = r.execCommand;
+    if (exec != null) {
+      await _runDirect(m, exec);
+      return;
+    }
+    final rule = r.onceRule;
+    if (rule == null || !isSafeOnceRule(rule)) {
+      m.text = r.level == RiskLevel.catastrophic
+          ? 'Разрешить нельзя: AI Studio такое не выполняет.'
+          : 'Разрешить нельзя: правило не прошло проверку безопасности '
+              '(или команда в несколько строк — попроси одну строку).';
+      notifyListeners();
+      return;
+    }
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'Разрешено один раз';
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.',
+        onceTools: [rule]);
+  }
+
+  /// Выполнить одну команду самой AI Studio и отправить вывод директору.
+  Future<void> _runDirect(ChatMessage m, String command) async {
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'AI Studio выполняет команду…';
+    working = true;
+    notifyListeners();
+    String out;
+    try {
+      out = await claude.runCommand(command, cwd: workDir);
+    } catch (e) {
+      out = clipText('Не удалось выполнить: $e', 4000);
+    }
+    working = false;
+    m.outcome = 'Выполнено AI Studio';
+    notifyListeners();
+    await send(maskSecrets('Я выполнил команду: $command. Вывод: $out'));
+  }
+
+  /// «Всегда»: только обычный риск и только точное правило без спецсимволов.
+  Future<void> allowAskAlways(ChatMessage m) async {
+    final r = m.risk;
+    if (!canSend || m.resolved || r == null) return;
+    final rule = r.alwaysRule;
+    if (r.level != RiskLevel.normal || rule == null || !isSafeAnyRule(rule)) {
+      m.text = 'Правило не сохранено: эту команду можно разрешить '
+          'только один раз (спецсимволы или повышенный риск).';
+      notifyListeners();
+      return;
+    }
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'Разрешено всегда';
+    await _safe(() => state.addAllowedTools(slug, [rule]));
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.');
+  }
+
+  /// «Отказать»: директору уходит отказ.
+  Future<void> denyAsk(ChatMessage m) async {
+    final r = m.risk;
+    if (!canSend || m.resolved || r == null) return;
+    m.resolved = true;
+    m.outcome = 'Отказано';
+    notifyListeners();
+    await send('Не разрешаю: ${r.what}');
+  }
+
+  /// Установка: «Разрешить» один раз.
+  Future<void> allowInstallOnce(ChatMessage m) async {
+    final req = m.install;
+    if (!canSend || m.resolved || req == null) return;
+    m.resolved = true;
+    m.outcome = 'Разрешено';
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.',
+        onceTools: [req.rule]);
+  }
+
+  /// Установка: «Всегда для этой программы» (правило проверяется).
+  Future<void> allowInstallAlways(ChatMessage m) async {
+    final req = m.install;
+    if (!canSend || m.resolved || req == null) return;
+    if (!req.canAlways || !isSafeInstallRule(req.rule)) {
+      m.text = 'Правило не сохранено: оно не прошло проверку безопасности.';
+      notifyListeners();
+      return;
+    }
+    m.text = '';
+    m.resolved = true;
+    m.outcome = 'Разрешено всегда';
+    await _safe(() => state.addAllowedTools(slug, [req.rule]));
+    notifyListeners();
+    await send('Разрешение выдано. Повтори то, что не удалось.');
+  }
+
+  /// Установка: «Отказать» — директору уходит отказ.
+  Future<void> denyInstall(ChatMessage m) async {
+    final req = m.install;
+    if (!canSend || m.resolved || req == null) return;
+    m.resolved = true;
+    m.outcome = 'Отказано';
+    notifyListeners();
+    await send('Установку не разрешаю: ${req.what}');
   }
 
   /// Обновление ленты при стриминге — не чаще раза в 50 мс.
