@@ -31,23 +31,21 @@ class SingleInstance {
   static int handle = 0; // держим до конца процесса (не закрываем)
 
   /// true — это первый экземпляр.
+  /// Признак второго запуска — только наш мьютекс. Поиск окна по классу нельзя:
+  /// класс FLUTTER_RUNNER_WIN32_WINDOW общий для всех Flutter-программ (ЧистоДиск и др.).
   static bool acquire() {
+    // Сначала просто проверяем, есть ли мьютекс (не зависит от GetLastError).
+    if (mutexExists()) return false;
     final k = DynamicLibrary.open('kernel32.dll');
-    final create = k.lookupFunction<_CreateMutexN, _CreateMutexD>('CreateMutexW');
-    final lastError = k.lookupFunction<_LastErrN, _LastErrD>('GetLastError');
+    final create = k.lookupFunction<_CreateMutexN, _CreateMutexD>('CreateMutexW', isLeaf: true);
+    final lastError = k.lookupFunction<_LastErrN, _LastErrD>('GetLastError', isLeaf: true);
     final close = k.lookupFunction<_CloseN, _CloseD>('CloseHandle');
     final name = instanceMutexName.toNativeUtf16();
     try {
       final h = create(nullptr, 0, name);
-      // GetLastError через FFI сразу после вызова; Dart между вызовами мог его сбить,
-      // поэтому запасной признак — окно первого экземпляра.
-      final err = lastError();
-      if (err == _errorAlreadyExists) {
-        if (h != 0) close(h);
-        return false;
-      }
-      if (_windowExists()) {
-        if (h != 0) close(h);
+      // Гонка двух одновременных запусков: мьютекс появился между проверкой и созданием.
+      if (h != 0 && lastError() == _errorAlreadyExists) {
+        close(h);
         return false;
       }
       if (h == 0) return true; // сбой мьютекса — запуск не блокируем
@@ -71,17 +69,6 @@ class SingleInstance {
       return true;
     } finally {
       calloc.free(name);
-    }
-  }
-
-  static bool _windowExists() {
-    final u = DynamicLibrary.open('user32.dll');
-    final find = u.lookupFunction<_FindWindowN, _FindWindowD>('FindWindowW');
-    final cls = mainWindowClass.toNativeUtf16();
-    try {
-      return find(cls, nullptr) != 0;
-    } finally {
-      calloc.free(cls);
     }
   }
 
