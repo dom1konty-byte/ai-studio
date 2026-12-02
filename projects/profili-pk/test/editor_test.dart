@@ -128,10 +128,13 @@ void main() {
     rig.files.next = src.path;
     await t.ensureVisible(find.text('Выбрать файл…'));
     await t.runAsync(() => t.tap(find.text('Выбрать файл…')));
-    for (var i = 0; i < 40 && !File('${rig.c.covers.dir.path}/p1.new.png').existsSync(); i++) {
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    // На Windows медленнее: ждём, пока редактор запомнит обложку (кнопка «Убрать» активна).
+    bool removeEnabled() =>
+        t.widget<TextButton>(find.widgetWithText(TextButton, 'Убрать')).onPressed != null;
+    for (var i = 0; i < 120 && !removeEnabled(); i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump();
     }
-    await t.pump();
     expect(File('${rig.c.covers.dir.path}/p1.new.png').existsSync(), isTrue);
     await t.runAsync(() => t.tap(find.text('Сохранить')));
     for (var i = 0; i < 100 && find.text('Сохранить').evaluate().isNotEmpty; i++) {
