@@ -8,6 +8,7 @@ class Profile {
     this.color = 0xFF3F51B5,
     this.hotkey = '',
     this.actions = const [],
+    this.groupId = '',
   });
 
   final String id;
@@ -21,18 +22,22 @@ class Profile {
   final String hotkey;
   final List<ActionConfig> actions;
 
+  /// Вкладка; пусто или неизвестная = первая вкладка.
+  final String groupId;
+
   LaunchConfig? get launch => actions.whereType<LaunchConfig>().firstOrNull;
 
   /// Профиль с игрой откатывается сам после выхода из игры.
   bool get autoRevert => launch?.hasGame ?? false;
 
-  Profile copyWith({String? name, String? icon, int? color, String? hotkey, List<ActionConfig>? actions}) => Profile(
+  Profile copyWith({String? name, String? icon, int? color, String? hotkey, List<ActionConfig>? actions, String? groupId}) => Profile(
         id: id,
         name: name ?? this.name,
         icon: icon ?? this.icon,
         color: color ?? this.color,
         hotkey: hotkey ?? this.hotkey,
         actions: actions ?? this.actions,
+        groupId: groupId ?? this.groupId,
       );
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -45,6 +50,7 @@ class Profile {
             .map((e) => ActionConfig.fromJson(Map<String, dynamic>.from(e as Map)))
             .whereType<ActionConfig>()
             .toList(),
+        groupId: (j['groupId'] as String?) ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -54,5 +60,6 @@ class Profile {
         'color': color,
         'hotkey': hotkey,
         'actions': actions.map((a) => a.toJson()).toList(),
+        'groupId': groupId,
       };
 }

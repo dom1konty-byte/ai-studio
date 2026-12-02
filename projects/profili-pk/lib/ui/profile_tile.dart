@@ -154,8 +154,9 @@ class _ProfileTileState extends State<ProfileTile> {
 
 /// Последняя плитка «+ Новый профиль».
 class NewProfileTile extends StatefulWidget {
-  const NewProfileTile({super.key, required this.onTap});
+  const NewProfileTile({super.key, required this.onTap, this.label = 'Новый профиль'});
   final VoidCallback onTap;
+  final String label;
 
   @override
   State<NewProfileTile> createState() => _NewProfileTileState();
@@ -182,14 +183,14 @@ class _NewProfileTileState extends State<NewProfileTile> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: _hover ? Colors.white54 : Colors.white24, width: 2),
             ),
-            child: const Column(
+            child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.add, size: 40, color: Colors.white60),
-                SizedBox(height: 8),
-                Text('Новый профиль',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white)),
+                const Icon(Icons.add, size: 40, color: Colors.white60),
+                const SizedBox(height: 8),
+                Text(widget.label,
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white)),
               ],
             ),
           ),

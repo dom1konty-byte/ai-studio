@@ -185,12 +185,14 @@ void main() {
 
   test('ProfileStore: сохранение, шаблоны по умолчанию, битый файл', () async {
     final store = ProfileStore(dir);
-    expect((await store.load()).map((p) => p.name), ['Игра', 'Работа', 'Кино']);
-    await store.save([_full()]);
+    final fresh = await store.load();
+    expect(fresh.groups.map((g) => g.name), ['Игры', 'Работа', 'Кино']);
+    expect(fresh.profiles.map((p) => p.name), ['Работа', 'Кино']);
+    await store.save(fresh.groups, [_full()]);
     final loaded = await store.load();
-    expect(loaded.single.actions.length, 7);
+    expect(loaded.profiles.single.actions.length, 7);
     File('${dir.path}/profiles.json').writeAsStringSync('{ битый');
-    expect((await store.load()).length, 3);
+    expect((await store.load()).groups.length, 3);
     expect(dir.listSync().any((e) => e.path.contains('profiles.json.bad-')), isTrue);
   });
 }

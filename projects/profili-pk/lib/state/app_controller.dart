@@ -11,6 +11,8 @@ import '../engine/game_watcher.dart';
 import '../engine/journal.dart';
 import '../engine/profile_runner.dart';
 import '../engine/profile_store.dart';
+import '../models/group.dart';
+import '../models/templates.dart';
 import '../engine/quit_command.dart';
 import '../models/action_config.dart';
 import '../models/profile.dart';
@@ -60,7 +62,10 @@ class InfoRequest extends UiRequest {
 }
 
 class AppSettings {
-  const AppSettings({this.revertHotkey = '', this.askOnGameExit = false, this.lastUpdateCheck});
+  const AppSettings({this.revertHotkey = '', this.askOnGameExit = false, this.lastUpdateCheck, this.lastGroupId = ''});
+
+  /// Последняя открытая вкладка.
+  final String lastGroupId;
 
   /// Последняя удачная проверка обновлений.
   final DateTime? lastUpdateCheck;
@@ -71,7 +76,8 @@ class AppSettings {
   /// false = вернуть сразу, true = спросить.
   final bool askOnGameExit;
 
-  AppSettings copyWith({String? revertHotkey, bool? askOnGameExit, DateTime? lastUpdateCheck}) => AppSettings(
+  AppSettings copyWith({String? revertHotkey, bool? askOnGameExit, DateTime? lastUpdateCheck, String? lastGroupId}) => AppSettings(
+      lastGroupId: lastGroupId ?? this.lastGroupId,
       revertHotkey: revertHotkey ?? this.revertHotkey,
       askOnGameExit: askOnGameExit ?? this.askOnGameExit,
       lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck);
@@ -125,6 +131,7 @@ class AppController extends ChangeNotifier {
   Future<void> Function()? onExit;
 
   List<Profile> profiles = const [];
+  List<Group> groups = defaultGroups();
   AppSettings settings = const AppSettings();
 
   /// Профиль, который сейчас применяется (индикатор на плитке).
@@ -206,7 +213,9 @@ class AppController extends ChangeNotifier {
   // ---------- запуск ----------
 
   Future<void> init() async {
-    profiles = await store.load();
+    final lib = await store.load();
+    profiles = lib.profiles;
+    groups = lib.groups;
     if (store.skipped < 0) {
       _emit(InfoRequest('Файл профилей был повреждён: загружены шаблоны, копия файла сохранена рядом (.bad).'));
     } else if (store.skipped > 0) {
@@ -264,6 +273,7 @@ class AppController extends ChangeNotifier {
         settings = AppSettings(
           revertHotkey: (j['revertHotkey'] as String?) ?? '',
           askOnGameExit: (j['askOnGameExit'] as bool?) ?? false,
+          lastGroupId: (j['lastGroupId'] as String?) ?? '',
           lastUpdateCheck: DateTime.tryParse((j['lastUpdateCheck'] as String?) ?? ''),
         );
       }
@@ -275,6 +285,7 @@ class AppController extends ChangeNotifier {
       jsonEncode({
         'revertHotkey': settings.revertHotkey,
         'askOnGameExit': settings.askOnGameExit,
+        'lastGroupId': settings.lastGroupId,
         'lastUpdateCheck': settings.lastUpdateCheck?.toIso8601String(),
       }));
 
@@ -309,7 +320,7 @@ class AppController extends ChangeNotifier {
     } else {
       profiles.add(p);
     }
-    await store.save(profiles);
+    await _saveLibrary();
     _refreshProblems();
     notifyListeners();
     await _applyHotkeys(announce: p);
@@ -318,15 +329,88 @@ class AppController extends ChangeNotifier {
   Future<void> deleteProfile(String id) async {
     if (activeId == id) await revert();
     profiles = profiles.where((p) => p.id != id).toList();
-    await store.save(profiles);
+    await _saveLibrary();
     _refreshProblems();
     notifyListeners();
     await _applyHotkeys();
   }
 
+  Future<void> _saveLibrary() => store.save(groups, profiles);
+
+  // ---------- вкладки ----------
+
+  /// Вкладка профиля (неизвестная или пустая = первая).
+  Group groupOf(Profile p) => groups.where((g) => g.id == p.groupId).firstOrNull ?? groups.first;
+
+  List<Profile> profilesIn(String groupId) => [for (final p in profiles) if (groupOf(p).id == groupId) p];
+
+  Group? groupById(String id) => groups.where((g) => g.id == id).firstOrNull;
+
+  /// Открытая вкладка (запоминается).
+  Group get currentGroup => groupById(settings.lastGroupId) ?? groups.first;
+
+  Future<void> selectGroup(String id) async {
+    if (groupById(id) == null || settings.lastGroupId == id) return;
+    settings = settings.copyWith(lastGroupId: id);
+    notifyListeners();
+    try {
+      await _saveSettings();
+    } catch (_) {}
+  }
+
+  Future<Group> addGroup(String name, String icon, int color) async {
+    final g = Group(id: 'g${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}', name: name, icon: icon, color: color);
+    groups = [...groups, g];
+    await _saveLibrary();
+    notifyListeners();
+    return g;
+  }
+
+  Future<void> updateGroup(String id, {String? name, String? icon, int? color}) async {
+    groups = [for (final g in groups) g.id == id ? g.copyWith(name: name, icon: icon, color: color) : g];
+    await _saveLibrary();
+    notifyListeners();
+  }
+
+  /// Удалить вкладку. Есть профили -> нужен [moveTo], иначе false. Последнюю вкладку не удаляем.
+  Future<bool> deleteGroup(String id, {String? moveTo}) async {
+    if (groups.length < 2 || groupById(id) == null) return false;
+    final inside = profilesIn(id);
+    if (inside.isNotEmpty) {
+      if (moveTo == null || moveTo == id || groupById(moveTo) == null) return false;
+      final ids = inside.map((p) => p.id).toSet();
+      profiles = [for (final p in profiles) ids.contains(p.id) ? p.copyWith(groupId: moveTo) : p];
+    }
+    groups = groups.where((g) => g.id != id).toList();
+    await _saveLibrary();
+    notifyListeners();
+    return true;
+  }
+
+  /// Общие настройки вкладки; [applyToProfiles] -> заменить действия тех же типов у профилей вкладки.
+  Future<void> saveGroupDefaults(String id, List<ActionConfig> defaults, {bool applyToProfiles = false}) async {
+    final d = defaults.where((a) => a is! LaunchConfig).toList();
+    final inside = profilesIn(id).map((p) => p.id).toSet();
+    groups = [for (final g in groups) g.id == id ? g.copyWith(defaults: d) : g];
+    if (applyToProfiles) {
+      profiles = [
+        for (final p in profiles) inside.contains(p.id) ? p.copyWith(actions: applyDefaultsTo(p.actions, d)) : p
+      ];
+    }
+    await _saveLibrary();
+    _refreshProblems();
+    notifyListeners();
+  }
+
   /// Шаблон -> новый профиль со своим id.
   Future<void> addFromTemplate(Profile tpl) => saveProfile(Profile(
-      id: newId(), name: tpl.name, icon: tpl.icon, color: tpl.color, hotkey: '', actions: tpl.actions));
+      id: newId(),
+      name: tpl.name,
+      icon: tpl.icon,
+      color: tpl.color,
+      hotkey: '',
+      actions: tpl.actions,
+      groupId: groupById(tpl.groupId)?.id ?? currentGroup.id));
 
   // ---------- применить / вернуть ----------
 

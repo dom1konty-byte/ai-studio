@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:profili_pk/models/action_config.dart';
 import 'package:profili_pk/ui/profile_editor.dart';
+import 'package:profili_pk/models/templates.dart';
 
 import 'support.dart';
 
@@ -11,6 +12,7 @@ Future<Rig> _pump(WidgetTester t, {String? editId}) async {
   addTearDown(t.view.reset);
   final rig = Rig(listen: false);
   addTearDown(rig.close);
+  rig.c.groups = defaultGroups(withDefaults: false);
   rig.c.profiles = [powerProfile()];
   await t.pumpWidget(MaterialApp(
     home: Builder(

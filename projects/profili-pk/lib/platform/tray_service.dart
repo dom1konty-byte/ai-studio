@@ -32,12 +32,19 @@ class TrayService with TrayListener, WindowListener {
 
   // Меню пересобираем только при изменении профилей или активного профиля.
   Future<void> _rebuild() async {
-    final sig = '${controller.activeId}|${controller.busy}|${controller.profiles.map((e) => '${e.id}:${e.name}').join(',')}';
+    final sig = '${controller.activeId}|${controller.busy}|${controller.profiles.map((e) => '${e.id}:${e.name}:${controller.groupOf(e).id}').join(',')}|${controller.groups.map((g) => '${g.id}:${g.name}').join(',')}';
     if (sig == _menuSig) return;
     _menuSig = sig;
     await trayManager.setContextMenu(Menu(items: [
-      for (final pr in controller.profiles)
-        MenuItem.checkbox(key: '$_profile${pr.id}', label: pr.name, checked: controller.activeId == pr.id),
+      for (final g in controller.groups)
+        if (controller.profilesIn(g.id).isNotEmpty)
+          MenuItem.submenu(
+            label: '${g.icon} ${g.name}',
+            submenu: Menu(items: [
+              for (final pr in controller.profilesIn(g.id))
+                MenuItem.checkbox(key: '$_profile${pr.id}', label: pr.name, checked: controller.activeId == pr.id),
+            ]),
+          ),
       if (controller.profiles.isNotEmpty) MenuItem.separator(),
       MenuItem(key: _revert, label: 'Вернуть как было', disabled: !controller.isActive),
       MenuItem(key: _open, label: 'Открыть'),

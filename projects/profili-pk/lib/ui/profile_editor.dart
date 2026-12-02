@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/action_config.dart';
+import '../models/group.dart';
 import '../models/profile.dart';
 import '../models/templates.dart';
 import '../platform/apis.dart';
@@ -13,8 +14,14 @@ import 'theme.dart';
 
 /// Редактор профиля: название, значок, цвет, горячая клавиша, список действий.
 class ProfileEditor extends StatefulWidget {
-  const ProfileEditor({super.key, required this.controller, this.profile});
+  const ProfileEditor({super.key, required this.controller, this.profile, this.groupId, this.defaultsOf});
   final AppController controller;
+
+  /// Вкладка для нового профиля (его действия начинаются с общих настроек вкладки).
+  final String? groupId;
+
+  /// Не null = редактор «Общие для вкладки»: только список действий, без запуска.
+  final Group? defaultsOf;
 
   /// null = новый профиль.
   final Profile? profile;
@@ -30,6 +37,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   late String _icon;
   late int _color;
   late String _hotkey;
+  late String _groupId;
 
   bool _launchOn = false;
   bool _waitExit = true;
@@ -49,6 +57,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   AppController get c => widget.controller;
   Platforms get pl => c.platforms;
   bool get _isNew => widget.profile == null;
+  bool get _defaultsMode => widget.defaultsOf != null;
 
   @override
   void initState() {
@@ -58,11 +67,18 @@ class _ProfileEditorState extends State<ProfileEditor> {
     _icon = pr?.icon ?? profileIcons.first;
     _color = pr?.color ?? profileColors.first;
     _hotkey = pr?.hotkey ?? '';
+    _groupId = pr != null
+        ? c.groupOf(pr).id
+        : (c.groupById(widget.groupId ?? '') ?? c.currentGroup).id;
     var tg = '';
     var ge = '';
-    if (pr != null) {
+    final List<ActionConfig>? src = pr?.actions ??
+        (_defaultsMode
+            ? widget.defaultsOf!.defaults
+            : (c.groupById(_groupId)!.defaults.isEmpty ? null : c.groupById(_groupId)!.defaults));
+    if (src != null) {
       _dnd = false;
-      for (final a in pr.actions) {
+      for (final a in src) {
         switch (a) {
           case LaunchConfig():
             _launchOn = true;
@@ -103,7 +119,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
     final name = _name.text.trim();
     String? launchErr;
     LaunchConfig? launch;
-    if (_launchOn) {
+    if (_launchOn && !_defaultsMode) {
       final t = _target.text.trim();
       if (t.isEmpty) {
         launchErr = _kind == LaunchKind.steam
@@ -117,14 +133,15 @@ class _ProfileEditorState extends State<ProfileEditor> {
         launch = LaunchConfig(kind: _kind, target: t, gameExe: _gameExe.text.trim(), waitExit: _waitExit);
       }
     }
-    final hkErr = c.hotkeyConflict(_hotkey, exceptProfileId: widget.profile?.id);
+    final hkErr = _defaultsMode ? null : c.hotkeyConflict(_hotkey, exceptProfileId: widget.profile?.id);
+    final noName = name.isEmpty && !_defaultsMode;
     setState(() {
-      _nameErr = name.isEmpty ? 'Введи название' : null;
+      _nameErr = noName ? 'Введи название' : null;
       _launchErr = launchErr;
       _hotkeyErr = hkErr;
       if (launchErr != null) _open.add('launch');
     });
-    if (name.isEmpty || launchErr != null || hkErr != null) return;
+    if (noName || launchErr != null || hkErr != null) return;
     final actions = <ActionConfig>[
       ?launch,
       ?_display,
@@ -134,7 +151,12 @@ class _ProfileEditorState extends State<ProfileEditor> {
       ?_audio,
       if (_dnd) const DndHintConfig(),
     ];
+    if (_defaultsMode) {
+      await _saveDefaults(actions);
+      return;
+    }
     final prof = Profile(
+      groupId: _groupId,
       id: widget.profile?.id ?? c.newId(),
       name: name,
       icon: _icon,
@@ -143,6 +165,31 @@ class _ProfileEditorState extends State<ProfileEditor> {
       actions: actions,
     );
     await c.saveProfile(prof);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _saveDefaults(List<ActionConfig> actions) async {
+    final g = widget.defaultsOf!;
+    final n = c.profilesIn(g.id).length;
+    var apply = false;
+    if (n > 0) {
+      final r = await showDialog<bool>(
+        context: context,
+        builder: (dc) => AlertDialog(
+          title: Text('Применить к $n ${plural(n, 'профилю', 'профилям', 'профилям')} вкладки?'),
+          content: const Text('Да: у каждого профиля вкладки заменятся действия тех же типов (запуск не трогаем). '
+              'Нет: общие настройки получат только новые профили.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dc), child: const Text('Отмена')),
+            OutlinedButton(onPressed: () => Navigator.pop(dc, false), child: const Text('Нет')),
+            FilledButton(onPressed: () => Navigator.pop(dc, true), child: const Text('Да')),
+          ],
+        ),
+      );
+      if (r == null) return;
+      apply = r;
+    }
+    await c.saveGroupDefaults(g.id, actions, applyToProfiles: apply);
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -175,11 +222,17 @@ class _ProfileEditorState extends State<ProfileEditor> {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          appBar: AppBar(title: Text(_isNew ? 'Новый профиль' : 'Изменить профиль')),
+          appBar: AppBar(
+              title: Text(_defaultsMode
+                  ? 'Общие для «${widget.defaultsOf!.name}»'
+                  : _isNew
+                      ? 'Новый профиль'
+                      : 'Изменить профиль')),
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
               child: ListView(padding: const EdgeInsets.fromLTRB(32, 8, 32, 24), children: [
+                if (!_defaultsMode) ...[
                 TextField(
                   controller: _name,
                   decoration: InputDecoration(labelText: 'Название', errorText: _nameErr),
@@ -237,10 +290,27 @@ class _ProfileEditorState extends State<ProfileEditor> {
                     _hotkeyErr = null;
                   }),
                 ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: const Key('group-select'),
+                  initialValue: _groupId,
+                  decoration: const InputDecoration(labelText: 'Вкладка'),
+                  items: [
+                    for (final g in c.groups) DropdownMenuItem(value: g.id, child: Text('${g.icon} ${g.name}')),
+                  ],
+                  onChanged: (v) => setState(() => _groupId = v ?? _groupId),
+                ),
                 const SizedBox(height: 24),
+                ] else
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: Text(
+                        'Эти действия копируются в каждый новый профиль вкладки. Запуск игры у каждого профиля свой.',
+                        style: TextStyle(color: Colors.white70)),
+                  ),
                 const Text('Действия', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
-                _launchCard(),
+                if (!_defaultsMode) _launchCard(),
                 _displayCard(),
                 _powerCard(),
                 _closeCard(),
@@ -249,7 +319,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 _dndCard(),
                 const SizedBox(height: 24),
                 Row(children: [
-                  if (!_isNew)
+                  if (!_isNew && !_defaultsMode)
                     TextButton.icon(
                       onPressed: _delete,
                       icon: const Icon(Icons.delete_outline),
@@ -758,4 +828,14 @@ class _ProfileEditorState extends State<ProfileEditor> {
 
 extension on String {
   String ifEmpty(String other) => isEmpty ? other : this;
+}
+
+/// Склонение: 1 игра, 2 игры, 5 игр.
+String plural(int n, String one, String few, String many) {
+  final m100 = n % 100;
+  final m10 = n % 10;
+  if (m100 >= 11 && m100 <= 14) return many;
+  if (m10 == 1) return one;
+  if (m10 >= 2 && m10 <= 4) return few;
+  return many;
 }

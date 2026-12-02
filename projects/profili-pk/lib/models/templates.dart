@@ -1,4 +1,5 @@
 import 'action_config.dart';
+import 'group.dart';
 import 'profile.dart';
 
 // Готовые шаблоны. Разрешение и звук не заданы: пользователь выбирает в редакторе.
@@ -10,6 +11,7 @@ List<Profile> profileTemplates() => const [
         name: 'Игра',
         icon: '🎮',
         color: 0xFF3F51B5,
+        groupId: gamesGroupId,
         actions: [
           PowerConfig(guid: highPerformanceGuid),
           CloseAppsConfig(),
@@ -22,6 +24,7 @@ List<Profile> profileTemplates() => const [
         name: 'Работа',
         icon: '💼',
         color: 0xFF00897B,
+        groupId: workGroupId,
         actions: [CloseAppsConfig(), DndHintConfig()],
       ),
       Profile(
@@ -29,6 +32,30 @@ List<Profile> profileTemplates() => const [
         name: 'Кино',
         icon: '🎬',
         color: 0xFF8E24AA,
+        groupId: movieGroupId,
         actions: [AudioConfig(volume: 40), DndHintConfig()],
       ),
     ];
+
+/// Три вкладки по умолчанию. У «Игр» общие настройки как у шаблона игры.
+List<Group> defaultGroups({bool withDefaults = true}) => [
+      Group(
+        id: gamesGroupId,
+        name: 'Игры',
+        icon: '🎮',
+        color: 0xFFFF6A00,
+        defaults: withDefaults
+            ? const [
+                PowerConfig(guid: highPerformanceGuid),
+                CloseAppsConfig(),
+                PriorityConfig(),
+                DndHintConfig(),
+              ]
+            : const [],
+      ),
+      const Group(id: workGroupId, name: 'Работа', icon: '💼', color: 0xFF00897B),
+      const Group(id: movieGroupId, name: 'Кино', icon: '🎬', color: 0xFF8E24AA),
+    ];
+
+/// Пустое состояние: вкладка «Игры» пустая, «Работа» и «Кино» с шаблонами.
+List<Profile> startProfiles() => [for (final t in profileTemplates()) if (t.groupId != gamesGroupId) t];

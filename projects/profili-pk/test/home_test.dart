@@ -61,8 +61,14 @@ void main() {
       expect(find.textContaining('Cyberpunk'), findsWidgets);
       expect(find.text('Ctrl+Alt+0'), findsOneWidget);
       // Плиток много: до «Новый профиль» доезжаем горизонтальной прокруткой.
-      await t.scrollUntilVisible(find.text('Новый профиль'), 300, scrollable: find.byType(Scrollable).first);
-      expect(find.text('Новый профиль'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Добавить игру'), 300, scrollable: find.byType(Scrollable).last);
+      expect(find.text('Добавить игру'), findsOneWidget);
+      expect(find.text('Игры'), findsOneWidget);
+      expect(find.text('Работа'), findsOneWidget);
+      expect(find.text('Кино'), findsOneWidget);
+      expect(find.text('+'), findsOneWidget);
+      expect(find.text('Вкладка «Игры»: 5 игр'), findsOneWidget);
+      expect(find.text('Общие для «Игры»'), findsOneWidget);
       expect(find.text('Настройки'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
@@ -86,12 +92,10 @@ void main() {
     expect(find.text('Вернуть как было'), findsNothing);
   });
 
-  testWidgets('пусто: три шаблона и «Новый профиль»', (t) async {
+  testWidgets('пустая вкладка «Игры»: только «Добавить игру»', (t) async {
     await _pump(t, const Size(900, 600), []);
-    expect(find.text('Игра'), findsOneWidget);
-    expect(find.text('Работа'), findsOneWidget);
-    expect(find.text('Кино'), findsOneWidget);
-    expect(find.text('Новый профиль'), findsOneWidget);
+    expect(find.text('Вкладка «Игры»: 0 игр'), findsOneWidget);
+    expect(find.text('Добавить игру'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
