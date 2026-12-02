@@ -2,6 +2,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/action_config.dart';
 import '../platform/apis.dart';
+import '../platform/safe_paths.dart';
 import 'action.dart';
 
 /// Адрес для ShellExecute или null, если данные профиля недопустимы.
@@ -32,7 +33,15 @@ class LaunchAction implements ProfileAction {
     final t = launchTarget(cfg);
     if (t == null) throw StateError('Не задано, что запускать');
     final isFile = cfg.kind == LaunchKind.exe || cfg.kind == LaunchKind.shortcut;
-    if (isFile && !shell.fileExists(t)) throw StateError('Файл не найден: $t');
+    if (isFile) {
+      final bad = launchPathError(t);
+      if (bad != null) throw StateError('$bad: $t');
+      if (!shell.fileExists(t)) throw StateError('Файл не найден: $t');
+      if (t.toLowerCase().endsWith('.url')) {
+        final urlBad = urlShortcutError(shell.readTextFile(t));
+        if (urlBad != null) throw StateError(urlBad);
+      }
+    }
     final dir = cfg.kind == LaunchKind.exe ? p.windows.dirname(t) : '';
     if (!shell.open(t, workDir: dir)) throw StateError('Не удалось запустить: $t');
   }

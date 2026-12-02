@@ -6,6 +6,7 @@ import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../models/templates.dart';
 import '../platform/apis.dart';
+import '../platform/safe_paths.dart';
 import '../state/app_controller.dart';
 import 'hotkey_field.dart';
 import 'theme.dart';
@@ -31,6 +32,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   late String _hotkey;
 
   bool _launchOn = false;
+  bool _waitExit = true;
   LaunchKind _kind = LaunchKind.exe;
   DisplayConfig? _display;
   PowerConfig? _power;
@@ -67,6 +69,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
             _kind = a.kind;
             tg = a.target;
             ge = a.gameExe;
+            _waitExit = a.waitExit;
           case DisplayConfig():
             _display = a;
           case PowerConfig():
@@ -108,8 +111,10 @@ class _ProfileEditorState extends State<ProfileEditor> {
             : _kind == LaunchKind.epic
                 ? 'Введи id игры Epic'
                 : 'Выбери файл для запуска';
+      } else if ((_kind == LaunchKind.exe || _kind == LaunchKind.shortcut) && launchPathError(t) != null) {
+        launchErr = launchPathError(t);
       } else {
-        launch = LaunchConfig(kind: _kind, target: t, gameExe: _gameExe.text.trim());
+        launch = LaunchConfig(kind: _kind, target: t, gameExe: _gameExe.text.trim(), waitExit: _waitExit);
       }
     }
     final hkErr = c.hotkeyConflict(_hotkey, exceptProfileId: widget.profile?.id);
@@ -410,6 +415,14 @@ class _ProfileEditorState extends State<ProfileEditor> {
           const SizedBox(width: 8),
           OutlinedButton(onPressed: _pickGameExe, child: const Text('Выбрать…')),
         ]),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: _waitExit,
+          onChanged: (v) => setState(() => _waitExit = v ?? true),
+          title: const Text('Вернуть всё после выхода из этой программы/игры'),
+          subtitle: const Text('Выключи для Excel, браузера и т.п.: профиль останется до «Вернуть как было»'),
+        ),
       ]),
     );
   }

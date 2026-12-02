@@ -6,10 +6,16 @@ import '../state/app_controller.dart';
 import 'home_screen.dart';
 import 'theme.dart';
 
+/// Показ окна перед диалогом (окно может быть спрятано в трее). В тестах подменяется.
+abstract class WindowPresenter {
+  Future<void> bringToFront();
+}
+
 /// Корень приложения: тема, главная и показ диалогов по запросам контроллера.
 class ProfiliApp extends StatefulWidget {
-  const ProfiliApp({super.key, required this.controller});
+  const ProfiliApp({super.key, required this.controller, this.window});
   final AppController controller;
+  final WindowPresenter? window;
 
   @override
   State<ProfiliApp> createState() => _ProfiliAppState();
@@ -20,10 +26,37 @@ class _ProfiliAppState extends State<ProfiliApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<UiRequest>? _sub;
 
+  // Запросы, пришедшие до готовности навигатора, ждут первого кадра.
+  final _early = <UiRequest>[];
+  var _ready = false;
+  // Диалоги идут по одному.
+  Future<void> _chain = Future.value();
+
   @override
   void initState() {
     super.initState();
-    _sub = widget.controller.requests.listen(_onRequest);
+    _sub = widget.controller.requests.listen(_enqueue);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _markReady());
+  }
+
+  void _markReady() {
+    if (!mounted) return;
+    if (_nav.currentContext == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _markReady());
+      return;
+    }
+    _ready = true;
+    final queued = [..._early];
+    _early.clear();
+    queued.forEach(_enqueue);
+  }
+
+  void _enqueue(UiRequest r) {
+    if (!_ready || _nav.currentContext == null) {
+      _early.add(r);
+      return;
+    }
+    _chain = _chain.then((_) => _onRequest(r)).catchError((Object _) {});
   }
 
   @override
@@ -33,8 +66,19 @@ class _ProfiliAppState extends State<ProfiliApp> {
   }
 
   Future<void> _onRequest(UiRequest r) async {
+    if (_nav.currentContext == null) {
+      _cancel(r);
+      return;
+    }
+    // Окно может быть спрятано в трее: сначала показываем.
+    try {
+      await widget.window?.bringToFront();
+    } catch (_) {}
     final ctx = _nav.currentContext;
-    if (ctx == null) return;
+    if (ctx == null || !ctx.mounted) {
+      _cancel(r);
+      return;
+    }
     switch (r) {
       case InfoRequest():
         _messenger.currentState?.showSnackBar(SnackBar(content: Text(r.message), duration: const Duration(seconds: 8)));
@@ -58,18 +102,40 @@ class _ProfiliAppState extends State<ProfiliApp> {
             actions: [FilledButton(onPressed: () => Navigator.pop(dc), child: const Text('Понятно'))],
           ),
         );
+        if (!r.done.isCompleted) r.done.complete();
       case RecoverRequest():
         r.answer.complete(await _yesNo(ctx,
             title: 'Профиль не был отменён',
             text: 'Профиль «${r.profileName}» не был отменён. Вернуть как было?',
             yes: 'Вернуть',
             no: 'Нет, оставить'));
+      case QuitRequest():
+        r.answer.complete(await _yesNo(ctx,
+            title: 'Выход из программы',
+            text: 'Профиль «${r.profileName}» активен. Вернуть как было перед выходом?',
+            yes: 'Да, вернуть',
+            no: 'Нет, оставить как есть'));
       case GameExitRequest():
         r.answer.complete(await _yesNo(ctx,
             title: 'Игра закрыта',
             text: 'Игра закрыта. Вернуть настройки, как было до профиля «${r.profileName}»?',
             yes: 'Вернуть',
             no: 'Пока оставить'));
+    }
+  }
+
+  void _cancel(UiRequest r) {
+    switch (r) {
+      case RecoverRequest():
+        if (!r.answer.isCompleted) r.answer.complete(false);
+      case GameExitRequest():
+        if (!r.answer.isCompleted) r.answer.complete(false);
+      case QuitRequest():
+        if (!r.answer.isCompleted) r.answer.complete(false);
+      case ErrorsRequest():
+        if (!r.done.isCompleted) r.done.complete();
+      case InfoRequest():
+        break;
     }
   }
 
@@ -99,6 +165,8 @@ class _ProfiliAppState extends State<ProfiliApp> {
         'closeApps' => 'Закрытие программ',
         'priority' => 'Приоритет',
         'audio' => 'Звук',
+        'revert' => 'Возврат',
+        'app' => 'Программа',
         _ => kind,
       };
 

@@ -63,11 +63,11 @@ void main() {
     expect(w.audio.defaultId, 'headset');
     expect(r.activeName, 'Игра');
 
+    w.process.procs.add(const ProcInfo(pid: 777, name: 'game.exe', path: _game));
     await r.applyPriority(777);
     expect(w.process.priorities[777], isTrue);
 
     w.log.clear();
-    w.process.procs.add(const ProcInfo(pid: 777, name: 'game.exe', path: _game));
     final back = await r.revert();
     expect(back.ok, isTrue, reason: '${back.errors}');
     expect(w.log, [
@@ -139,7 +139,11 @@ void main() {
   test('журнал и восстановление после «падения»', () async {
     await ProfileRunner(platforms: w.platforms, dataDir: dir, sleep: (_) async {}).activate(_full());
     // программа «упала»: новый запуск с той же папкой
-    final r2 = ProfileRunner(platforms: w.platforms, dataDir: dir, sleep: (_) async {});
+    final r2 = ProfileRunner(
+        platforms: w.platforms,
+        dataDir: dir,
+        sleep: (_) async {},
+        profileLookup: (id) => id == 'p1' ? _full() : null);
     final pending = await r2.pendingSession();
     expect(pending, isNotNull);
     expect(pending!.profileName, 'Игра');
@@ -173,7 +177,8 @@ void main() {
     await ProfileRunner(platforms: w.platforms, dataDir: dir, sleep: (_) async {}).activate(_full());
     final r2 = ProfileRunner(platforms: w.platforms, dataDir: dir, sleep: (_) async {});
     w.log.clear();
-    await r2.discardPending();
+    final pending = (await r2.pendingSession())!;
+    expect(await r2.discardPending(pending), isTrue);
     expect(w.log, isEmpty);
     expect(await r2.pendingSession(), isNull);
   });
@@ -186,6 +191,6 @@ void main() {
     expect(loaded.single.actions.length, 7);
     File('${dir.path}/profiles.json').writeAsStringSync('{ битый');
     expect((await store.load()).length, 3);
-    expect(File('${dir.path}/profiles.json.bad').existsSync(), isTrue);
+    expect(dir.listSync().any((e) => e.path.contains('profiles.json.bad-')), isTrue);
   });
 }

@@ -46,6 +46,8 @@ void _hotkeyMain(List<Object> args) {
   try {
     // Создаёт очередь сообщений потока, иначе PostThreadMessageW не дойдёт.
     peek(msg, 0, _wmUser, _wmUser, 0);
+    // tid уходит первым, до регистрации: остановить isolate можно в любой момент.
+    out.send({'tid': tid});
     for (var i = 0; i + 2 < flat.length; i += 3) {
       if (reg(0, flat[i], flat[i + 1] | _modNoRepeat, flat[i + 2]) != 0) {
         registered.add(flat[i]);
@@ -53,7 +55,7 @@ void _hotkeyMain(List<Object> args) {
         failed.add(flat[i]);
       }
     }
-    out.send({'tid': tid, 'failed': failed});
+    out.send({'failed': failed});
     final data = msg.cast<Uint64>();
     while (true) {
       final r = getMsg(msg, 0, 0, 0);
@@ -75,20 +77,30 @@ class WinHotkeys implements HotkeyApi {
   ReceivePort? _port;
   int _tid = 0;
   Completer<void>? _exited;
+  // Все изменения идут строго по очереди: два isolate одновременно не бывает.
+  Future<void> _chain = Future.value();
 
   @override
   Stream<int> get presses => _ctl.stream;
+
+  Future<T> _serial<T>(Future<T> Function() body) {
+    final run = _chain.then((_) => body());
+    _chain = run.then((_) {}, onError: (_) {});
+    return run;
+  }
 
   Future<void> _stop() async {
     final iso = _iso;
     if (iso == null) return;
     _iso = null;
     final exited = _exited;
+    var asked = false;
     if (_tid != 0) {
       final post = DynamicLibrary.open('user32.dll').lookupFunction<_PostN, _PostD>('PostThreadMessageW');
-      post(_tid, _wmQuit, 0, 0);
+      asked = post(_tid, _wmQuit, 0, 0) != 0;
     }
     try {
+      if (!asked) throw TimeoutException('нет tid');
       await exited?.future.timeout(const Duration(seconds: 2));
     } catch (_) {
       iso.kill(priority: Isolate.immediate);
@@ -99,7 +111,9 @@ class WinHotkeys implements HotkeyApi {
   }
 
   @override
-  Future<Set<int>> setAll(Map<int, String> bindings) async {
+  Future<Set<int>> setAll(Map<int, String> bindings) => _serial(() => _setAll(bindings));
+
+  Future<Set<int>> _setAll(Map<int, String> bindings) async {
     await _stop();
     final failed = <int>{};
     final flat = <int>[];
@@ -117,7 +131,11 @@ class WinHotkeys implements HotkeyApi {
     final exited = Completer<void>();
     port.listen((m) {
       if (m is Map) {
-        if (!ready.isCompleted) ready.complete(m);
+        if (m.containsKey('tid')) {
+          _tid = m['tid'] as int;
+        } else if (!ready.isCompleted) {
+          ready.complete(m);
+        }
       } else if (m is int) {
         _ctl.add(m);
       } else if (m == null && !exited.isCompleted) {
@@ -130,17 +148,17 @@ class WinHotkeys implements HotkeyApi {
         onExit: port.sendPort, debugName: 'hotkeys');
     try {
       final r = await ready.future.timeout(const Duration(seconds: 3));
-      _tid = r['tid'] as int;
       failed.addAll((r['failed'] as List).cast<int>());
     } catch (_) {
       failed.addAll(bindings.keys);
+      await _stop(); // isolate не должен жить без учёта
     }
     return failed;
   }
 
   @override
-  Future<void> dispose() async {
-    await _stop();
-    await _ctl.close();
-  }
+  Future<void> dispose() => _serial(() async {
+        await _stop();
+        if (!_ctl.isClosed) await _ctl.close();
+      });
 }

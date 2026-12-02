@@ -20,6 +20,8 @@ jobs:
         working-directory: projects/profili-pk
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.50.1   # закреплено; обновлять осознанно

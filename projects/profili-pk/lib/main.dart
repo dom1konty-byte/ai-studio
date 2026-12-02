@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import 'engine/atomic_file.dart';
 import 'platform/fake/fakes.dart';
 import 'platform/tray_service.dart';
+import 'platform/window_presenter.dart';
 import 'platform/windows/autostart.dart';
 import 'platform/windows/file_picker.dart';
 import 'platform/windows/hotkeys.dart';
@@ -61,8 +62,12 @@ Future<void> main(List<String> args) async {
       }
     });
   }
-  runApp(ProfiliApp(controller: controller));
-  await controller.init();
+  runApp(ProfiliApp(controller: controller, window: win ? WindowManagerPresenter() : null));
+  try {
+    await controller.init();
+  } catch (e) {
+    controller.showInfo('Не удалось загрузить данные: $e');
+  }
   if (win) {
     try {
       final tray = TrayService(controller);

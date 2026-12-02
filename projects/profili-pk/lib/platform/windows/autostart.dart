@@ -10,6 +10,14 @@ class WinAutostart implements AutostartApi {
   bool isEnabled() => WinReg.readString(hkcu, _runKey, _valueName) != null;
 
   @override
+  void refresh(String exePath) {
+    final cur = WinReg.readString(hkcu, _runKey, _valueName);
+    if (cur != null && exePath.isNotEmpty && cur != '"$exePath" --tray') {
+      WinReg.setString(hkcu, _runKey, _valueName, '"$exePath" --tray');
+    }
+  }
+
+  @override
   void setEnabled(bool enabled, String exePath) {
     if (enabled) {
       WinReg.setString(hkcu, _runKey, _valueName, '"$exePath" --tray');

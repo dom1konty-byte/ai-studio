@@ -68,6 +68,7 @@ class LaunchConfig extends ActionConfig {
     required this.target,
     this.gameExe = '',
     this.gameFolder = '',
+    this.waitExit = true,
   });
 
   final LaunchKind kind;
@@ -81,21 +82,27 @@ class LaunchConfig extends ActionConfig {
   /// Папка игры (Steam находится сама по appid).
   final String gameFolder;
 
+  /// «Вернуть всё после выхода из этой программы/игры». У старых файлов поля нет -> true.
+  final bool waitExit;
+
   @override
   String get type => 'launch';
 
-  bool get hasGame => kind == LaunchKind.exe || kind == LaunchKind.steam || gameExe.isNotEmpty || gameFolder.isNotEmpty;
+  /// Следим за процессом и откатываем после его выхода.
+  bool get hasGame =>
+      waitExit && (kind == LaunchKind.exe || kind == LaunchKind.steam || gameExe.isNotEmpty || gameFolder.isNotEmpty);
 
   factory LaunchConfig.fromJson(Map<String, dynamic> j) => LaunchConfig(
         kind: LaunchKind.values.firstWhere((k) => k.name == j['kind'], orElse: () => LaunchKind.exe),
         target: (j['target'] as String?) ?? '',
         gameExe: (j['gameExe'] as String?) ?? '',
         gameFolder: (j['gameFolder'] as String?) ?? '',
+        waitExit: (j['waitExit'] as bool?) ?? true,
       );
 
   @override
   Map<String, dynamic> toJson() =>
-      {'type': type, 'kind': kind.name, 'target': target, 'gameExe': gameExe, 'gameFolder': gameFolder};
+      {'type': type, 'kind': kind.name, 'target': target, 'gameExe': gameExe, 'gameFolder': gameFolder, 'waitExit': waitExit};
 }
 
 class DisplayConfig extends ActionConfig {

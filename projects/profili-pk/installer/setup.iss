@@ -39,6 +39,8 @@ Name: "{userdesktop}\Профили ПК"; Filename: "{app}\profili_pk.exe"; Tas
 [UninstallRun]
 ; Сначала мягкое закрытие (программа сама вернёт профиль), затем принудительное
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM profili_pk.exe"; Flags: runhidden; RunOnceId: "CloseProfiliPK"
+; Пауза ~5 с: программа успевает откатить профиль до принудительного завершения
+Filename: "{sys}\cmd.exe"; Parameters: "/c ping -n 6 127.0.0.1 >nul"; Flags: runhidden; RunOnceId: "WaitProfiliPK"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM profili_pk.exe"; Flags: runhidden; RunOnceId: "KillProfiliPK"
 
 [Run]

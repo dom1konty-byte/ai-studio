@@ -32,7 +32,8 @@ typedef PeriodicFactory = Timer Function(Duration period, void Function() tick);
 
 Timer _realPeriodic(Duration d, void Function() f) => Timer.periodic(d, (_) => f());
 
-/// Опрос процессов: ждём старта (3 мин) -> игра идёт -> 2 пропуска подряд = выход.
+/// Опрос процессов: ждём старта (3 мин) -> игра идёт -> 8 пропусков подряд (~16 с)
+/// и повторный опрос без процесса = выход.
 class GameWatcher {
   GameWatcher({
     required this.target,
@@ -47,7 +48,7 @@ class GameWatcher {
 
   static const pollInterval = Duration(seconds: 2);
   static const startTimeout = Duration(minutes: 3);
-  static const missLimit = 2;
+  static const missLimit = 8;
 
   final GameTarget target;
   final Future<List<ProcInfo>> Function() listProcesses;
@@ -115,6 +116,18 @@ class GameWatcher {
       }
       _misses++;
       if (_misses >= missLimit) {
+        // Последняя проверка перед откатом: процесс мог вернуться.
+        try {
+          final again = (await listProcesses()).where(target.matches).firstOrNull;
+          if (!_active) return;
+          if (again != null) {
+            _misses = 0;
+            return;
+          }
+        } catch (_) {
+          _misses = missLimit - 1;
+          return;
+        }
         _finish(WatchState.exited);
         onExited?.call();
       }

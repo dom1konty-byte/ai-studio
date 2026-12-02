@@ -64,12 +64,25 @@ class Journal {
 
   Future<void> save(Session s) => writeAtomic(file, jsonEncode(s.toJson()));
 
-  /// Битый журнал = нет журнала (не блокируем запуск).
+  /// Найден повреждённый журнал (сбрасывается через [takeCorrupt]).
+  bool _corrupt = false;
+
+  bool takeCorrupt() {
+    final v = _corrupt;
+    _corrupt = false;
+    return v;
+  }
+
+  /// Битый журнал: переименовываем в session.json.bad-<время>, запуск не блокируем.
   Future<Session?> load() async {
     try {
       if (!await file.exists()) return null;
       return Session.fromJson(Map<String, dynamic>.from(jsonDecode(await file.readAsString()) as Map));
     } catch (_) {
+      _corrupt = true;
+      try {
+        await file.rename('${file.path}.bad-${fileStamp()}');
+      } catch (_) {}
       return null;
     }
   }

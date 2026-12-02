@@ -43,8 +43,8 @@ class ProcInfo {
 abstract class ProcessApi {
   Future<List<ProcInfo>> list();
 
-  /// WM_CLOSE видимым окнам процесса. Сколько окон получили сообщение.
-  int requestClose(int pid);
+  /// WM_CLOSE видимым окнам этих процессов (один проход по окнам). Сколько окон получили сообщение.
+  int requestClose(Iterable<int> pids);
   bool terminate(int pid);
   bool setPriority(int pid, {required bool high});
 }
@@ -53,6 +53,9 @@ abstract class ShellApi {
   /// ShellExecuteW(open). true = запущено.
   bool open(String target, {String args = '', String workDir = ''});
   bool fileExists(String path);
+
+  /// Начало текстового файла (для .url) или null.
+  String? readTextFile(String path);
 }
 
 abstract class SteamApi {
@@ -81,6 +84,9 @@ abstract class AudioApi {
 abstract class AutostartApi {
   bool isEnabled();
   void setEnabled(bool enabled, String exePath);
+
+  /// Если значение есть, но путь к exe другой (программу переустановили) — обновить.
+  void refresh(String exePath);
 }
 
 /// Глобальные горячие клавиши (работают при окне в трее).

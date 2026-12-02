@@ -7,11 +7,13 @@ import 'package:flutter/foundation.dart';
 import '../actions/action.dart';
 import '../engine/atomic_file.dart';
 import '../engine/game_watcher.dart';
+import '../engine/journal.dart';
 import '../engine/profile_runner.dart';
 import '../engine/profile_store.dart';
 import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../platform/apis.dart';
+import '../platform/safe_paths.dart';
 
 /// Запросы к интерфейсу: диалоги и сообщения. UI слушает [AppController.requests].
 sealed class UiRequest {}
@@ -30,11 +32,21 @@ class GameExitRequest extends UiRequest {
   final answer = Completer<bool>();
 }
 
+/// Выход из программы при активном профиле: вернуть как было?
+class QuitRequest extends UiRequest {
+  QuitRequest(this.profileName);
+  final String profileName;
+  final answer = Completer<bool>();
+}
+
 /// Список «что не получилось».
 class ErrorsRequest extends UiRequest {
   ErrorsRequest(this.title, this.errors);
   final String title;
   final List<ActionError> errors;
+
+  /// Интерфейс завершает, когда пользователь закрыл окно со списком.
+  final done = Completer<void>();
 }
 
 /// Короткое сообщение (SnackBar).
@@ -70,7 +82,9 @@ class AppController extends ChangeNotifier {
     this.periodic,
   })  : _dir = dataDir,
         store = ProfileStore(dataDir),
-        runner = ProfileRunner(platforms: platforms, dataDir: dataDir, sleep: sleep);
+        runner = ProfileRunner(platforms: platforms, dataDir: dataDir, sleep: sleep) {
+    runner.profileLookup = byId;
+  }
 
   final Platforms platforms;
   final HotkeyApi hotkeys;
@@ -92,8 +106,18 @@ class AppController extends ChangeNotifier {
   /// Профиль, который сейчас применяется (индикатор на плитке).
   String? busyId;
   bool _revertBusy = false;
-  bool get busy => busyId != null || _revertBusy;
+  bool _recoverPending = false;
+  bool _quitting = false;
+  bool _revertAfterActivate = false;
+  bool _hotkeysClosed = false;
+  var _watchGen = 0;
+  Future<void> _hkChain = Future.value();
+  final _tracked = <UiRequest>[];
+
+  /// Пока идёт применение/откат, висит вопрос про восстановление или программа закрывается — плитки неактивны.
+  bool get busy => busyId != null || _revertBusy || _recoverPending || _quitting;
   bool get reverting => _revertBusy;
+  bool get quitting => _quitting;
 
   String? get activeId => runner.activeId;
   String? get activeName => runner.activeName;
@@ -119,31 +143,86 @@ class AppController extends ChangeNotifier {
 
   /// Показать запрос в интерфейсе (используют тесты).
   @visibleForTesting
-  void emit(UiRequest r) => _requests.add(r);
+  void emit(UiRequest r) => _emit(r);
+
+  /// Единственная точка отправки запросов: после dispose ничего не отправляет,
+  /// а ждущие ответа получают «нет».
+  void _emit(UiRequest r) {
+    if (_disposed || _requests.isClosed) {
+      _cancelRequest(r);
+      return;
+    }
+    if (r is! InfoRequest) _tracked.add(r);
+    _requests.add(r);
+  }
+
+  void _cancelRequest(UiRequest r) {
+    switch (r) {
+      case RecoverRequest():
+        if (!r.answer.isCompleted) r.answer.complete(false);
+      case GameExitRequest():
+        if (!r.answer.isCompleted) r.answer.complete(false);
+      case QuitRequest():
+        if (!r.answer.isCompleted) r.answer.complete(false);
+      case ErrorsRequest():
+        if (!r.done.isCompleted) r.done.complete();
+      case InfoRequest():
+        break;
+    }
+  }
+
+  /// Короткое сообщение пользователю.
+  void showInfo(String message) => _emit(InfoRequest(message));
+
+  void _error(String title, Object e) => _emit(ErrorsRequest(title, [ActionError('app', '$e')]));
 
   // ---------- запуск ----------
 
   Future<void> init() async {
     profiles = await store.load();
+    if (store.skipped < 0) {
+      _emit(InfoRequest('Файл профилей был повреждён: загружены шаблоны, копия файла сохранена рядом (.bad).'));
+    } else if (store.skipped > 0) {
+      _emit(InfoRequest('Повреждённых профилей пропущено: ${store.skipped}. Копия файла сохранена рядом (.bad).'));
+    }
     await _loadSettings();
     _refreshProblems();
+    try {
+      if (exePath.isNotEmpty) autostart?.refresh(exePath);
+    } catch (_) {}
     notifyListeners();
     _hkSub = hotkeys.presses.listen(_onHotkey);
     await _applyHotkeys();
     final pending = await runner.pendingSession();
-    if (pending != null) unawaited(_recoverDialog(pending.profileName));
+    _checkCorruptJournal();
+    if (pending != null) unawaited(_recoverDialog(pending));
   }
 
-  Future<void> _recoverDialog(String name) async {
-    final req = RecoverRequest(name);
-    _requests.add(req);
-    final yes = await req.answer.future;
-    if (yes) {
-      busyAction(() async {
-        _showReport('Не всё удалось вернуть', await runner.recover());
-      });
-    } else {
-      await runner.discardPending();
+  void _checkCorruptJournal() {
+    if (runner.takeJournalCorrupt()) {
+      _emit(InfoRequest('Журнал отката повреждён, откат не выполнен. Проверь настройки экрана, звука и питания.'));
+    }
+  }
+
+  Future<void> _recoverDialog(Session pending) async {
+    _recoverPending = true;
+    notifyListeners();
+    try {
+      final req = RecoverRequest(pending.profileName);
+      _emit(req);
+      final yes = await req.answer.future;
+      if (_disposed) return;
+      if (yes) {
+        await busyAction(() async {
+          _showReport('Не всё удалось вернуть', await runner.recover());
+        });
+      } else {
+        await runner.discardPending(pending);
+      }
+    } catch (e) {
+      _error('Восстановление', e);
+    } finally {
+      _recoverPending = false;
       notifyListeners();
     }
   }
@@ -175,7 +254,10 @@ class AppController extends ChangeNotifier {
       final l = p.launch;
       if (l == null) continue;
       if ((l.kind == LaunchKind.exe || l.kind == LaunchKind.shortcut) && l.target.isNotEmpty) {
-        if (!platforms.shell.fileExists(l.target)) {
+        final bad = launchPathError(l.target);
+        if (bad != null) {
+          problems[p.id] = bad;
+        } else if (!platforms.shell.fileExists(l.target)) {
           problems[p.id] = l.kind == LaunchKind.exe ? 'Не найден exe игры' : 'Не найден ярлык';
         }
       }
@@ -212,12 +294,14 @@ class AppController extends ChangeNotifier {
 
   // ---------- применить / вернуть ----------
 
-  /// Выполняет действие с индикатором «занято», ошибки не пробрасывает.
+  /// Выполняет действие с индикатором «занято»; ошибки показывает, не пробрасывает.
   Future<void> busyAction(Future<void> Function() body) async {
     _revertBusy = true;
     notifyListeners();
     try {
       await body();
+    } catch (e) {
+      _error('Ошибка', e);
     } finally {
       _revertBusy = false;
       notifyListeners();
@@ -225,91 +309,160 @@ class AppController extends ChangeNotifier {
   }
 
   void _showReport(String title, RunReport r) {
-    if (!r.ok && !_requests.isClosed) _requests.add(ErrorsRequest(title, r.errors));
+    if (!r.ok) _emit(ErrorsRequest(title, r.errors));
   }
 
   Future<void> activate(Profile p) async {
-    if (busy) return;
+    if (busy || _disposed) return;
     busyId = p.id;
+    _revertAfterActivate = false;
     notifyListeners();
     try {
-      watcher?.stop();
-      watcher = null;
+      _stopWatcher();
       final report = await runner.activate(p);
       _showReport('«${p.name}»: что не получилось', report);
+      _checkCorruptJournal();
       _startWatcher();
+    } catch (e) {
+      _error('«${p.name}»: ошибка', e);
     } finally {
       busyId = null;
       notifyListeners();
     }
+    // «Вернуть» нажали во время применения: откатываем сразу после него.
+    if (_revertAfterActivate) {
+      _revertAfterActivate = false;
+      await revert();
+    }
+  }
+
+  void _stopWatcher() {
+    _watchGen++;
+    watcher?.stop();
+    watcher = null;
   }
 
   void _startWatcher() {
     final t = runner.gameTarget;
+    if (_disposed || _quitting || _revertBusy || _revertAfterActivate) return;
     if (!runner.isActive || !runner.autoRevert || t == null) return;
+    final gen = ++_watchGen;
     watcher = GameWatcher(
       target: t,
       listProcesses: platforms.process.list,
       periodic: periodic,
-      onStarted: (pid) async {
-        final r = await runner.applyPriority(pid);
-        _showReport('Приоритет игры', r);
+      onStarted: (pid) {
+        if (gen == _watchGen) unawaited(_onGameStarted(pid));
       },
-      onExited: _onGameExit,
-      onTimeout: () => _requests.add(InfoRequest(
-          'Игра не запустилась за 3 минуты. Профиль остаётся активным — верни как было вручную.')),
+      onExited: () {
+        if (gen == _watchGen) unawaited(_onGameExit());
+      },
+      onTimeout: () {
+        if (gen == _watchGen) {
+          _emit(InfoRequest('Игра не запустилась за 3 минуты. Профиль остаётся активным — верни как было вручную.'));
+        }
+      },
     )..start();
   }
 
-  Future<void> _onGameExit() async {
-    if (!runner.isActive) return;
-    if (settings.askOnGameExit) {
-      final name = activeName ?? '';
-      final req = GameExitRequest(name);
-      _requests.add(req);
-      if (!await req.answer.future) return;
+  Future<void> _onGameStarted(int pid) async {
+    try {
+      _showReport('Приоритет игры', await runner.applyPriority(pid));
+    } catch (e) {
+      _error('Приоритет игры', e);
     }
-    await revert();
   }
 
-  /// «Вернуть как было».
+  Future<void> _onGameExit() async {
+    try {
+      if (!runner.isActive || _quitting || _disposed) return;
+      if (settings.askOnGameExit) {
+        final req = GameExitRequest(activeName ?? '');
+        _emit(req);
+        if (!await req.answer.future || _disposed) return;
+      }
+      await revert();
+    } catch (e) {
+      _error('Возврат после игры', e);
+    }
+  }
+
+  /// «Вернуть как было». Во время применения — встаёт в очередь и выполнится сразу после него.
   Future<void> revert() async {
+    if (_recoverPending || _quitting || _disposed) return;
+    if (busyId != null) {
+      _revertAfterActivate = true;
+      return;
+    }
     if (_revertBusy || !runner.isActive) return;
-    watcher?.stop();
-    watcher = null;
+    _stopWatcher();
     _revertBusy = true;
     notifyListeners();
     try {
       final name = activeName ?? '';
       final report = await runner.revert();
       _showReport('«$name»: что не вернулось', report);
+    } catch (e) {
+      _error('Возврат как было', e);
     } finally {
       _revertBusy = false;
       notifyListeners();
     }
   }
 
-  /// Выход из программы: сначала откат.
+  /// Выход из программы: сначала отключаем горячие клавиши, потом спрашиваем про откат.
   Future<void> quit() async {
+    if (_quitting) return;
+    _quitting = true;
+    notifyListeners();
     try {
-      watcher?.stop();
-      if (runner.isActive) await runner.revert();
-    } catch (_) {}
-    await _hkSub?.cancel();
-    await hotkeys.dispose();
+      _stopWatcher();
+      await _hkSub?.cancel();
+      _hkSub = null;
+      await _closeHotkeys();
+      await runner.idle();
+      if (_disposed) return;
+      if (runner.isActive) {
+        final req = QuitRequest(activeName ?? '');
+        _emit(req);
+        final yes = await req.answer.future;
+        if (_disposed) return;
+        if (yes) {
+          final name = activeName ?? '';
+          final report = await runner.revert();
+          if (!report.ok) {
+            final err = ErrorsRequest('«$name»: что не вернулось', report.errors);
+            _emit(err);
+            await err.done.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+          }
+        }
+        // «Нет»: журнал остаётся, при следующем запуске программа предложит вернуть.
+      }
+    } catch (_) {
+      // выходим в любом случае
+    }
     await onExit?.call();
+  }
+
+  Future<void> _closeHotkeys() async {
+    if (_hotkeysClosed) return;
+    _hotkeysClosed = true;
+    try {
+      await hotkeys.dispose();
+    } catch (_) {}
   }
 
   // ---------- горячие клавиши ----------
 
   void _onHotkey(int id) {
+    if (_quitting || _disposed) return;
     final t = _ids[id];
     if (t == null) return;
     if (t == _revertKey) {
-      revert();
+      unawaited(revert());
     } else {
       final p = byId(t);
-      if (p != null && problems[p.id] == null) activate(p);
+      if (p != null && problems[p.id] == null) unawaited(activate(p));
     }
   }
 
@@ -323,7 +476,15 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  Future<void> _applyHotkeys({Profile? announce}) async {
+  // Изменения сочетаний идут строго по очереди.
+  Future<void> _applyHotkeys({Profile? announce}) {
+    final run = _hkChain.then((_) => _applyHotkeysNow(announce));
+    _hkChain = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<void> _applyHotkeysNow(Profile? announce) async {
+    if (_hotkeysClosed || _disposed) return;
     final map = <int, String>{};
     final ids = <int, String>{};
     var n = 1;
@@ -337,12 +498,18 @@ class AppController extends ChangeNotifier {
       ids[n++] = p.id;
     }
     _ids = ids;
-    final failed = await hotkeys.setAll(map);
+    final Set<int> failed;
+    try {
+      failed = await hotkeys.setAll(map);
+    } catch (e) {
+      _emit(InfoRequest('Не удалось назначить горячие клавиши: $e'));
+      return;
+    }
     hotkeyErrors = {
       for (final id in failed) ids[id]!: 'Сочетание ${map[id]} занято другой программой. Выбери другое.',
     };
-    if (announce != null && hotkeyErrors.containsKey(announce.id) && !_disposed) {
-      _requests.add(InfoRequest(hotkeyErrors[announce.id]!));
+    if (announce != null && hotkeyErrors.containsKey(announce.id)) {
+      _emit(InfoRequest(hotkeyErrors[announce.id]!));
     }
     notifyListeners();
   }
@@ -374,7 +541,9 @@ class AppController extends ChangeNotifier {
 
   // ---------- помощники для редактора ----------
 
-  void openSettingsPage(String uri) => platforms.shell.open(uri);
+  void openSettingsPage(String uri) {
+    if (uri.startsWith('ms-settings:')) platforms.shell.open(uri);
+  }
 
   // После dispose асинхронные хвосты операций не должны падать.
   @override
@@ -385,8 +554,16 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    watcher?.stop();
+    _stopWatcher();
     _hkSub?.cancel();
+    if (!_hotkeysClosed) {
+      _hotkeysClosed = true;
+      unawaited(hotkeys.dispose().catchError((Object _) {}));
+    }
+    for (final r in _tracked) {
+      _cancelRequest(r);
+    }
+    _tracked.clear();
     _requests.close();
     super.dispose();
   }

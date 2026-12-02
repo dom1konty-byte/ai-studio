@@ -77,13 +77,13 @@ final _visible = _u.lookupFunction<_VisibleN, _VisibleD>('IsWindowVisible');
 final _post = _u.lookupFunction<_PostN, _PostD>('PostMessageW');
 
 // Состояние для обратного вызова EnumWindows (вызывается синхронно в этом же потоке).
-var _cbPid = 0;
+var _cbPids = <int>{};
 var _cbCount = 0;
 final _cbPidBuf = calloc<Uint32>();
 
 int _enumCallback(int hwnd, int lparam) {
   _winPid(hwnd, _cbPidBuf);
-  if (_cbPidBuf.value == _cbPid && _visible(hwnd) != 0) {
+  if (_cbPids.contains(_cbPidBuf.value) && _visible(hwnd) != 0) {
     if (_post(hwnd, _wmClose, 0, 0) != 0) _cbCount++;
   }
   return 1; // продолжать перебор
@@ -105,6 +105,9 @@ String _imagePath(int pid) {
 }
 
 class WinProcess implements ProcessApi {
+  // pid -> (имя, путь): путь спрашиваем у системы один раз на процесс, а не на каждом опросе.
+  final _paths = <int, (String, String)>{};
+
   @override
   Future<List<ProcInfo>> list() async {
     final entry = calloc<_ProcessEntry>();
@@ -117,6 +120,7 @@ class WinProcess implements ProcessApi {
     try {
       entry.ref.dwSize = sizeOf<_ProcessEntry>();
       var ok = _first(snap, entry);
+      final seen = <int>{};
       while (ok != 0) {
         final chars = <int>[];
         for (var i = 0; i < 260; i++) {
@@ -125,9 +129,19 @@ class WinProcess implements ProcessApi {
           chars.add(c);
         }
         final pid = entry.ref.pid;
-        if (pid != 0) res.add(ProcInfo(pid: pid, name: String.fromCharCodes(chars), path: _imagePath(pid)));
+        if (pid != 0) {
+          final name = String.fromCharCodes(chars);
+          seen.add(pid);
+          var cached = _paths[pid];
+          if (cached == null || cached.$1 != name) {
+            cached = (name, _imagePath(pid));
+            _paths[pid] = cached;
+          }
+          res.add(ProcInfo(pid: pid, name: name, path: cached.$2));
+        }
         ok = _next(snap, entry);
       }
+      _paths.removeWhere((pid, _) => !seen.contains(pid));
     } finally {
       _close(snap);
       calloc.free(entry);
@@ -136,8 +150,9 @@ class WinProcess implements ProcessApi {
   }
 
   @override
-  int requestClose(int pid) {
-    _cbPid = pid;
+  int requestClose(Iterable<int> pids) {
+    _cbPids = pids.toSet();
+    if (_cbPids.isEmpty) return 0;
     _cbCount = 0;
     final cb = Pointer.fromFunction<_EnumCb>(_enumCallback, 1);
     _enumWindows(cb, 0);

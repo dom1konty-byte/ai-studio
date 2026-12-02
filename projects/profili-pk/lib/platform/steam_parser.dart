@@ -90,6 +90,14 @@ String? parseInstallDir(String text) {
   return null;
 }
 
+/// Путь из реестра/vdf: абсолютный локальный, без «..» и без UNC (\\сервер\папка).
+bool isSafeSteamPath(String path) =>
+    path.isNotEmpty &&
+    !path.contains('..') &&
+    !path.startsWith(r'\\') &&
+    !path.startsWith('//') &&
+    p.windows.isAbsolute(path);
+
 bool isSafeSteamId(String id) => RegExp(r'^\d{1,12}$').hasMatch(id);
 
 /// Имя папки из недоверенного источника: без разделителей и «..».
@@ -109,12 +117,12 @@ String? findSteamGameFolder({
   required bool Function(String path) dirExists,
 }) {
   if (!isSafeSteamId(appId)) return null;
-  if (steamPath.isEmpty || steamPath.contains('..') || !p.windows.isAbsolute(steamPath)) return null;
+  if (!isSafeSteamPath(steamPath)) return null;
   final libs = <String>[steamPath];
   final vdf = readFile(p.windows.join(steamPath, 'steamapps', 'libraryfolders.vdf'));
   if (vdf != null) libs.addAll(parseLibraryFolders(vdf));
   for (final lib in libs) {
-    if (lib.isEmpty || lib.contains('..') || !p.windows.isAbsolute(lib)) continue;
+    if (!isSafeSteamPath(lib)) continue;
     final acf = readFile(p.windows.join(lib, 'steamapps', 'appmanifest_$appId.acf'));
     if (acf == null) continue;
     final dir = parseInstallDir(acf);

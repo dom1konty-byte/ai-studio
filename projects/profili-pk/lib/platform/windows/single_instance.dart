@@ -37,16 +37,33 @@ class SingleInstance {
     final name = instanceMutexName.toNativeUtf16();
     try {
       final h = create(nullptr, 0, name);
+      // GetLastError через FFI сразу после вызова; Dart между вызовами мог его сбить,
+      // поэтому запасной признак — окно первого экземпляра.
       final err = lastError();
-      if (h == 0) return true; // сбой мьютекса — запуск не блокируем
       if (err == _errorAlreadyExists) {
-        close(h);
+        if (h != 0) close(h);
         return false;
       }
+      if (_windowExists()) {
+        if (h != 0) close(h);
+        return false;
+      }
+      if (h == 0) return true; // сбой мьютекса — запуск не блокируем
       handle = h;
       return true;
     } finally {
       calloc.free(name);
+    }
+  }
+
+  static bool _windowExists() {
+    final u = DynamicLibrary.open('user32.dll');
+    final find = u.lookupFunction<_FindWindowN, _FindWindowD>('FindWindowW');
+    final cls = mainWindowClass.toNativeUtf16();
+    try {
+      return find(cls, nullptr) != 0;
+    } finally {
+      calloc.free(cls);
     }
   }
 

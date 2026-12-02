@@ -10,6 +10,12 @@ import 'package:profili_pk/ui/app.dart';
 
 import 'support.dart';
 
+class _FakeWindow implements WindowPresenter {
+  int shown = 0;
+  @override
+  Future<void> bringToFront() async => shown++;
+}
+
 List<Profile> _many() => [
       for (var i = 0; i < 5; i++)
         Profile(
@@ -25,6 +31,15 @@ List<Profile> _many() => [
           ],
         ),
     ];
+
+/// Ждём условие: даём асинхронным операциям (запись файлов) закончиться и перерисовываем.
+Future<void> _until(WidgetTester t, bool Function() cond) async {
+  for (var i = 0; i < 400 && !cond(); i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await t.pump();
+  }
+  expect(cond(), isTrue, reason: 'условие не выполнилось');
+}
 
 Future<Rig> _pump(WidgetTester t, Size size, List<Profile> profiles) async {
   t.view.physicalSize = size;
@@ -58,7 +73,7 @@ void main() {
     expect(find.text('Вернуть как было'), findsNothing);
     expect(find.text('АКТИВЕН'), findsNothing);
     await t.runAsync(() => rig.c.activate(powerProfile()));
-    await t.pump();
+    await _until(t, () => find.text('АКТИВЕН').evaluate().isNotEmpty);
     expect(find.text('Вернуть как было'), findsOneWidget);
     expect(find.text('АКТИВЕН'), findsOneWidget);
     expect(find.textContaining('Активен:'), findsOneWidget);
@@ -67,7 +82,7 @@ void main() {
       await t.tap(find.text('Вернуть как было'));
       await until(() => !rig.c.isActive);
     });
-    await t.pump();
+    await _until(t, () => find.text('Вернуть как было').evaluate().isEmpty);
     expect(find.text('Вернуть как было'), findsNothing);
   });
 
@@ -99,5 +114,25 @@ void main() {
     await t.tap(find.text('Вернуть'));
     await t.pump();
     expect(await req.answer.future, isTrue);
+  });
+
+  testWidgets('R3: перед диалогом окно показывается; R2: ранний запрос не теряется', (t) async {
+    t.view.physicalSize = const Size(900, 600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final rig = Rig(listen: false);
+    addTearDown(rig.close);
+    final win = _FakeWindow();
+    final early = RecoverRequest('Работа');
+    rig.c.emit(early); // до того, как навигатор построен
+    await t.pumpWidget(ProfiliApp(controller: rig.c, window: win));
+    for (var i = 0; i < 5; i++) {
+      await t.pump();
+    }
+    expect(win.shown, 1);
+    expect(find.textContaining('не был отменён. Вернуть как было?'), findsOneWidget);
+    await t.tap(find.text('Вернуть'));
+    await t.pump();
+    expect(await early.answer.future, isTrue);
   });
 }

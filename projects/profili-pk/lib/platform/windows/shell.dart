@@ -35,4 +35,15 @@ class WinShell implements ShellApi {
 
   @override
   bool fileExists(String path) => File(path).existsSync();
+
+  @override
+  String? readTextFile(String path) {
+    try {
+      final f = File(path);
+      if (f.lengthSync() > 65536) return null;
+      return f.readAsStringSync();
+    } catch (_) {
+      return null;
+    }
+  }
 }

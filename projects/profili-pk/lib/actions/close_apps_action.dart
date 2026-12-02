@@ -1,23 +1,38 @@
 import 'dart:io' as io;
 
+import 'package:path/path.dart' as p;
+
 import '../models/action_config.dart';
 import '../platform/apis.dart';
 import '../platform/proc_match.dart';
+import '../platform/safe_paths.dart';
 import 'action.dart';
 
+// Имена без «.exe», в нижнем регистре.
 const _protectedNames = {
-  'system', 'smss.exe', 'csrss.exe', 'wininit.exe', 'winlogon.exe', 'services.exe', 'lsass.exe',
-  'svchost.exe', 'dwm.exe', 'explorer.exe', 'fontdrvhost.exe', 'sihost.exe', 'taskhostw.exe',
-  'registry', 'memcompression', 'audiodg.exe',
+  'system', 'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'lsm', 'svchost', 'dwm', 'explorer',
+  'fontdrvhost', 'sihost', 'taskhostw', 'registry', 'memcompression', 'audiodg', 'profili_pk', 'spoolsv',
+  'searchindexer', 'ctfmon', 'runtimebroker', 'shellexperiencehost', 'startmenuexperiencehost', 'searchhost',
+  'securityhealthservice', 'msmpeng',
 };
 
-bool isProtectedProc(ProcInfo p) {
-  if (p.pid == io.pid) return true;
-  if (_protectedNames.contains(p.name.toLowerCase())) return true;
-  final root = io.Platform.environment['SystemRoot'];
-  if (root != null && root.isNotEmpty && p.path.isNotEmpty) {
-    if (normPath(p.path).startsWith('${normPath(root)}\\')) return true;
+/// Защищённый процесс: его не закрываем и не завершаем. [env] подменяют тесты.
+bool isProtectedProc(ProcInfo p, {Map<String, String>? env, int? ownPid}) {
+  if (p.pid == (ownPid ?? io.pid)) return true;
+  var n = p.name.toLowerCase();
+  if (n.endsWith('.exe')) n = n.substring(0, n.length - 4);
+  if (_protectedNames.contains(n)) return true;
+  if (p.path.isEmpty) return false;
+  final e = env ?? io.Platform.environment;
+  final path = normPath(p.path);
+  if (inSystemRoot(p.path, env: e)) return true;
+  for (final k in const ['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432']) {
+    final v = e[k];
+    if (v != null && v.isNotEmpty && path.startsWith('${normPath(v)}\\windows defender\\')) return true;
   }
+  final pd = e['ProgramData'];
+  if (pd != null && pd.isNotEmpty && path.startsWith('${normPath(pd)}\\microsoft\\windows defender\\')) return true;
+  if (path.contains('\\windowsapps\\')) return true;
   return false;
 }
 
@@ -39,11 +54,13 @@ class CloseAppsAction implements ProfileAction {
     for (final app in cfg.apps) {
       for (final pr in running) {
         if (isProtectedProc(pr) || !procMatchesExe(pr, app.exe)) continue;
+        if (res.any((r) => r['pid'] == pr.pid)) continue;
+        // Аргументы в журнал не пишем: при откате берём их из профиля.
         res.add({
           'pid': pr.pid,
           'name': pr.name,
+          'path': pr.path,
           'exe': pr.path.isNotEmpty ? pr.path : app.exe,
-          'args': app.args,
           'force': app.force,
         });
       }
@@ -57,23 +74,37 @@ class CloseAppsAction implements ProfileAction {
   @override
   Future<void> apply(Snapshot before) async {
     final apps = _apps(before);
-    for (final a in apps) {
-      proc.requestClose(a['pid'] as int);
-    }
+    proc.requestClose([for (final a in apps) a['pid'] as int]);
     final errors = <String>[];
     var alive = await _alive(apps);
     for (var i = 0; i < waitSteps && alive.isNotEmpty; i++) {
       await sleep(waitStep);
       alive = await _alive(apps);
     }
+    final notClosed = <String>{};
     for (final a in alive) {
+      final name = '${a['name']}';
       if (a['force'] == true) {
-        if (!proc.terminate(a['pid'] as int)) errors.add('${a['name']}: не удалось завершить');
-      } else {
-        errors.add('${a['name']} не закрылась (возможно, ждёт сохранения)');
+        final err = await _forceKill(a);
+        if (err != null) errors.add('$name: $err');
+      } else if (notClosed.add(name.toLowerCase())) {
+        errors.add('$name не закрылась (живёт в трее) — включи «принудительно» или закрой сам');
       }
     }
     if (errors.isNotEmpty) throw StateError(errors.join('; '));
+  }
+
+  /// Завершение только после повторной проверки: тот же pid, тот же путь, не защищённый.
+  Future<String?> _forceKill(Map<String, dynamic> a) async {
+    final saved = (a['path'] as String?) ?? '';
+    if (saved.isEmpty) return 'нет доступа к пути процесса, принудительно не завершаю';
+    final now = (await proc.list()).where((r) => r.pid == a['pid']).firstOrNull;
+    if (now == null) return null; // уже закрылся
+    if (now.path.isEmpty || normPath(now.path) != normPath(saved) || now.name != a['name']) {
+      return 'процесс изменился, принудительно не завершаю';
+    }
+    if (isProtectedProc(now)) return 'защищённый процесс';
+    return proc.terminate(now.pid) ? null : 'не удалось завершить';
   }
 
   Future<List<Map<String, dynamic>>> _alive(List<Map<String, dynamic>> apps) async {
@@ -85,14 +116,30 @@ class CloseAppsAction implements ProfileAction {
   Future<void> revert(Snapshot before) async {
     final running = await proc.list();
     final errors = <String>[];
+    final done = <String>{}; // Chrome и подобные: перезапуск каждого exe один раз
     for (final a in _apps(before)) {
-      final exe = a['exe'] as String;
-      if (running.any((r) => procMatchesExe(r, exe))) continue;
-      if (!shell.fileExists(exe)) {
-        errors.add('${a['name']}: файл не найден');
+      final snapExe = (a['exe'] as String?) ?? '';
+      final name = '${a['name']}';
+      // Путь и аргументы только из текущего профиля, не из журнала.
+      final entry = cfg.apps.where((e) => procMatchesExe(ProcInfo(pid: 0, name: name, path: snapExe), e.exe)).firstOrNull;
+      if (entry == null) {
+        errors.add('$name: нет в профиле, не перезапущена');
         continue;
       }
-      if (!shell.open(exe, args: (a['args'] as String?) ?? '')) errors.add('${a['name']}: не запустилась');
+      final exe = p.windows.dirname(entry.exe) != '.' ? entry.exe : snapExe;
+      final key = normPath(exe);
+      if (!done.add(key)) continue;
+      final bad = relaunchPathError(exe);
+      if (bad != null) {
+        errors.add('$name: не перезапущена ($bad)');
+        continue;
+      }
+      if (running.any((r) => procMatchesExe(r, exe))) continue;
+      if (!shell.fileExists(exe)) {
+        errors.add('$name: файл не найден');
+        continue;
+      }
+      if (!shell.open(exe, args: entry.args)) errors.add('$name: не запустилась');
     }
     if (errors.isNotEmpty) throw StateError(errors.join('; '));
   }

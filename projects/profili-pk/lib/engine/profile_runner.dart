@@ -5,6 +5,7 @@ import '../actions/action.dart';
 import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../platform/apis.dart';
+import '../platform/proc_match.dart';
 import 'game_watcher.dart';
 import 'journal.dart';
 
@@ -28,12 +29,16 @@ class ProfileRunner {
     required this.platforms,
     required Directory dataDir,
     Sleeper? sleep,
+    this.profileLookup,
   })  : journal = Journal(dataDir),
         _sleep = sleep ?? ((d) => Future.delayed(d));
 
   final Platforms platforms;
   final Journal journal;
   final Sleeper _sleep;
+
+  /// Текущий профиль по id: откат «закрытых программ» берёт путь и аргументы отсюда, а не из журнала.
+  Profile? Function(String id)? profileLookup;
 
   Session? _session;
   Profile? _profile;
@@ -62,13 +67,24 @@ class ProfileRunner {
     return run;
   }
 
+  /// Дождаться конца уже начатых операций.
+  Future<void> idle() => _lock;
+
+  /// Был ли найден (и убран) повреждённый журнал.
+  bool takeJournalCorrupt() => journal.takeCorrupt();
+
   /// Журнал, оставшийся после сбоя (при старте программы).
   Future<Session?> pendingSession() async => _session ?? await journal.load();
 
   Future<RunReport> activate(Profile profile) => _locked(() async {
         final report = RunReport();
         if (_session != null || await journal.file.exists()) {
-          await _revertSession(await _currentSession(), report);
+          final old = RunReport();
+          await _revertSession(await _currentSession(), old);
+          if (!old.ok) {
+            report.errors.add(ActionError('revert',
+                'Прежний профиль вернулся не полностью: ${old.errors.map((e) => e.message).join('; ')}'));
+          }
         }
         final session = Session(
             profileId: profile.id, profileName: profile.name, autoRevert: profile.autoRevert);
@@ -109,12 +125,20 @@ class ProfileRunner {
         final session = _session;
         final cfg = _profile?.actions.whereType<PriorityConfig>().firstOrNull;
         if (session == null || cfg == null || !cfg.high) return report;
+        final info = (await platforms.process.list()).where((p) => p.pid == pid).firstOrNull;
+        if (info == null) {
+          report.errors.add(const ActionError('priority', 'Процесс игры не найден'));
+          return report;
+        }
         final old = session.entries.where((e) => e.config is PriorityConfig).firstOrNull;
-        final entry = old ?? JournalEntry(config: cfg, before: {'pid': pid});
+        final data = {'pid': pid, 'name': info.name, 'path': info.path};
+        final entry = old ?? JournalEntry(config: cfg, before: data);
         if (old == null) {
           session.entries.add(entry);
         } else {
-          entry.before['pid'] = pid;
+          entry.before
+            ..clear()
+            ..addAll(data);
         }
         entry.status = EntryStatus.applying;
         await journal.save(session);
@@ -143,10 +167,18 @@ class ProfileRunner {
   Future<RunReport> recover() => revert();
 
   /// «Нет» в диалоге восстановления: забыть журнал, ничего не откатывая.
-  Future<void> discardPending() => _locked(() async {
+  /// Стирает журнал, только если он тот самый, о котором спросили (профиль и время старта).
+  Future<bool> discardPending(Session expected) => _locked(() async {
+        final cur = _session ?? await journal.load();
+        if (cur == null ||
+            cur.profileId != expected.profileId ||
+            !cur.startedAt.isAtSameMomentAs(expected.startedAt)) {
+          return false;
+        }
         _session = null;
         _profile = null;
         await journal.clear();
+        return true;
       });
 
   Future<Session?> _currentSession() async => _session ?? await journal.load();
@@ -159,7 +191,7 @@ class ProfileRunner {
     for (final entry in s.entries.reversed) {
       if (entry.status == EntryStatus.reverted) continue;
       try {
-        await _revertEntry(entry);
+        await _revertEntry(entry, s);
       } catch (e) {
         report.errors.add(ActionError(entry.config.type, '$e'));
       }
@@ -172,13 +204,32 @@ class ProfileRunner {
     await journal.clear();
   }
 
-  Future<void> _revertEntry(JournalEntry e) async {
+  Future<void> _revertEntry(JournalEntry e, Session s) async {
     final cfg = e.config;
     if (cfg is PriorityConfig) {
       final pid = e.before['pid'] as int?;
       if (pid == null) return;
-      final running = await platforms.process.list();
-      if (running.any((p) => p.pid == pid)) platforms.process.setPriority(pid, high: false);
+      final name = e.before['name'] as String?;
+      final path = (e.before['path'] as String?) ?? '';
+      final p = (await platforms.process.list()).where((p) => p.pid == pid).firstOrNull;
+      // Тот ли это процесс: имя и путь должны совпасть с записанными.
+      if (p == null || name == null || p.name != name) return;
+      if (path.isNotEmpty && p.path.isNotEmpty && normPath(p.path) != normPath(path)) return;
+      platforms.process.setPriority(pid, high: false);
+      return;
+    }
+    if (cfg is CloseAppsConfig) {
+      // Данные для перезапуска берём из профиля; в журнале им не доверяем.
+      final live = (_session != null && _session!.profileId == s.profileId) ? _profile : null;
+      final prof = live ?? profileLookup?.call(s.profileId);
+      final trusted = prof?.actions.whereType<CloseAppsConfig>().firstOrNull;
+      if (trusted == null) {
+        if (e.before['apps'] is List && (e.before['apps'] as List).isNotEmpty) {
+          throw StateError('Профиль «${s.profileName}» не найден: закрытые программы не перезапущены');
+        }
+        return;
+      }
+      await buildAction(trusted, platforms, _sleep)?.revert(e.before);
       return;
     }
     final action = buildAction(cfg, platforms, _sleep);

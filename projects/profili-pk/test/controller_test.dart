@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:profili_pk/models/action_config.dart';
+import 'package:profili_pk/models/profile.dart';
+import 'package:profili_pk/engine/game_watcher.dart';
 import 'package:profili_pk/platform/apis.dart';
 import 'package:profili_pk/state/app_controller.dart';
 
@@ -35,8 +40,9 @@ void main() {
     final wt = r.c.watcher!;
     await wt.tick(); // игра найдена
     r.w.process.procs.clear();
-    await wt.tick();
-    await wt.tick(); // два пропуска подряд = выход
+    for (var i = 0; i < GameWatcher.missLimit; i++) {
+      await wt.tick(); // пропуски подряд = выход
+    }
     await until(() => !r.c.isActive);
     expect(r.w.power.active, _balanced);
   });
@@ -50,8 +56,9 @@ void main() {
     final wt = r.c.watcher!;
     await wt.tick();
     r.w.process.procs.clear();
-    await wt.tick();
-    await wt.tick();
+    for (var i = 0; i < GameWatcher.missLimit; i++) {
+      await wt.tick();
+    }
     await until(() => r.requests.whereType<GameExitRequest>().isNotEmpty);
     expect(r.c.isActive, isTrue); // пока не отвечено — активен
     r.requests.whereType<GameExitRequest>().first.answer.complete(true);
@@ -106,7 +113,10 @@ void main() {
     await r.c.init();
     await r.c.saveProfile(powerProfile());
     await r.c.activate(r.c.byId('p1')!);
-    await r.c.quit();
+    final q = r.c.quit();
+    await until(() => r.requests.whereType<QuitRequest>().isNotEmpty);
+    r.requests.whereType<QuitRequest>().single.answer.complete(true);
+    await q;
     expect(exited, isTrue);
     expect(r.w.power.active, _balanced);
   });
@@ -147,5 +157,92 @@ void main() {
     r.c.setAutostart(true);
     expect(r.autostart.enabled, isTrue);
     expect(r.autostart.path, r'C:\App\profili_pk.exe');
+  });
+
+  test('R1: «Вернуть» во время применения — откат сразу после него, watcher не живёт', () async {
+    r.w.process.procs.add(const ProcInfo(pid: 5, name: 'game.exe', path: gameExe));
+    await r.c.init();
+    final p = const Profile(id: 'g2', name: 'Игра', actions: [
+      CloseAppsConfig(apps: [AppEntry(exe: 'nothing.exe')]),
+      PowerConfig(guid: highPower),
+      LaunchConfig(kind: LaunchKind.exe, target: gameExe),
+    ]);
+    final gate = Completer<void>();
+    r.w.process.gate = gate; // применение «зависло» на чтении списка процессов
+    final act = r.c.activate(p);
+    await until(() => r.c.busyId != null);
+    await r.c.revert(); // встал в очередь
+    expect(r.c.isActive, isFalse); // применение ещё не дошло до сессии
+    gate.complete();
+    await act;
+    await r.settle();
+    expect(r.c.isActive, isFalse);
+    expect(r.c.watcher, isNull);
+    expect(r.w.power.active, _balanced);
+  });
+
+  test('R7: выход, «Нет» — профиль остаётся, журнал остаётся, горячие клавиши отключены, activate игнорируется',
+      () async {
+    var exited = false;
+    r.c.onExit = () async => exited = true;
+    await r.c.init();
+    await r.c.saveProfile(powerProfile());
+    await r.c.saveProfile(powerProfile(id: 'p2', name: 'Другой'));
+    await r.c.activate(r.c.byId('p1')!);
+    final q = r.c.quit();
+    await until(() => r.requests.whereType<QuitRequest>().isNotEmpty);
+    expect(r.hotkeys.disposed, isTrue); // клавиши отключены до вопроса
+    await r.c.activate(r.c.byId('p2')!); // игнорируется
+    expect(r.c.activeId, 'p1');
+    r.requests.whereType<QuitRequest>().single.answer.complete(false);
+    await q;
+    expect(exited, isTrue);
+    expect(r.w.power.active, highPower);
+    expect(r.c.runner.journal.file.existsSync(), isTrue);
+  });
+
+  test('R7: ошибка отката при выходе показывается', () async {
+    r.c.onExit = () async {};
+    await r.c.init();
+    await r.c.saveProfile(powerProfile());
+    await r.c.activate(r.c.byId('p1')!);
+    r.w.failOn.add('power.set');
+    final q = r.c.quit();
+    await until(() => r.requests.whereType<QuitRequest>().isNotEmpty);
+    r.requests.whereType<QuitRequest>().single.answer.complete(true);
+    await until(() => r.requests.whereType<ErrorsRequest>().isNotEmpty);
+    r.requests.whereType<ErrorsRequest>().single.done.complete();
+    await q;
+  });
+
+  test('R8: пока висит вопрос про восстановление, профили неактивны; «нет» стирает только свой журнал', () async {
+    await r.c.init();
+    await r.c.saveProfile(powerProfile());
+    await r.c.saveProfile(powerProfile(id: 'p2', name: 'Другой'));
+    await r.c.activate(r.c.byId('p1')!);
+    final r2 = Rig(dir: r.dir, world: r.w);
+    await r2.c.init();
+    await until(() => r2.requests.whereType<RecoverRequest>().isNotEmpty);
+    expect(r2.c.busy, isTrue);
+    await r2.c.activate(r2.c.byId('p2')!); // заблокировано
+    expect(r2.c.isActive, isFalse);
+    expect(r2.c.runner.journal.file.existsSync(), isTrue);
+    await r2.c.revert(); // тоже заблокировано
+    expect(r.w.power.active, highPower);
+    r2.requests.whereType<RecoverRequest>().single.answer.complete(false);
+    await until(() => !r2.c.busy);
+    expect(r2.c.runner.journal.file.existsSync(), isFalse);
+    r2.c.dispose();
+  });
+
+  test('R13: dispose отвечает «нет» на висящие вопросы и отключает клавиши', () async {
+    final r3 = Rig(world: r.w);
+    await r3.c.init();
+    final req = GameExitRequest('X');
+    r3.c.emit(req);
+    r3.c.dispose();
+    expect(await req.answer.future, isFalse);
+    expect(r3.hotkeys.disposed, isTrue);
+    r3.c.emit(RecoverRequest('Y')); // после dispose не падает
   });
 }

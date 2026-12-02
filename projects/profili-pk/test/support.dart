@@ -43,7 +43,7 @@ class Rig {
 
   /// Дождаться конца фоновых операций (откат, запись журнала).
   Future<void> settle() async {
-    await until(() => !c.busy);
+    await until(() => !c.busy || c.quitting);
     await Future<void>.delayed(const Duration(milliseconds: 30));
   }
 

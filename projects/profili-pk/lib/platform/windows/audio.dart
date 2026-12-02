@@ -61,6 +61,7 @@ const _clsctxAll = 23;
 const _eRender = 0;
 const _eConsole = 0;
 const _eMultimedia = 1;
+const _eCommunications = 2;
 const _stateActive = 1;
 const _vtLpwstr = 31;
 
@@ -154,15 +155,12 @@ class WinAudio implements AudioApi {
       _check(_slot<_ItemN>(dev, 4).asFunction<_ItemD>()(dev, 0, out), 'OpenPropertyStore'); // STGM_READ = 0
       return _using(out.value, (store) {
         _check(_slot<_GetValN>(store, 5).asFunction<_GetValD>()(store, key, pv), 'GetValue');
-        try {
-          if (pv.cast<Uint16>().value != _vtLpwstr) return '';
-          final p = (pv + 8).cast<Pointer<Utf16>>().value;
-          return p == nullptr ? '' : p.toDartString();
-        } finally {
-          _pvClear(pv);
-        }
+        if (pv.cast<Uint16>().value != _vtLpwstr) return '';
+        final p = (pv + 8).cast<Pointer<Utf16>>().value;
+        return p == nullptr ? '' : p.toDartString();
       });
     } finally {
+      _pvClear(pv); // обнулённый PROPVARIANT (VT_EMPTY) очищать безопасно
       calloc.free(out);
       calloc.free(key);
       calloc.free(pv);
@@ -222,8 +220,9 @@ class WinAudio implements AudioApi {
       final s = id.toNativeUtf16();
       try {
         final fn = _slot<_SetDefN>(p, 13).asFunction<_SetDefD>();
-        _check(fn(p, s, _eConsole), 'SetDefaultEndpoint');
-        _check(fn(p, s, _eMultimedia), 'SetDefaultEndpoint');
+        for (final role in const [_eConsole, _eMultimedia, _eCommunications]) {
+          _check(fn(p, s, role), 'SetDefaultEndpoint');
+        }
       } finally {
         calloc.free(s);
       }

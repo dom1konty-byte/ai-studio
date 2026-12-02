@@ -43,7 +43,7 @@ void main() {
 
   tearDown(() => watcher.stop());
 
-  test('старт игры, затем выход после двух пропусков подряд', () async {
+  test('старт игры, затем выход после 8 пропусков подряд (~16 с)', () async {
     await tick();
     expect(events, isEmpty);
     procs.add(_game);
@@ -53,11 +53,33 @@ void main() {
     await tick();
     expect(events, ['start:100']); // повторно не сообщает
     procs.remove(_game);
-    await tick();
-    expect(events, ['start:100']); // один пропуск не выход
+    for (var i = 0; i < GameWatcher.missLimit - 1; i++) {
+      await tick();
+    }
+    expect(events, ['start:100']); // меньше лимита — не выход
     await tick();
     expect(events, ['start:100', 'exit']);
     expect(watcher.state, WatchState.exited);
+  });
+
+  test('перед откатом повторный опрос: процесс вернулся -> не выход', () async {
+    var n = 0;
+    watcher = GameWatcher(
+      target: const GameTarget(exe: r'C:\Games\X\game.exe'),
+      listProcesses: () async {
+        n++;
+        // 1 — игра запущена; затем 7 пустых опросов; на 8-м пропуске повторный опрос (вызов 9) видит игру.
+        return (n == 1 || n == GameWatcher.missLimit + 2) ? [_game] : [];
+      },
+      now: () => now,
+      onExited: () => events.add('exit'),
+    )..start();
+    for (var i = 0; i < GameWatcher.missLimit + 1; i++) {
+      await tick();
+    }
+    expect(n, GameWatcher.missLimit + 2);
+    expect(events, isEmpty);
+    expect(watcher.state, WatchState.running);
   });
 
   test('тайм-аут ожидания старта 3 минуты', () async {

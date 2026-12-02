@@ -80,14 +80,25 @@ class FakeProcess implements ProcessApi {
   final stubborn = <int>{};
   final priorities = <int, bool>{};
 
-  @override
-  Future<List<ProcInfo>> list() async => List.of(procs);
+  /// Пока задан и не завершён — list() ждёт (имитация долгого применения).
+  Completer<void>? gate;
 
   @override
-  int requestClose(int pid) {
-    w.hit('proc.close');
-    if (!stubborn.contains(pid)) procs.removeWhere((p) => p.pid == pid);
-    return 1;
+  Future<List<ProcInfo>> list() async {
+    final g = gate;
+    if (g != null) await g.future;
+    return List.of(procs);
+  }
+
+  @override
+  int requestClose(Iterable<int> pids) {
+    var n = 0;
+    for (final pid in pids) {
+      w.hit('proc.close');
+      if (!stubborn.contains(pid)) procs.removeWhere((p) => p.pid == pid);
+      n++;
+    }
+    return n;
   }
 
   @override
@@ -111,6 +122,9 @@ class FakeShell implements ShellApi {
   final existing = <String>{};
   final opened = <String>[];
 
+  /// Содержимое файлов (.url) по пути.
+  final texts = <String, String>{};
+
   @override
   bool open(String target, {String args = '', String workDir = ''}) {
     w.hit('shell.open');
@@ -120,6 +134,9 @@ class FakeShell implements ShellApi {
 
   @override
   bool fileExists(String path) => existing.contains(path);
+
+  @override
+  String? readTextFile(String path) => texts[path];
 }
 
 class FakeSteam implements SteamApi {
@@ -168,6 +185,8 @@ class FakeHotkeys implements HotkeyApi {
   final _ctl = StreamController<int>.broadcast();
   Map<int, String> bound = {};
 
+  bool disposed = false;
+
   /// Сочетания, которые «заняты другой программой».
   final busy = <String>{};
 
@@ -184,7 +203,10 @@ class FakeHotkeys implements HotkeyApi {
   void press(int id) => _ctl.add(id);
 
   @override
-  Future<void> dispose() async => _ctl.close();
+  Future<void> dispose() async {
+    disposed = true;
+    await _ctl.close();
+  }
 }
 
 class FakeAutostart implements AutostartApi {
@@ -192,6 +214,11 @@ class FakeAutostart implements AutostartApi {
   String? path;
   @override
   bool isEnabled() => enabled;
+  @override
+  void refresh(String exePath) {
+    if (enabled && path != exePath) path = exePath;
+  }
+
   @override
   void setEnabled(bool e, String exePath) {
     enabled = e;

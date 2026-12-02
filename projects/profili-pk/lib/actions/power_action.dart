@@ -2,6 +2,8 @@ import '../models/action_config.dart';
 import '../platform/apis.dart';
 import 'action.dart';
 
+final _guidPattern = RegExp(r'^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$');
+
 class PowerAction implements ProfileAction {
   PowerAction(this.cfg, this.api);
   final PowerConfig cfg;
@@ -17,6 +19,7 @@ class PowerAction implements ProfileAction {
   @override
   Future<void> apply(Snapshot before) async {
     final want = cfg.guid.toLowerCase();
+    if (!_guidPattern.hasMatch(cfg.guid)) throw StateError('Неверный номер схемы питания');
     if (!api.schemes().any((s) => s.guid.toLowerCase() == want)) {
       throw StateError('Схема питания не найдена в Windows');
     }
@@ -27,6 +30,9 @@ class PowerAction implements ProfileAction {
   Future<void> revert(Snapshot before) async {
     final old = before['guid'] as String?;
     if (old == null) return;
+    if (!_guidPattern.hasMatch(old) || !api.schemes().any((s) => s.guid.toLowerCase() == old.toLowerCase())) {
+      throw StateError('Прежняя схема питания не найдена в Windows');
+    }
     if (api.activeScheme()?.toLowerCase() != old.toLowerCase()) api.setActive(old);
   }
 }
