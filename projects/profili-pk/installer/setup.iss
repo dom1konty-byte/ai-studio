@@ -15,32 +15,32 @@ OutputDir=output
 OutputBaseFilename=ProfiliPK-setup
 SetupIconFile=..\assets\icon\app_icon.ico
 UninstallDisplayIcon={app}\profili_pk.exe
-; Закрыть запущенную программу (в трее) при установке/удалении
-AppMutex=ProfiliPKSingleInstance
-CloseApplications=yes
-Compression=lzma2
-SolidCompression=yes
-WizardStyle=modern
-ArchitecturesInstallIn64BitMode=x64compatible
+; Закрытие запущенной программы (в трее): profili_pk.exe --quit в [Code]
+// Мягкий выход запущенной программы: сама вернёт профиль и закроется (до 60 с).
+procedure QuitRunningApp;
+var
+  exe: String;
+  rc: Integer;
+begin
+  exe := ExpandConstant('{app}\profili_pk.exe');
+  if FileExists(exe) then
+    Exec(exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, rc);
+end;
 
-[Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+function InitializeUninstall: Boolean;
+begin
+  QuitRunningApp;
+  Result := True;
+end;
 
-[Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Ярлыки:"
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  QuitRunningApp;
+  Result := '';
+end;
 
-[Files]
-Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{userprograms}\Профили ПК"; Filename: "{app}\profili_pk.exe"
-Name: "{userdesktop}\Профили ПК"; Filename: "{app}\profili_pk.exe"; Tasks: desktopicon
-
-[UninstallRun]
-; Сначала мягкое закрытие (программа сама вернёт профиль), затем принудительное
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM profili_pk.exe"; Flags: runhidden; RunOnceId: "CloseProfiliPK"
-; Пауза ~5 с: программа успевает откатить профиль до принудительного завершения
-Filename: "{sys}\cmd.exe"; Parameters: "/c ping -n 6 127.0.0.1 >nul"; Flags: runhidden; RunOnceId: "WaitProfiliPK"
+; (AppMutex не ставим: Inno проверяет его до [UninstallRun]
+; Запасной вариант, если --quit не сработал
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM profili_pk.exe"; Flags: runhidden; RunOnceId: "KillProfiliPK"
 
 [Run]

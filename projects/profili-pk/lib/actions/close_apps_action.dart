@@ -51,9 +51,14 @@ class CloseAppsAction implements ProfileAction {
   Future<Snapshot> capture() async {
     final running = await proc.list();
     final res = <Map<String, dynamic>>[];
+    final protectedNames = <String>[];
     for (final app in cfg.apps) {
       for (final pr in running) {
-        if (isProtectedProc(pr) || !procMatchesExe(pr, app.exe)) continue;
+        if (!procMatchesExe(pr, app.exe)) continue;
+        if (isProtectedProc(pr)) {
+          if (!protectedNames.contains(pr.name)) protectedNames.add(pr.name);
+          continue;
+        }
         if (res.any((r) => r['pid'] == pr.pid)) continue;
         // Аргументы в журнал не пишем: при откате берём их из профиля.
         res.add({
@@ -65,7 +70,7 @@ class CloseAppsAction implements ProfileAction {
         });
       }
     }
-    return {'apps': res};
+    return {'apps': res, if (protectedNames.isNotEmpty) 'protected': protectedNames};
   }
 
   List<Map<String, dynamic>> _apps(Snapshot s) =>
@@ -75,7 +80,9 @@ class CloseAppsAction implements ProfileAction {
   Future<void> apply(Snapshot before) async {
     final apps = _apps(before);
     proc.requestClose([for (final a in apps) a['pid'] as int]);
-    final errors = <String>[];
+    final errors = <String>[
+      for (final n in ((before['protected'] as List?) ?? const [])) '$n: защищённый процесс — не закрываем',
+    ];
     var alive = await _alive(apps);
     for (var i = 0; i < waitSteps && alive.isNotEmpty; i++) {
       await sleep(waitStep);
@@ -126,7 +133,11 @@ class CloseAppsAction implements ProfileAction {
         errors.add('$name: нет в профиле, не перезапущена');
         continue;
       }
-      final exe = p.windows.dirname(entry.exe) != '.' ? entry.exe : snapExe;
+      if (p.windows.dirname(entry.exe) == '.') {
+        errors.add('$name: не перезапущена — укажи полный путь к программе в профиле');
+        continue;
+      }
+      final exe = entry.exe;
       final key = normPath(exe);
       if (!done.add(key)) continue;
       final bad = relaunchPathError(exe);

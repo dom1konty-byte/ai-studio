@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'engine/atomic_file.dart';
+import 'engine/quit_command.dart';
 import 'platform/fake/fakes.dart';
 import 'platform/tray_service.dart';
 import 'platform/window_presenter.dart';
@@ -17,6 +18,13 @@ import 'state/app_controller.dart';
 import 'ui/app.dart';
 
 Future<void> main(List<String> args) async {
+  // Режим --quit: до окна, трея и мьютекса. Просит первый экземпляр выйти и ждёт его завершения.
+  if (isQuitCommand(args)) {
+    if (Platform.isWindows) {
+      await runQuitCommand(dataDir: defaultDataDir(), mutexExists: SingleInstance.mutexExists);
+    }
+    exit(0);
+  }
   WidgetsFlutterBinding.ensureInitialized();
   final trayOnly = args.contains('--tray');
   final win = Platform.isWindows;
@@ -68,11 +76,15 @@ Future<void> main(List<String> args) async {
   } catch (e) {
     controller.showInfo('Не удалось загрузить данные: $e');
   }
+  controller.startQuitWatch();
   if (win) {
     try {
       final tray = TrayService(controller);
+      // onExit задаём до tray.init(): выход (в т.ч. --quit) должен работать, даже если трей не поднялся.
       controller.onExit = () async {
-        await tray.destroy();
+        try {
+          await tray.destroy();
+        } catch (_) {}
         exit(0);
       };
       await tray.init();

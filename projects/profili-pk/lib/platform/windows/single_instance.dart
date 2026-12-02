@@ -2,7 +2,7 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
-/// Имя мьютекса. Совпадает с AppMutex в installer/setup.iss.
+/// Имя мьютекса. Используется и режимом --quit.
 const instanceMutexName = 'ProfiliPKSingleInstance';
 const mainWindowTitle = 'Профили ПК';
 
@@ -15,6 +15,8 @@ typedef _CreateMutexN = IntPtr Function(Pointer<Void>, Int32, Pointer<Utf16>);
 typedef _CreateMutexD = int Function(Pointer<Void>, int, Pointer<Utf16>);
 typedef _LastErrN = Uint32 Function();
 typedef _LastErrD = int Function();
+typedef _OpenMutexN = IntPtr Function(Uint32, Int32, Pointer<Utf16>);
+typedef _OpenMutexD = int Function(int, int, Pointer<Utf16>);
 typedef _CloseN = Int32 Function(IntPtr);
 typedef _CloseD = int Function(int);
 typedef _FindWindowN = IntPtr Function(Pointer<Utf16>, Pointer<Utf16>);
@@ -50,6 +52,22 @@ class SingleInstance {
       }
       if (h == 0) return true; // сбой мьютекса — запуск не блокируем
       handle = h;
+      return true;
+    } finally {
+      calloc.free(name);
+    }
+  }
+
+  /// Есть ли мьютекс первого экземпляра (режим --quit). Свой дескриптор сразу закрываем.
+  static bool mutexExists() {
+    final k = DynamicLibrary.open('kernel32.dll');
+    final open = k.lookupFunction<_OpenMutexN, _OpenMutexD>('OpenMutexW');
+    final close = k.lookupFunction<_CloseN, _CloseD>('CloseHandle');
+    final name = instanceMutexName.toNativeUtf16();
+    try {
+      final h = open(0x00100000, 0, name); // SYNCHRONIZE
+      if (h == 0) return false;
+      close(h);
       return true;
     } finally {
       calloc.free(name);

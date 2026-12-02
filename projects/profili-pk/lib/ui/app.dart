@@ -56,12 +56,24 @@ class _ProfiliAppState extends State<ProfiliApp> {
       _early.add(r);
       return;
     }
-    _chain = _chain.then((_) => _onRequest(r)).catchError((Object _) {});
+    _chain = _chain.then((_) async {
+      try {
+        await _onRequest(r);
+      } catch (_) {
+        try {
+          _cancel(r);
+        } catch (_) {}
+      }
+    });
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    for (final r in _early) {
+      _cancel(r);
+    }
+    _early.clear();
     super.dispose();
   }
 
@@ -70,10 +82,12 @@ class _ProfiliAppState extends State<ProfiliApp> {
       _cancel(r);
       return;
     }
-    // Окно может быть спрятано в трее: сначала показываем.
-    try {
-      await widget.window?.bringToFront();
-    } catch (_) {}
+    // Окно может быть спрятано в трее: показываем только для диалогов (не для коротких сообщений).
+    if (r is! InfoRequest) {
+      try {
+        await widget.window?.bringToFront();
+      } catch (_) {}
+    }
     final ctx = _nav.currentContext;
     if (ctx == null || !ctx.mounted) {
       _cancel(r);

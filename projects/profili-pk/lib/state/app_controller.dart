@@ -10,6 +10,7 @@ import '../engine/game_watcher.dart';
 import '../engine/journal.dart';
 import '../engine/profile_runner.dart';
 import '../engine/profile_store.dart';
+import '../engine/quit_command.dart';
 import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../platform/apis.dart';
@@ -113,6 +114,9 @@ class AppController extends ChangeNotifier {
   var _watchGen = 0;
   Future<void> _hkChain = Future.value();
   final _tracked = <UiRequest>[];
+  RecoverRequest? _recoverReq;
+  QuitRequest? _quitReq;
+  Timer? _quitTimer;
 
   /// Пока идёт применение/откат, висит вопрос про восстановление или программа закрывается — плитки неактивны.
   bool get busy => busyId != null || _revertBusy || _recoverPending || _quitting;
@@ -209,9 +213,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       final req = RecoverRequest(pending.profileName);
+      _recoverReq = req;
       _emit(req);
       final yes = await req.answer.future;
-      if (_disposed) return;
+      _recoverReq = null;
+      // Выход идёт (или закрылись): журнал остаётся для следующего запуска.
+      if (_disposed || _quitting) return;
       if (yes) {
         await busyAction(() async {
           _showReport('Не всё удалось вернуть', await runner.recover());
@@ -411,37 +418,85 @@ class AppController extends ChangeNotifier {
   }
 
   /// Выход из программы: сначала отключаем горячие клавиши, потом спрашиваем про откат.
-  Future<void> quit() async {
-    if (_quitting) return;
+  /// [silent] (команда --quit): без вопросов, всегда откат, без окон; ошибки — в last_errors.txt.
+  Future<void> quit({bool silent = false}) async {
+    if (_quitting) {
+      // Уже ждём ответ «вернуть?»: тихий выход отвечает «да».
+      final q = _quitReq;
+      if (silent && q != null && !q.answer.isCompleted) q.answer.complete(true);
+      return;
+    }
     _quitting = true;
     notifyListeners();
     try {
+      // Вопрос про восстановление не выполняем параллельно с выходом: «нет», журнал остаётся.
+      final rr = _recoverReq;
+      if (rr != null && !rr.answer.isCompleted) rr.answer.complete(false);
       _stopWatcher();
       await _hkSub?.cancel();
       _hkSub = null;
       await _closeHotkeys();
       await runner.idle();
-      if (_disposed) return;
+      if (_disposed && !silent) return;
       if (runner.isActive) {
-        final req = QuitRequest(activeName ?? '');
-        _emit(req);
-        final yes = await req.answer.future;
-        if (_disposed) return;
+        var yes = true;
+        if (!silent) {
+          final req = QuitRequest(activeName ?? '');
+          _quitReq = req;
+          _emit(req);
+          yes = await req.answer.future;
+          _quitReq = null;
+          if (_disposed) return;
+        }
         if (yes) {
           final name = activeName ?? '';
           final report = await runner.revert();
           if (!report.ok) {
-            final err = ErrorsRequest('«$name»: что не вернулось', report.errors);
-            _emit(err);
-            await err.done.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+            if (silent) {
+              logLastErrors(
+                _dir,
+                '«$name»: что не вернулось: ${report.errors.map((e) => '${e.kind}: ${e.message}').join('; ')}',
+              );
+            } else {
+              final err = ErrorsRequest('«$name»: что не вернулось', report.errors);
+              _emit(err);
+              await err.done.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+            }
           }
         }
         // «Нет»: журнал остаётся, при следующем запуске программа предложит вернуть.
       }
-    } catch (_) {
+    } catch (e) {
       // выходим в любом случае
+      if (silent) logLastErrors(_dir, 'ошибка при выходе: $e');
     }
     await onExit?.call();
+  }
+
+  // ---------- выход по команде --quit ----------
+
+  /// Удалить старый quit.request и начать проверять файл раз в [interval].
+  void startQuitWatch({Duration interval = const Duration(seconds: 1)}) {
+    try {
+      final f = quitRequestFile(_dir);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+    _quitTimer?.cancel();
+    _quitTimer = Timer.periodic(interval, (_) => unawaited(pollQuitRequest()));
+  }
+
+  /// Есть quit.request -> удалить и выйти тихо. true, если запрос найден.
+  Future<bool> pollQuitRequest() async {
+    if (_disposed) return false;
+    final f = quitRequestFile(_dir);
+    try {
+      if (!f.existsSync()) return false;
+      f.deleteSync();
+    } catch (_) {
+      return false;
+    }
+    await quit(silent: true);
+    return true;
   }
 
   Future<void> _closeHotkeys() async {
@@ -554,6 +609,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _quitTimer?.cancel();
     _stopWatcher();
     _hkSub?.cancel();
     if (!_hotkeysClosed) {

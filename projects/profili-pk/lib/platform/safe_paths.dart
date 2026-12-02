@@ -9,8 +9,14 @@ const blockedInterpreters = {
   'cmd', 'powershell', 'pwsh', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'conhost', 'bash', 'wsl',
 };
 
+/// Имя файла без хвостовых пробелов и точек (Windows их отбрасывает: «cmd.exe.», «cmd.exe »).
+String _cleanBase(String path) => p.windows.basename(path).trimRight().replaceAll(RegExp(r'[ .]+$'), '');
+
+String _cleanExt(String path) => p.windows.extension(_cleanBase(path)).toLowerCase();
+
 bool isInterpreter(String path) {
-  return blockedInterpreters.contains(p.windows.basenameWithoutExtension(path).toLowerCase());
+  final b = _cleanBase(path);
+  return blockedInterpreters.contains(p.windows.basenameWithoutExtension(b).toLowerCase());
 }
 
 bool _isUnc(String path) => path.startsWith(r'\\') || path.startsWith('//');
@@ -31,7 +37,7 @@ String? launchPathError(String path) {
   if (_isUnc(path)) return 'Сетевые пути (\\\\сервер) не разрешены';
   if (!p.windows.isAbsolute(path)) return 'Нужен полный путь к файлу';
   if (_hasDotDot(path)) return 'В пути нельзя использовать «..»';
-  final ext = p.windows.extension(path).toLowerCase();
+  final ext = _cleanExt(path);
   if (!const {'.exe', '.lnk', '.url'}.contains(ext)) return 'Можно запускать только .exe, .lnk и .url';
   if (isInterpreter(path)) return 'Эту программу запускать из профиля нельзя';
   return null;
@@ -43,7 +49,7 @@ String? relaunchPathError(String path, {Map<String, String>? env}) {
   if (_isUnc(path)) return 'сетевой путь';
   if (!p.windows.isAbsolute(path)) return 'путь не полный';
   if (_hasDotDot(path)) return 'в пути «..»';
-  if (p.windows.extension(path).toLowerCase() != '.exe') return 'не .exe';
+  if (_cleanExt(path) != '.exe') return 'не .exe';
   if (isInterpreter(path)) return 'запрещённая программа';
   if (inSystemRoot(path, env: env)) return 'системная папка Windows';
   return null;
