@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Игры C — Раскрытие</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#000;color:#fff}
+.win{width:1280px;height:800px;background:#101014;display:flex;flex-direction:column;position:relative}
+.bar{height:32px;background:#000;display:flex;align-items:center;padding-left:16px;font-size:12px;color:#aaa}
+.bar b{flex:1;font-weight:400}.bar span{width:46px;text-align:center}
+.top{height:72px;display:flex;align-items:center;padding:0 32px;gap:16px}
+.top h1{font-size:24px;font-weight:600;flex:1}
+.chip{height:48px;padding:0 20px;border-radius:24px;background:#26262e;display:flex;align-items:center;font-size:15px}
+.row{height:264px;display:flex;gap:16px;padding:0 32px}
+.card{flex:1;border-radius:12px;position:relative;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;justify-content:flex-end;padding:20px}
+.card:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 35%,#000d)}
+.card>*{position:relative;z-index:1}
+.big{position:absolute!important;top:28px;left:0;right:0;text-align:center;font-size:88px;opacity:.9;z-index:1}
+.deco{position:absolute!important;border-radius:50%;background:#fff2;width:300px;height:300px;right:-100px;top:-90px;z-index:0}
+.card h2{font-size:24px;font-weight:700}
+.card p{font-size:14px;color:#ddd;margin:4px 0 0}
+.dim{opacity:.45}
+.c0{--bg:linear-gradient(160deg,#ffe600,#ff3d00 70%,#4a0a1a)}
+.c1{--bg:linear-gradient(160deg,#ffe600,#ff8a00 60%,#5a2a00)}.c2{--bg:linear-gradient(160deg,#3d7bff,#0a1a4a 55%,#ff8a00 130%)}
+.c3{--bg:linear-gradient(160deg,#3d7bff,#0a1a4a 80%)}.c4{--bg:linear-gradient(160deg,#c040ff,#2a0a40 80%)}
+.sel{outline:3px solid #fff;outline-offset:-3px}
+.sel .more{position:absolute!important;top:16px;right:16px;font-size:12px;background:#fff;color:#000;font-weight:700;padding:4px 12px;border-radius:12px;z-index:2}
+.new{background:#1b1b22;border:2px dashed #44444f;align-items:center;justify-content:center;flex:.6}
+.new:after{display:none}.new .plus{font-size:56px;color:#888}.new h2{font-size:18px}
+.notch{height:16px;position:relative}
+.notch i{position:absolute;left:calc(32px + (100% - 64px - 64px) / 5 * 0.5 + 0px);top:0;width:0;height:0;border:12px solid transparent;border-bottom:12px solid #1b1b22;border-top:0;margin-left:-12px}
+.shelf{flex:1;background:#1b1b22;margin:0 32px 16px;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.shelf .t{font-size:14px;color:#aaa;display:flex;align-items:center}.shelf .t b{color:#fff;font-size:16px;margin-right:12px}
+.shelf .t .chip{margin-left:auto;height:40px;font-size:14px;background:#2d2d37}
+.cards{flex:1;display:flex;gap:16px}
+.mini{width:360px;border-radius:12px;position:relative;overflow:hidden;background:var(--bg);display:flex;align-items:center;padding:16px;gap:16px}
+.mini:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0000,#000b)}
+.mini>*{position:relative;z-index:1}
+.mini .ic{font-size:56px;width:72px;text-align:center}
+.mini .tx{flex:1}.mini h3{font-size:20px}.mini p{font-size:13px;color:#ddd;margin:2px 0 8px}
+.key{display:inline-block;font-family:Consolas,monospace;font-size:12px;padding:3px 8px;border-radius:4px;background:#0008;border:1px solid #fff4}
+.pen{width:48px;height:48px;border-radius:50%;background:#0009;border:1px solid #fff4;display:flex;align-items:center;justify-content:center;font-size:20px}
+.mini.on{outline:3px solid #fff;outline-offset:-3px}
+.mini .badge{position:absolute;top:8px;right:8px;background:#fff;color:#000;font-size:11px;font-weight:700;padding:2px 10px;border-radius:10px;z-index:2}
+.mini.new{width:160px;justify-content:center;border:2px dashed #44444f;background:#222229;flex-direction:column;gap:0}
+.mini.new:after{display:none}.mini.new .plus{font-size:48px;color:#888}
+.foot{height:72px;background:#000;display:flex;align-items:center;padding:0 32px;gap:16px;font-size:15px}
+.foot span{flex:1}.foot em{font-style:normal;font-weight:700}
+.btn{height:48px;padding:0 24px;border-radius:8px;background:#fff;color:#000;font-weight:700;display:flex;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;background:#4cff8a}
+</style></head><body>
+<div class="win">
+<div class="bar"><b>Профили ПК</b><span>—</span><span>☐</span><span>✕</span></div>
+<div class="top"><h1>Библиотека профилей</h1><div class="chip">⚙ Настройки</div></div>
+<div class="row">
+<div class="card sel c0"><div class="deco"></div><div class="more">ОТКРЫТО ▾</div><div class="big">🎮</div><h2>Игры</h2><p>2 игры · общие настройки</p></div>
+<div class="card c3 dim"><div class="deco"></div><div class="big">💼</div><h2>Работа</h2><p>2560×1440 · 60 Гц · Колонки 25%</p></div>
+<div class="card c4 dim"><div class="deco"></div><div class="big">🎬</div><h2>Кино</h2><p>3840×2160 · 60 Гц · ТВ 50%</p></div>
+<div class="card new dim"><div class="plus">+</div><h2>Новый профиль</h2></div>
+</div>
+<div class="notch"><i></i></div>
+<div class="shelf">
+<div class="t"><b>Игры</b>выбери игру — у каждой свои настройки<div class="chip">⚙ Общие для игр</div></div>
+<div class="cards">
+<div class="mini c1"><div class="ic">🍳</div><div class="tx"><h3>PUBG</h3><p>1920×1080 · 144 Гц · Наушники 50%</p><span class="key">Ctrl+Alt+1</span></div><div class="pen">✎</div></div>
+<div class="mini on c2"><div class="badge">АКТИВЕН</div><div class="ic">🎯</div><div class="tx"><h3>CS2</h3><p>1280×960 · 240 Гц · Наушники 35%</p><span class="key">Ctrl+Alt+2</span></div><div class="pen">✎</div></div>
+<div class="mini new"><div class="plus">+</div></div>
+</div>
+</div>
+<div class="foot"><div class="dot"></div><span>Активен: <em>CS2</em> — вернётся после выхода из игры</span><div class="btn">Вернуть как было</div></div>
+</div>
+</body></html>
