@@ -1,3 +1,5 @@
+import 'dart:io' as io;
+
 import '../models/action_config.dart';
 import '../platform/apis.dart';
 import '../platform/proc_match.dart';
@@ -6,18 +8,22 @@ import 'action.dart';
 import 'close_apps_action.dart' show isProtectedProc;
 
 /// «Открыть программы»: exe (если ещё не запущена), приложения Store по AUMID и сайты.
-/// Откат по умолчанию ничего не закрывает; с [OpenAppsConfig.closeAfter] мягко (WM_CLOSE)
-/// закрывает только те exe, которые запустили мы.
+/// С [OpenAppsConfig.closeAfter] при откате мягко (WM_CLOSE) закрывает все программы списка,
+/// открытые в этот момент (и Store-приложения по префиксу пакета). Без принудительного завершения.
 class OpenAppsAction implements ProfileAction {
-  OpenAppsAction(this.cfg, this.proc, this.shell, this.sleep);
+  OpenAppsAction(this.cfg, this.proc, this.shell, this.sleep, {this.envOverride, this.ownPid});
   final OpenAppsConfig cfg;
   final ProcessApi proc;
   final ShellApi shell;
   final Sleeper sleep;
 
-  /// Ждём появления процессов запущенных программ: не дольше 2 с (4 раза по 0,5 с).
-  static const waitSteps = 4;
-  static const waitStep = Duration(milliseconds: 500);
+  /// Подмена окружения и своего pid для тестов.
+  final Map<String, String>? envOverride;
+  final int? ownPid;
+
+  /// Ждём закрытия: до 10 с (20 проверок по 0,5 с).
+  static const closeSteps = 20;
+  static const closeStep = Duration(milliseconds: 500);
 
   /// Запись открывается как адрес Windows (не файл).
   static String? shellTarget(OpenEntry e) => switch (e.kind) {
@@ -71,47 +77,78 @@ class OpenAppsAction implements ProfileAction {
         errors.add('$label: не открылась');
       }
     }
-    if (launched.isNotEmpty && cfg.closeAfter) await _recordStarted(before, launched);
     if (errors.isNotEmpty) throw StateError(errors.join('; '));
   }
 
-  /// Какие процессы появились после запуска (для мягкого закрытия при откате). Пишем прямо в снимок.
-  Future<void> _recordStarted(Snapshot before, List<OpenEntry> launched) async {
-    final found = <int, Map<String, dynamic>>{};
-    for (var i = 0; i < waitSteps; i++) {
-      await sleep(waitStep);
-      final running = await proc.list();
-      for (final e in launched) {
-        for (final r in running) {
-          if (r.path.isNotEmpty && procMatchesExe(r, e.target)) {
-            found[r.pid] = {'pid': r.pid, 'name': r.name, 'path': r.path};
+  /// Префикс имени пакета из AUMID («Name_hash!App» -> «Name») или null.
+  static String? storePrefix(String aumid) {
+    final pkg = aumid.split('!').first;
+    final i = pkg.indexOf('_');
+    if (i <= 0) return null;
+    return pkg.substring(0, i);
+  }
+
+  /// Процесс лежит в %ProgramFiles%\WindowsApps\<prefix>_* (строго: первая папка после WindowsApps).
+  static bool inStorePackage(ProcInfo r, String prefix, Map<String, String> env) {
+    if (r.path.isEmpty || prefix.isEmpty) return false;
+    final pf = env['ProgramFiles'];
+    if (pf == null || pf.isEmpty) return false;
+    final root = '${normPath(pf)}\\windowsapps\\';
+    final path = normPath(r.path);
+    if (!path.startsWith(root)) return false;
+    final rest = path.substring(root.length);
+    final sep = rest.indexOf('\\');
+    if (sep <= 0) return false;
+    return rest.substring(0, sep).startsWith('${prefix.toLowerCase()}_');
+  }
+
+  /// Процессы, которые нужно закрыть сейчас: все из списка, что открыты (не защищённые).
+  List<ProcInfo> _targets(List<ProcInfo> running, Set<String> keep) {
+    final env = envOverride ?? io.Platform.environment;
+    final res = <ProcInfo>[];
+    for (final r in running) {
+      if (r.path.isEmpty) continue;
+      var match = false;
+      var store = false;
+      for (final e in cfg.apps) {
+        if (e.kind == OpenKind.exe) {
+          if (relaunchPathError(e.target) != null || keep.contains(normPath(e.target))) continue;
+          if (procMatchesExe(r, e.target)) match = true;
+        } else if (e.kind == OpenKind.store) {
+          final pre = storePrefix(e.target);
+          if (pre != null && openEntryError(e) == null && inStorePackage(r, pre, env)) {
+            match = true;
+            store = true;
           }
         }
       }
-      final all = launched.every((e) => found.values.any((f) => normPath(f['path'] as String) == normPath(e.target)));
-      if (all) break;
+      if (!match) continue;
+      if (isProtectedProc(r, env: envOverride, ownPid: ownPid, allowWindowsApps: store)) continue;
+      res.add(r);
     }
-    before['started'] = found.values.toList();
+    return res;
   }
 
   @override
   Future<void> revert(Snapshot before) async {
     if (!cfg.closeAfter) return;
-    final started = [
-      for (final s in (before['started'] as List?) ?? const [])
-        if (s is Map) Map<String, dynamic>.from(s),
-    ];
-    if (started.isEmpty) return;
-    final mine = {for (final e in cfg.apps) if (e.kind == OpenKind.exe) normPath(e.target)};
-    final running = await proc.list();
-    final pids = <int>[];
-    for (final s in started) {
-      final path = '${s['path']}';
-      final now = running.where((r) => r.pid == s['pid'] && r.name == s['name']).firstOrNull;
-      if (now == null || now.path.isEmpty || normPath(now.path) != normPath(path)) continue; // закрылась или pid занят другой
-      if (!mine.contains(normPath(path)) || relaunchPathError(path) != null || isProtectedProc(now)) continue;
-      pids.add(now.pid);
+    final keep = {for (final k in (before['keep'] as List?) ?? const []) normPath('$k')};
+    final targets = _targets(await proc.list(), keep);
+    if (targets.isEmpty) return;
+    proc.requestClose([for (final t in targets) t.pid]);
+    var alive = await _alive(targets);
+    for (var i = 0; i < closeSteps && alive.isNotEmpty; i++) {
+      await sleep(closeStep);
+      alive = await _alive(targets);
     }
-    if (pids.isNotEmpty) proc.requestClose(pids);
+    if (alive.isNotEmpty) {
+      final names = {for (final a in alive) a.name};
+      throw StateError('${names.join(', ')}: не закрылась сама — закрой вручную');
+    }
+  }
+
+  Future<List<ProcInfo>> _alive(List<ProcInfo> targets) async {
+    final running = await proc.list();
+    return [for (final t in targets) if (running.any((r) => r.pid == t.pid && r.name == t.name)) t];
   }
 }

@@ -249,6 +249,16 @@ class ProfileRunner {
       await buildAction(trusted, platforms, _sleep)?.revert(e.before);
       return;
     }
+    if (cfg is OpenAppsConfig) {
+      // Программа есть и в «закрыть», и в «открыть», и была запущена до профиля: не закрываем.
+      final closeEntry = s.entries.where((x) => x.config is CloseAppsConfig).firstOrNull;
+      final keep = [
+        for (final a in ((closeEntry?.before['apps'] as List?) ?? const []))
+          if (a is Map && a['path'] is String && '${a['path']}'.isNotEmpty) normPath('${a['path']}'),
+      ];
+      await buildAction(cfg, platforms, _sleep)?.revert({...e.before, 'keep': keep});
+      return;
+    }
     final action = buildAction(cfg, platforms, _sleep);
     await action?.revert(e.before);
   }

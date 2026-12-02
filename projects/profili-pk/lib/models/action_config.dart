@@ -237,9 +237,9 @@ class OpenEntry {
 }
 
 /// «Открыть программы»: по очереди открывает записи. [closeAfter] — при «Вернуть как было»
-/// мягко закрыть те exe, которые запустили мы.
+/// мягко закрыть все программы из списка, открытые в этот момент (по умолчанию включено).
 class OpenAppsConfig extends ActionConfig {
-  const OpenAppsConfig({this.apps = const [], this.closeAfter = false});
+  const OpenAppsConfig({this.apps = const [], this.closeAfter = true});
   final List<OpenEntry> apps;
   final bool closeAfter;
 
@@ -251,7 +251,7 @@ class OpenAppsConfig extends ActionConfig {
           for (final e in (j['apps'] as List?) ?? const [])
             if (e is Map) OpenEntry.fromJson(Map<String, dynamic>.from(e)),
         ],
-        closeAfter: (j['closeAfter'] as bool?) ?? false,
+        closeAfter: (j['closeAfter'] as bool?) ?? true,
       );
 
   @override

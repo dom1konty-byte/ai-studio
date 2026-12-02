@@ -17,7 +17,7 @@ const _protectedNames = {
 };
 
 /// Защищённый процесс: его не закрываем и не завершаем. [env] подменяют тесты.
-bool isProtectedProc(ProcInfo p, {Map<String, String>? env, int? ownPid}) {
+bool isProtectedProc(ProcInfo p, {Map<String, String>? env, int? ownPid, bool allowWindowsApps = false}) {
   if (p.pid == (ownPid ?? io.pid)) return true;
   var n = p.name.toLowerCase();
   if (n.endsWith('.exe')) n = n.substring(0, n.length - 4);
@@ -32,7 +32,7 @@ bool isProtectedProc(ProcInfo p, {Map<String, String>? env, int? ownPid}) {
   }
   final pd = e['ProgramData'];
   if (pd != null && pd.isNotEmpty && path.startsWith('${normPath(pd)}\\microsoft\\windows defender\\')) return true;
-  if (path.contains('\\windowsapps\\')) return true;
+  if (!allowWindowsApps && path.contains('\\windowsapps\\')) return true;
   return false;
 }
 

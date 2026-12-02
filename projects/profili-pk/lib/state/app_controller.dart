@@ -78,6 +78,7 @@ class AppSettings {
     this.minimizeToTray = true,
     this.gamesOffered = false,
     this.workMigrated = false,
+    this.closeMigrated = false,
     this.workMigrateTries = 0,
   });
 
@@ -105,6 +106,9 @@ class AppSettings {
   /// Одноразовая миграция 1.3.0 профиля «Работа» выполнена.
   final bool workMigrated;
 
+  /// Одноразовая миграция 1.3.1: «Закрыть их после «Вернуть»» включено у существующих профилей.
+  final bool closeMigrated;
+
   /// Сколько раз миграция «Работы» не нашла ни одной установленной программы (максимум 3).
   final int workMigrateTries;
 
@@ -117,6 +121,7 @@ class AppSettings {
     bool? minimizeToTray,
     bool? gamesOffered,
     bool? workMigrated,
+    bool? closeMigrated,
     int? workMigrateTries,
   }) =>
       AppSettings(
@@ -128,6 +133,7 @@ class AppSettings {
         minimizeToTray: minimizeToTray ?? this.minimizeToTray,
         gamesOffered: gamesOffered ?? this.gamesOffered,
         workMigrated: workMigrated ?? this.workMigrated,
+        closeMigrated: closeMigrated ?? this.closeMigrated,
         workMigrateTries: workMigrateTries ?? this.workMigrateTries,
       );
 }
@@ -324,11 +330,40 @@ class AppController extends ChangeNotifier {
     final pending = await runner.pendingSession();
     _checkCorruptJournal();
     if (pending != null) unawaited(_recoverDialog(pending));
-    migration = _migrateWork();
+    migration = _migrateClose().then((_) => _migrateWork());
   }
 
   /// Одноразовая миграция 1.3.0 (в фоне); тесты ждут её завершения.
   Future<void> migration = Future.value();
+
+  /// 1.3.1: у всех существующих профилей включить «Закрыть их после «Вернуть как было»». Один раз.
+  Future<void> _migrateClose() async {
+    if (!migrateWork || settings.closeMigrated || _disposed) return;
+    try {
+      var changed = false;
+      profiles = [
+        for (final p in profiles)
+          if (p.actions.any((a) => a is OpenAppsConfig && !a.closeAfter))
+            () {
+              changed = true;
+              return p.copyWith(actions: [
+                for (final a in p.actions)
+                  if (a is OpenAppsConfig && !a.closeAfter) OpenAppsConfig(apps: a.apps) else a,
+              ]);
+            }()
+          else
+            p,
+      ];
+      if (changed) {
+        await _saveLibrary();
+        notifyListeners();
+      }
+      settings = settings.copyWith(closeMigrated: true);
+      await _saveSettings();
+    } catch (_) {
+      // не вышло — повторим при следующем запуске
+    }
+  }
 
   /// Профиль «Работа»: добавить «Открыть программы» (подбор по установленным). Экран не трогаем:
   /// в шаблонах «Работы» смены экрана не было, а выключателя у действия нет — удалять чужую настройку нельзя.
@@ -428,6 +463,7 @@ class AppController extends ChangeNotifier {
           minimizeToTray: (j['minimizeToTray'] as bool?) ?? true,
           gamesOffered: (j['gamesOffered'] as bool?) ?? false,
           workMigrated: (j['workMigrated'] as bool?) ?? false,
+          closeMigrated: (j['closeMigrated'] as bool?) ?? false,
           workMigrateTries: (j['workMigrateTries'] as int?) ?? 0,
         );
       }
@@ -445,6 +481,7 @@ class AppController extends ChangeNotifier {
         'minimizeToTray': settings.minimizeToTray,
         'gamesOffered': settings.gamesOffered,
         'workMigrated': settings.workMigrated,
+        'closeMigrated': settings.closeMigrated,
         'workMigrateTries': settings.workMigrateTries,
       }));
 

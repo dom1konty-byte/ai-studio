@@ -172,30 +172,6 @@ void main() {
       expect(w.process.procs, hasLength(1));
     });
 
-    test('откат с галочкой закрывает только запущенное нами, мягко', () async {
-      final w = FakeWorld();
-      w.shell.existing.addAll([chrome, notepad]);
-      // tool.exe был запущен до профиля, chrome запустили мы
-      w.process.procs.add(const ProcInfo(pid: 3, name: 'tool.exe', path: notepad));
-      w.shell.onOpen = (t) {
-        if (t == chrome) w.process.procs.add(const ProcInfo(pid: 9, name: 'chrome.exe', path: chrome));
-      };
-      const cfg = OpenAppsConfig(closeAfter: true, apps: [
-        OpenEntry(name: 'Chrome', kind: OpenKind.exe, target: chrome),
-        OpenEntry(name: 'Tool', kind: OpenKind.exe, target: notepad),
-        OpenEntry(name: 'ChatGPT', kind: OpenKind.store, target: aumid),
-      ]);
-      final a = _action(w, cfg);
-      final snap = await a.capture();
-      await a.apply(snap);
-      expect(snap['started'], hasLength(1));
-      // снимок переживает журнал (JSON)
-      final restored = Map<String, dynamic>.from(jsonDecode(jsonEncode(snap)) as Map);
-      await a.revert(restored);
-      expect(w.log.where((l) => l == 'proc.close'), hasLength(1));
-      expect(w.process.procs.map((p) => p.pid), [3]);
-    });
-
     test('через ProfileRunner: порядок и откат с галочкой из журнала', () async {
       final w = FakeWorld();
       w.shell.existing.add(chrome);

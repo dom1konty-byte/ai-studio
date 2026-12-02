@@ -1041,7 +1041,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: const Text('Закрыть их после «Вернуть как было»'),
-                subtitle: const Text('Закрываются мягко и только программы, которые открыла сама программа'),
+                subtitle: const Text('Закрываются мягко все программы из списка, которые открыты в этот момент'),
                 value: o.closeAfter,
                 onChanged: (v) => setState(() => _openApps = OpenAppsConfig(apps: o.apps, closeAfter: v ?? false)),
               ),
