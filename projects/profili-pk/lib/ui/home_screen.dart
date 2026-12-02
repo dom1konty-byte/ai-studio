@@ -364,7 +364,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       SizedBox(
         height: LibraryCard.height + 28,
-        child: Scrollbar(
+        child: MouseRegion(
+          key: const Key('carousel-region'),
+          onExit: (_) => _hover.value = null,
+          child: Scrollbar(
           controller: _scroll,
           thumbVisibility: true,
           child: ListView(
@@ -385,11 +388,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     coverFile: c.coverFile(p),
                     rev: c.coverRev,
                     onHover: (inside) {
-                      if (inside) {
-                        _hover.value = p.id;
-                      } else if (_hover.value == p.id) {
-                        _hover.value = null;
-                      }
+                      // Выход с карточки не сбрасываем: в зазорах фон не мерцает.
+                      if (inside) _hover.value = p.id;
                     },
                     onSelect: () {
                       if (_selectedId != p.id) setState(() => _selectedId = p.id);
@@ -412,6 +412,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+        ),
         ),
       ),
     ]);

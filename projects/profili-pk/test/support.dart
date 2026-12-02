@@ -123,15 +123,25 @@ class FakeCoverNet implements CoverNetwork {
   FakeCoverNet([Map<String, List<int>>? data]) : data = data ?? {};
   final Map<String, List<int>> data;
   final requested = <Uri>[];
+
+  /// true = сбой сети (исключение), а не «нет файла».
+  bool failNet = false;
   @override
   Future<Uint8List> getBytes(Uri url, int maxBytes) async {
     requested.add(url);
+    if (failNet) throw const SocketException('нет сети');
     final b = data[url.toString()];
-    if (b == null) throw CoverException('нет');
+    if (b == null) throw CoverNotFound('нет');
     return Uint8List.fromList(b);
   }
 }
 
 /// Минимальные «картинки» с правильной сигнатурой.
-List<int> fakeJpeg([int extra = 20]) => [0xFF, 0xD8, 0xFF, 0xE0, ...List.filled(extra, 1)];
-List<int> fakePng() => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+List<int> fakeJpeg([int extra = 20, int w = 64, int h = 48]) => [
+      0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, h >> 8, h & 255, w >> 8, w & 255, //
+      ...List.filled(extra, 1),
+    ];
+List<int> fakePng([int w = 32, int h = 32]) => [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, //
+      w >> 24, (w >> 16) & 255, (w >> 8) & 255, w & 255, h >> 24, (h >> 16) & 255, (h >> 8) & 255, h & 255, 1, 2, 3,
+    ];

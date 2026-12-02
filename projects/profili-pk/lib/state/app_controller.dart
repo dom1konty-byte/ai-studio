@@ -29,7 +29,7 @@ import '../platform/steam_parser.dart' show isSafeSteamId;
 import '../core/update.dart';
 import 'cover_service.dart';
 import 'update_network.dart';
-import 'package:flutter/painting.dart' show FileImage;
+import 'package:flutter/painting.dart' show FileImage, ImageProvider, ResizeImage;
 
 /// Сколько раз пробуем скачать фон и логотип игры.
 const artMaxTries = 3;
@@ -94,10 +94,14 @@ class AppSettings {
     this.closeMigrated = false,
     this.workMigrateTries = 0,
     this.artTries = const {},
+    this.artVersion = '',
   });
 
   /// Сколько раз пробовали скачать фон и логотип игры (профиль -> попытки, максимум [artMaxTries]).
   final Map<String, int> artTries;
+
+  /// Версия программы, при которой считались попытки (при смене счётчик сбрасывается).
+  final String artVersion;
 
   /// Последняя открытая вкладка.
   final String lastGroupId;
@@ -141,6 +145,7 @@ class AppSettings {
     bool? closeMigrated,
     int? workMigrateTries,
     Map<String, int>? artTries,
+    String? artVersion,
   }) =>
       AppSettings(
         lastGroupId: lastGroupId ?? this.lastGroupId,
@@ -154,6 +159,7 @@ class AppSettings {
         closeMigrated: closeMigrated ?? this.closeMigrated,
         workMigrateTries: workMigrateTries ?? this.workMigrateTries,
         artTries: artTries ?? this.artTries,
+        artVersion: artVersion ?? this.artVersion,
       );
 }
 
@@ -496,6 +502,7 @@ class AppController extends ChangeNotifier {
               for (final e in (j['artTries'] as Map).entries)
                 if (e.key is String && e.value is int) e.key as String: e.value as int,
           },
+          artVersion: (j['artVersion'] as String?) ?? '',
         );
       }
     } catch (_) {}
@@ -515,6 +522,7 @@ class AppController extends ChangeNotifier {
         'closeMigrated': settings.closeMigrated,
         'workMigrateTries': settings.workMigrateTries,
         'artTries': settings.artTries,
+        'artVersion': settings.artVersion,
       }));
 
   /// Общий список закрытия из файла: битые и небезопасные записи пропускаются.
@@ -578,6 +586,13 @@ class AppController extends ChangeNotifier {
     await _saveLibrary();
     if (cov.isNotEmpty) await removeCoverFile(id, cov);
     await covers.deleteArt(id);
+    _artBusy.remove(id);
+    if (settings.artTries.containsKey(id)) {
+      settings = settings.copyWith(artTries: {...settings.artTries}..remove(id));
+      try {
+        await _saveSettings();
+      } catch (_) {}
+    }
     _refreshProblems();
     notifyListeners();
     await _applyHotkeys();
@@ -591,10 +606,22 @@ class AppController extends ChangeNotifier {
   void _evict(String name) {
     final f = covers.fileOf(name);
     if (f == null) return;
-    try {
-      unawaited(FileImage(f).evict().catchError((_) => false));
-    } catch (_) {}
+    _evictFile(f);
     coverRev++;
+  }
+
+  /// Выбросить картинку из кэша Flutter во всех размерах, в которых она показывается.
+  void _evictFile(File f) {
+    final providers = <ImageProvider>[
+      FileImage(f),
+      for (final w in const [64, 160, 400, 1280]) ResizeImage(FileImage(f), width: w),
+      ResizeImage(FileImage(f), height: 264),
+    ];
+    for (final pr in providers) {
+      try {
+        unawaited(pr.evict().catchError((_) => false));
+      } catch (_) {}
+    }
   }
 
   Future<List<SteamHit>> searchCovers(String name) => coverService.search(name);
@@ -678,42 +705,74 @@ class AppController extends ChangeNotifier {
     final needHero = covers.heroFile(p.id) == null;
     final needLogo = covers.logoFile(p.id) == null;
     if (!needHero && !needLogo) return false;
+    if (!_artBusy.add(p.id)) return false; // уже скачивается
+    try {
+      return await _ensureArt(p, l.target, needHero, needLogo);
+    } finally {
+      _artBusy.remove(p.id);
+    }
+  }
+
+  final _artBusy = <String>{};
+
+  Future<bool> _ensureArt(Profile p, String appid, bool needHero, bool needLogo) async {
+    // Новая версия программы — попытки считаем заново.
+    if (settings.artVersion != appVersion) {
+      settings = settings.copyWith(artTries: const {}, artVersion: appVersion);
+      try {
+        await _saveSettings();
+      } catch (_) {}
+    }
     final tries = settings.artTries[p.id] ?? 0;
     if (tries >= artMaxTries) return false;
     var got = false;
-    var failed = false;
+    var failed = false; // сервер ответил «нет файла» (считается попыткой)
+    var netError = false; // сеть/таймаут (попыткой не считается)
     try {
       if (needHero) {
-        final b = await coverService.fetchSteamHero(l.target);
-        if (b != null && byId(p.id) != null) {
-          await covers.saveArt(p.id, b, logo: false);
-          got = true;
+        final r = await coverService.fetchSteamHeroResult(appid);
+        if (r.bytes != null && byId(p.id) != null) {
+          try {
+            await covers.saveArt(p.id, r.bytes!, logo: false);
+            got = true;
+          } on CoverException {
+            failed = true;
+          }
+        } else if (r.netError) {
+          netError = true;
         } else {
           failed = true;
         }
       }
       if (needLogo) {
-        final b = await coverService.fetchSteamLogo(l.target);
-        if (b != null && byId(p.id) != null) {
-          await covers.saveArt(p.id, b, logo: true);
-          got = true;
-        } else {
-          failed = true;
+        final r = await coverService.fetchSteamLogoResult(appid);
+        if (r.bytes != null && byId(p.id) != null) {
+          try {
+            await covers.saveArt(p.id, r.bytes!, logo: true);
+            got = true;
+          } on CoverException {
+            // плохой логотип: для логотипа отсутствие нормально
+          }
+        } else if (r.netError) {
+          netError = true;
         }
+        // логотипа нет на сервере — нормально, попытки hero не тратим
       }
     } catch (_) {
-      failed = true;
+      netError = true;
     }
     if (byId(p.id) == null) {
       await covers.deleteArt(p.id);
       return false;
     }
-    // Всё скачано — больше не пробуем; иначе считаем попытку.
-    final n = failed ? tries + 1 : artMaxTries;
-    settings = settings.copyWith(artTries: {...settings.artTries, p.id: n});
-    try {
-      await _saveSettings();
-    } catch (_) {}
+    if (failed || !netError) {
+      // «нет файла» — попытка; всё скачано (или логотипа нет) — больше не пробуем.
+      final n = failed ? tries + 1 : artMaxTries;
+      settings = settings.copyWith(artTries: {...settings.artTries, p.id: n});
+      try {
+        await _saveSettings();
+      } catch (_) {}
+    }
     if (got) {
       coverRev++;
       _evictArt(p.id);
@@ -724,10 +783,7 @@ class AppController extends ChangeNotifier {
 
   void _evictArt(String id) {
     for (final f in [covers.heroFile(id), covers.logoFile(id)]) {
-      if (f == null) continue;
-      try {
-        FileImage(f).evict();
-      } catch (_) {}
+      if (f != null) _evictFile(f);
     }
   }
 

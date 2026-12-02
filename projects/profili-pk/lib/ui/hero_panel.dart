@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -140,30 +139,33 @@ class HeroPanel extends StatelessWidget {
             ),
         ]);
     if (heroFile != null) {
-      return Image.file(
-        heroFile!,
-        key: ValueKey('hero-img-$rev'),
-        cacheWidth: 1280,
-        fit: BoxFit.cover,
-        alignment: Alignment.centerRight,
-        gaplessPlayback: true,
-        errorBuilder: (_, __, ___) => gradient(),
+      return RepaintBoundary(
+        child: Image.file(
+          heroFile!,
+          key: ValueKey('hero-img-$rev'),
+          cacheWidth: 1280,
+          fit: BoxFit.cover,
+          alignment: Alignment.centerRight,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => gradient(),
+        ),
       );
     }
     if (coverFile != null) {
-      return ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22, tileMode: TileMode.clamp),
-        child: Transform.scale(
-          scale: 1.5,
-          child: Image.file(
+      // Заглушка: крошечная копия обложки, растянутая на всё поле (без размытия на лету).
+      return RepaintBoundary(
+        child: Stack(fit: StackFit.expand, children: [
+          Image.file(
             coverFile!,
             key: ValueKey('hero-cover-$rev'),
-            cacheWidth: 400,
+            cacheWidth: 64,
             fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
             gaplessPlayback: true,
             errorBuilder: (_, __, ___) => gradient(),
           ),
-        ),
+          const ColoredBox(color: Color(0x73000000)),
+        ]),
       );
     }
     return gradient();

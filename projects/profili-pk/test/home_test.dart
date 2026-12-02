@@ -134,6 +134,26 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('зазор между карточками: герой не мерцает, сброс только при выходе из карусели', (t) async {
+    await _pump(t, const Size(1280, 800), _trio());
+    String title() => t.widget<Text>(find.byKey(const Key('hero-title'))).data!;
+    final g = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await g.addPointer(location: Offset.zero);
+    addTearDown(g.removePointer);
+    await g.moveTo(t.getCenter(find.byKey(const ValueKey('card-p2'))));
+    await t.pump();
+    expect(title(), 'Гамма');
+    // Зазор справа от карточки: всё ещё внутри карусели.
+    final r = t.getRect(find.byKey(const ValueKey('card-p2')));
+    await g.moveTo(Offset(r.right + 6, r.center.dy));
+    await t.pump();
+    expect(title(), 'Гамма');
+    await g.moveTo(const Offset(5, 5));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(title(), 'Альфа');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('клик выбирает карточку (герой остаётся), двойной клик включает профиль', (t) async {
     final rig = await _pump(t, const Size(1280, 800), _trio());
     String title() => t.widget<Text>(find.byKey(const Key('hero-title'))).data!;

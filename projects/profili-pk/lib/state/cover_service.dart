@@ -18,6 +18,11 @@ class CoverException implements Exception {
   String toString() => message;
 }
 
+/// Сервер ответил «нет такого файла» (404/403/410) — в отличие от сбоя сети.
+class CoverNotFound extends CoverException {
+  CoverNotFound(super.message);
+}
+
 /// Только https и хосты Steam (без логина и порта).
 bool isSafeCoverUrl(Uri u) {
   if (u.scheme != 'https' || u.userInfo.isNotEmpty) return false;
@@ -190,7 +195,9 @@ class HttpCoverNetwork implements CoverNetwork {
         }
         if (resp.statusCode != 200) {
           await resp.drain<void>().timeout(timeout);
-          throw CoverException('Сервер ответил ${resp.statusCode}');
+          final code = resp.statusCode;
+          if (code == 404 || code == 403 || code == 410) throw CoverNotFound('Сервер ответил $code');
+          throw CoverException('Сервер ответил $code');
         }
         if (resp.contentLength > maxBytes) throw CoverException('Файл слишком большой');
         final b = BytesBuilder(copy: false);
@@ -267,6 +274,10 @@ class CoverStore {
     if (dest == null) throw CoverException('Неверный профиль');
     if (bytes.isEmpty || bytes.length > maxCoverBytes) throw CoverException('Неверный размер картинки');
     if (detectImageExt(bytes) != (logo ? 'png' : 'jpg')) throw CoverException('Неверный тип картинки');
+    final size = imageSize(bytes);
+    if (size == null || size.w <= 0 || size.h <= 0 || size.w > maxCoverSide || size.h > maxCoverSide) {
+      throw CoverException('Неверный размер картинки');
+    }
     await dir.create(recursive: true);
     final tmp = File('${dest.path}.$pid.tmp');
     try {
@@ -366,22 +377,38 @@ class CoverService {
   }
 }
 
+/// Итог скачивания фона/логотипа: байты, либо «нет файла», либо сбой сети.
+class ArtResult {
+  const ArtResult(this.bytes, {this.netError = false});
+  final Uint8List? bytes;
+  final bool netError;
+}
+
 extension ArtFetch on CoverService {
-  Future<Uint8List?> _first(List<Uri> urls, String ext) async {
+  Future<ArtResult> _firstResult(List<Uri> urls, String ext) async {
+    var netError = false;
     for (final u in urls) {
       try {
         final b = await net.getBytes(u, maxCoverBytes);
-        if (detectImageExt(b) == ext) return b;
-      } catch (_) {}
+        if (detectImageExt(b) == ext) return ArtResult(b);
+      } on CoverNotFound {
+        // нет файла на этом хосте
+      } catch (_) {
+        netError = true;
+      }
     }
-    return null;
+    return ArtResult(null, netError: netError);
   }
 
+  Future<ArtResult> fetchSteamHeroResult(String appid) => _firstResult(heroUrls(appid), 'jpg');
+
+  Future<ArtResult> fetchSteamLogoResult(String appid) => _firstResult(logoUrls(appid), 'png');
+
   /// library_hero.jpg или null.
-  Future<Uint8List?> fetchSteamHero(String appid) => _first(heroUrls(appid), 'jpg');
+  Future<Uint8List?> fetchSteamHero(String appid) async => (await fetchSteamHeroResult(appid)).bytes;
 
   /// logo.png или null.
-  Future<Uint8List?> fetchSteamLogo(String appid) => _first(logoUrls(appid), 'png');
+  Future<Uint8List?> fetchSteamLogo(String appid) async => (await fetchSteamLogoResult(appid)).bytes;
 }
 
 String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9а-яё]'), '');
