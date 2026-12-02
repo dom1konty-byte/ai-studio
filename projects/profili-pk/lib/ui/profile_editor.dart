@@ -1,4 +1,6 @@
 import 'package:flutter/services.dart';
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -9,6 +11,8 @@ import '../models/templates.dart';
 import '../platform/apis.dart';
 import '../platform/safe_paths.dart';
 import '../state/app_controller.dart';
+import '../state/cover_service.dart';
+import 'cover_picker.dart';
 import 'hotkey_field.dart';
 import 'theme.dart';
 
@@ -38,6 +42,12 @@ class _ProfileEditorState extends State<ProfileEditor> {
   late int _color;
   late String _hotkey;
   late String _groupId;
+  late final String _id;
+  late final String _origCover;
+  late String _cover;
+  bool _coverBusy = false;
+  String? _coverErr;
+  bool _saved = false;
 
   bool _launchOn = false;
   bool _waitExit = true;
@@ -63,6 +73,9 @@ class _ProfileEditorState extends State<ProfileEditor> {
   void initState() {
     super.initState();
     final pr = widget.profile;
+    _id = pr?.id ?? c.newId();
+    _origCover = pr?.cover ?? '';
+    _cover = _origCover;
     _name = TextEditingController(text: pr?.name ?? '');
     _icon = pr?.icon ?? profileIcons.first;
     _color = pr?.color ?? profileColors.first;
@@ -107,6 +120,10 @@ class _ProfileEditorState extends State<ProfileEditor> {
 
   @override
   void dispose() {
+    // Вышли без сохранения: новую картинку убираем (старая остаётся).
+    if (!_saved && _cover.isNotEmpty && _cover != _origCover) {
+      unawaited(c.removeCoverFile(_id, _cover));
+    }
     _name.dispose();
     _target.dispose();
     _gameExe.dispose();
@@ -157,14 +174,20 @@ class _ProfileEditorState extends State<ProfileEditor> {
     }
     final prof = Profile(
       groupId: _groupId,
-      id: widget.profile?.id ?? c.newId(),
+      id: _id,
+      cover: _cover,
       name: name,
       icon: _icon,
       color: _color,
       hotkey: _hotkey,
       actions: actions,
     );
+    _saved = true;
+    if (_origCover.isNotEmpty && _origCover != _cover) await c.removeCoverFile(_id, _origCover);
     await c.saveProfile(prof);
+    if (_cover.isEmpty) {
+      unawaited(c.ensureCover(prof));
+    }
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -282,6 +305,8 @@ class _ProfileEditorState extends State<ProfileEditor> {
                     ),
                 ]),
                 const SizedBox(height: 24),
+                _coverBlock(),
+                const SizedBox(height: 24),
                 HotkeyField(
                   value: _hotkey,
                   error: _hotkeyErr ?? (widget.profile == null ? null : c.hotkeyErrors[widget.profile!.id]),
@@ -391,6 +416,93 @@ class _ProfileEditorState extends State<ProfileEditor> {
         ]),
       ),
     );
+  }
+
+  // ---------- обложка ----------
+
+  Future<void> _coverTask(Future<String?> Function() job) async {
+    setState(() {
+      _coverBusy = true;
+      _coverErr = null;
+    });
+    try {
+      final name = await job();
+      if (name != null && mounted) setState(() => _cover = name);
+    } on CoverException catch (e) {
+      if (mounted) setState(() => _coverErr = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _coverErr = 'Нет связи со Steam');
+    } finally {
+      if (mounted) setState(() => _coverBusy = false);
+    }
+  }
+
+  Future<void> _coverFind() async {
+    final q = _name.text.trim();
+    if (q.isEmpty) {
+      setState(() => _coverErr = 'Сначала введи название');
+      return;
+    }
+    final hit = await showDialog<SteamHit>(
+      context: context,
+      builder: (_) => SteamPickDialog(controller: c, query: q),
+    );
+    if (hit == null) return;
+    await _coverTask(() => c.setCoverFromSteam(_id, hit.id));
+  }
+
+  Future<void> _coverFile() async {
+    final path = await c.files?.pickFile(label: 'Картинка', extensions: const ['jpg', 'jpeg', 'png', 'webp']);
+    if (path == null) return;
+    await _coverTask(() => c.setCoverFromFile(_id, path));
+  }
+
+  Widget _coverBlock() {
+    final f = _cover.isEmpty ? null : c.covers.fileOf(_cover);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Обложка', style: TextStyle(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          key: const Key('cover-preview'),
+          width: 80,
+          height: 120,
+          decoration: BoxDecoration(
+            color: Colors.white10,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.white24),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: f == null
+              ? const Icon(Icons.image_outlined, color: Colors.white38)
+              : Image.file(f,
+                  key: ValueKey('cp-${c.coverRev}'),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white38)),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            OutlinedButton.icon(
+              onPressed: _coverBusy ? null : _coverFind,
+              icon: const Icon(Icons.search),
+              label: const Text('Найти по названию'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _coverBusy ? null : _coverFile,
+              icon: const Icon(Icons.folder_open),
+              label: const Text('Выбрать файл…'),
+            ),
+            TextButton(
+              onPressed: _coverBusy || _cover.isEmpty ? null : () => setState(() => _cover = ''),
+              child: const Text('Убрать'),
+            ),
+            if (_coverBusy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            if (_coverErr != null) Text(_coverErr!, style: const TextStyle(color: errorColor)),
+          ]),
+        ),
+      ]),
+    ]);
   }
 
   // ---------- запуск ----------

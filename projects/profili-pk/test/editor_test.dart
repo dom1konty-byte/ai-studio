@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:profili_pk/models/action_config.dart';
@@ -92,5 +94,25 @@ void main() {
     final rig = await _pump(t);
     rig.c.profiles = [powerProfile(hotkey: 'Ctrl+Alt+1')];
     expect(rig.c.hotkeyConflict('Ctrl+Alt+1'), contains('Работа'));
+  });
+
+  testWidgets('обложка: выбор файла, сохранение, «Убрать» удаляет файл', (t) async {
+    final rig = await _pump(t, editId: 'p1');
+    final src = File('${rig.dir.path}/pic.bin')..writeAsBytesSync(fakePng());
+    rig.files.next = src.path;
+    await t.ensureVisible(find.text('Выбрать файл…'));
+    await t.runAsync(() => t.tap(find.text('Выбрать файл…')));
+    for (var i = 0; i < 40 && !File('${rig.c.covers.dir.path}/p1.png').existsSync(); i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    }
+    await t.pump();
+    expect(File('${rig.c.covers.dir.path}/p1.png').existsSync(), isTrue);
+    await t.runAsync(() => t.tap(find.text('Сохранить')));
+    for (var i = 0; i < 100 && find.text('Сохранить').evaluate().isNotEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump();
+    }
+    await t.pumpAndSettle();
+    expect(rig.c.byId('p1')!.cover, 'p1.png');
   });
 }

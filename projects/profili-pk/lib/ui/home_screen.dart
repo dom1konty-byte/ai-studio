@@ -263,6 +263,8 @@ class _HomeScreenState extends State<HomeScreen> {
             busy: c.busyId == p.id,
             disabled: c.busy,
             problem: c.problems[p.id],
+            coverFile: c.coverFile(p),
+            coverRev: c.coverRev,
             onTap: () => c.activate(p),
             onEdit: () => _edit(p),
           ),

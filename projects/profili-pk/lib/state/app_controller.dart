@@ -19,7 +19,9 @@ import '../models/profile.dart';
 import '../platform/apis.dart';
 import '../platform/safe_paths.dart';
 import '../core/update.dart';
+import 'cover_service.dart';
 import 'update_network.dart';
+import 'package:flutter/painting.dart' show FileImage;
 
 /// Запросы к интерфейсу: диалоги и сообщения. UI слушает [AppController.requests].
 sealed class UiRequest {}
@@ -96,6 +98,7 @@ class AppController extends ChangeNotifier {
     Sleeper? sleep,
     this.periodic,
     UpdateNetwork? updateNetwork,
+    CoverNetwork? coverNetwork,
     Directory? updateRoot,
     DateTime Function()? clock,
     this.launchInstaller,
@@ -104,6 +107,8 @@ class AppController extends ChangeNotifier {
         updateRoot = updateRoot ?? Directory.systemTemp,
         _clock = clock ?? DateTime.now,
         store = ProfileStore(dataDir),
+        covers = CoverStore(Directory('${dataDir.path}${Platform.pathSeparator}covers')),
+        coverService = CoverService(coverNetwork ?? HttpCoverNetwork()),
         runner = ProfileRunner(platforms: platforms, dataDir: dataDir, sleep: sleep) {
     runner.profileLookup = byId;
   }
@@ -114,6 +119,11 @@ class AppController extends ChangeNotifier {
   final FilePickerApi? files;
   final String exePath;
   final ProfileStore store;
+  final CoverStore covers;
+  final CoverService coverService;
+
+  /// Растёт при замене файла обложки: плитки перечитывают картинку.
+  int coverRev = 0;
   final ProfileRunner runner;
   final Directory _dir;
   final UpdateNetwork updateNetwork;
@@ -328,11 +338,81 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteProfile(String id) async {
     if (activeId == id) await revert();
+    final cov = byId(id)?.cover ?? '';
+    if (cov.isNotEmpty) await removeCoverFile(id, cov);
     profiles = profiles.where((p) => p.id != id).toList();
     await _saveLibrary();
     _refreshProblems();
     notifyListeners();
     await _applyHotkeys();
+  }
+
+  // ---------- обложки ----------
+
+  /// Файл обложки профиля или null.
+  File? coverFile(Profile p) => p.cover.isEmpty ? null : covers.fileOf(p.cover);
+
+  void _evict(String name) {
+    final f = covers.fileOf(name);
+    if (f == null) return;
+    try {
+      FileImage(f).evict();
+    } catch (_) {}
+    coverRev++;
+  }
+
+  Future<List<SteamHit>> searchCovers(String name) => coverService.search(name);
+
+  Future<Uint8List?> tinyImage(Uri url) => coverService.tiny(url);
+
+  /// Скачать обложку Steam и сохранить под именем профиля. Ошибка — CoverException.
+  Future<String> setCoverFromSteam(String profileId, String appid) async {
+    if (!isValidAppId(appid)) throw CoverException('Неверный номер игры');
+    final bytes = await coverService.fetchSteamCover(appid);
+    if (bytes == null) throw CoverException('Не удалось скачать обложку');
+    final name = await covers.save(profileId, bytes);
+    _evict(name);
+    return name;
+  }
+
+  /// Копировать выбранный пользователем файл в covers/ (до 10 МБ, JPEG/PNG/WEBP).
+  Future<String> setCoverFromFile(String profileId, String path) async {
+    final f = File(path);
+    int len;
+    try {
+      len = await f.length();
+    } on FileSystemException {
+      throw CoverException('Не удалось открыть файл');
+    }
+    if (len <= 0 || len > maxUserCoverBytes) throw CoverException('Файл больше 10 МБ');
+    final bytes = await f.readAsBytes();
+    final name = await covers.save(profileId, bytes, maxBytes: maxUserCoverBytes);
+    _evict(name);
+    return name;
+  }
+
+  Future<void> removeCoverFile(String profileId, String name) async {
+    await covers.delete(profileId, name);
+    _evict(name);
+  }
+
+  /// Профиль Steam без обложки: скачать сама. Тихо, ошибки сети игнорируются.
+  Future<void> ensureCover(Profile p) async {
+    final l = p.launch;
+    if (l == null || l.kind != LaunchKind.steam || !isValidAppId(l.target.trim())) return;
+    final f = coverFile(p);
+    if (f != null && await f.exists()) return;
+    try {
+      final name = await setCoverFromSteam(p.id, l.target.trim());
+      final cur = byId(p.id);
+      if (cur == null) {
+        await removeCoverFile(p.id, name);
+        return;
+      }
+      profiles = [for (final e in profiles) e.id == p.id ? e.copyWith(cover: name) : e];
+      await _saveLibrary();
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> _saveLibrary() => store.save(groups, profiles);

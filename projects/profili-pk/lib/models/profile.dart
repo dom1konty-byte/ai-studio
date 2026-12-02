@@ -1,5 +1,10 @@
 import 'action_config.dart';
 
+final _coverNameRe = RegExp(r'^[A-Za-z0-9_-]{1,64}\.(jpg|png|webp)$');
+
+/// Имя файла обложки или пустая строка, если оно не годится (путь, чужое расширение).
+String safeCoverName(Object? v) => v is String && _coverNameRe.hasMatch(v) ? v : '';
+
 class Profile {
   const Profile({
     required this.id,
@@ -9,6 +14,7 @@ class Profile {
     this.hotkey = '',
     this.actions = const [],
     this.groupId = '',
+    this.cover = '',
   });
 
   final String id;
@@ -25,12 +31,15 @@ class Profile {
   /// Вкладка; пусто или неизвестная = первая вкладка.
   final String groupId;
 
+  /// Имя файла обложки в covers/ (только своё имя вида id.jpg); пусто = нет.
+  final String cover;
+
   LaunchConfig? get launch => actions.whereType<LaunchConfig>().firstOrNull;
 
   /// Профиль с игрой откатывается сам после выхода из игры.
   bool get autoRevert => launch?.hasGame ?? false;
 
-  Profile copyWith({String? name, String? icon, int? color, String? hotkey, List<ActionConfig>? actions, String? groupId}) => Profile(
+  Profile copyWith({String? name, String? icon, int? color, String? hotkey, List<ActionConfig>? actions, String? groupId, String? cover}) => Profile(
         id: id,
         name: name ?? this.name,
         icon: icon ?? this.icon,
@@ -38,6 +47,7 @@ class Profile {
         hotkey: hotkey ?? this.hotkey,
         actions: actions ?? this.actions,
         groupId: groupId ?? this.groupId,
+        cover: cover ?? this.cover,
       );
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -51,6 +61,7 @@ class Profile {
             .whereType<ActionConfig>()
             .toList(),
         groupId: (j['groupId'] as String?) ?? '',
+        cover: safeCoverName(j['cover']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -61,5 +72,6 @@ class Profile {
         'hotkey': hotkey,
         'actions': actions.map((a) => a.toJson()).toList(),
         'groupId': groupId,
+        'cover': cover,
       };
 }

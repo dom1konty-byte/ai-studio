@@ -1,0 +1,224 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import '../models/profile.dart';
+
+const maxCoverBytes = 5 * 1024 * 1024;
+const maxUserCoverBytes = 10 * 1024 * 1024;
+const _maxSearchBytes = 512 * 1024;
+const _maxTinyBytes = 300 * 1024;
+
+class CoverException implements Exception {
+  CoverException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Только https и хосты Steam (без логина и порта).
+bool isSafeCoverUrl(Uri u) {
+  if (u.scheme != 'https' || u.userInfo.isNotEmpty) return false;
+  if (u.hasPort && u.port != 443) return false;
+  final h = u.host.toLowerCase();
+  return h == 'store.steampowered.com' || h.endsWith('.steamstatic.com');
+}
+
+bool isValidAppId(String s) => RegExp(r'^[0-9]{1,10}$').hasMatch(s);
+
+/// Адреса обложки по порядку: вертикальная (два хоста), затем горизонтальная.
+List<Uri> coverUrls(String appid) {
+  if (!isValidAppId(appid)) return const [];
+  return [
+    Uri.parse('https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/$appid/library_600x900.jpg'),
+    Uri.parse('https://cdn.cloudflare.steamstatic.com/steam/apps/$appid/library_600x900.jpg'),
+    Uri.parse('https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/$appid/header.jpg'),
+    Uri.parse('https://cdn.cloudflare.steamstatic.com/steam/apps/$appid/header.jpg'),
+  ];
+}
+
+Uri searchUrl(String name) => Uri.https('store.steampowered.com', '/api/storesearch/', {
+      'term': name,
+      'l': 'russian',
+      'cc': 'US',
+    });
+
+/// 'jpg' / 'png' / 'webp' по первым байтам или null.
+String? detectImageExt(List<int> b) {
+  if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return 'jpg';
+  if (b.length >= 8 &&
+      b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 &&
+      b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A) {
+    return 'png';
+  }
+  if (b.length >= 12 &&
+      String.fromCharCodes(b.sublist(0, 4)) == 'RIFF' &&
+      String.fromCharCodes(b.sublist(8, 12)) == 'WEBP') {
+    return 'webp';
+  }
+  return null;
+}
+
+class SteamHit {
+  const SteamHit({required this.id, required this.name, this.tinyImage});
+  final String id;
+  final String name;
+  final Uri? tinyImage;
+}
+
+/// Разбор ответа storesearch; мусор пропускается.
+List<SteamHit> parseStoreSearch(String body) {
+  try {
+    final j = jsonDecode(body);
+    if (j is! Map || j['items'] is! List) return const [];
+    final out = <SteamHit>[];
+    for (final e in j['items'] as List) {
+      if (e is! Map) continue;
+      final id = e['id'];
+      final name = e['name'];
+      if (id is! int || id <= 0 || name is! String || name.trim().isEmpty) continue;
+      Uri? tiny;
+      final t = e['tiny_image'];
+      if (t is String) {
+        final u = Uri.tryParse(t);
+        if (u != null && isSafeCoverUrl(u)) tiny = u;
+      }
+      out.add(SteamHit(id: '$id', name: name.trim(), tinyImage: tiny));
+      if (out.length >= 10) break;
+    }
+    return out;
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Сеть обложек за интерфейсом: в тестах подменяется фейком.
+abstract class CoverNetwork {
+  /// Байты по адресу (не больше [maxBytes]); ошибка — исключение.
+  Future<Uint8List> getBytes(Uri url, int maxBytes);
+}
+
+class HttpCoverNetwork implements CoverNetwork {
+  HttpCoverNetwork({this.timeout = const Duration(seconds: 15)});
+  final Duration timeout;
+
+  @override
+  Future<Uint8List> getBytes(Uri url, int maxBytes) async {
+    final client = HttpClient()
+      ..connectionTimeout = timeout
+      ..userAgent = 'ProfiliPK';
+    try {
+      var cur = url;
+      for (var hop = 0; hop < 6; hop++) {
+        if (!isSafeCoverUrl(cur)) throw CoverException('Небезопасный адрес');
+        final req = await client.getUrl(cur).timeout(timeout);
+        req.followRedirects = false;
+        final resp = await req.close().timeout(timeout);
+        if (resp.isRedirect) {
+          final loc = resp.headers.value(HttpHeaders.locationHeader);
+          await resp.drain<void>();
+          if (loc == null) throw CoverException('Пустое перенаправление');
+          cur = cur.resolve(loc);
+          continue;
+        }
+        if (resp.statusCode != 200) {
+          await resp.drain<void>();
+          throw CoverException('Сервер ответил ${resp.statusCode}');
+        }
+        if (resp.contentLength > maxBytes) throw CoverException('Файл слишком большой');
+        final b = BytesBuilder(copy: false);
+        await for (final chunk in resp.timeout(timeout)) {
+          b.add(chunk);
+          if (b.length > maxBytes) throw CoverException('Файл слишком большой');
+        }
+        return b.takeBytes();
+      }
+      throw CoverException('Слишком много перенаправлений');
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
+
+/// Папка covers/: запись и удаление только своих файлов id.jpg|png|webp.
+class CoverStore {
+  CoverStore(this.dir);
+  final Directory dir;
+
+  static final _idRe = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+
+  /// Файл обложки по имени или null, если имя не годится.
+  File? fileOf(String name) {
+    if (safeCoverName(name).isEmpty) return null;
+    return File('${dir.path}${Platform.pathSeparator}$name');
+  }
+
+  bool owns(String profileId, String name) =>
+      safeCoverName(name).isNotEmpty && name.startsWith('$profileId.') && name.indexOf('.') == profileId.length;
+
+  /// Проверяет сигнатуру и размер, пишет атомарно (tmp+rename). Возвращает имя файла.
+  Future<String> save(String profileId, Uint8List bytes, {int maxBytes = maxCoverBytes}) async {
+    if (!_idRe.hasMatch(profileId)) throw CoverException('Неверный профиль');
+    if (bytes.isEmpty || bytes.length > maxBytes) throw CoverException('Неверный размер картинки');
+    final ext = detectImageExt(bytes);
+    if (ext == null) throw CoverException('Это не JPEG, PNG или WEBP');
+    final name = '$profileId.$ext';
+    await dir.create(recursive: true);
+    final dest = File('${dir.path}${Platform.pathSeparator}$name');
+    final tmp = File('${dest.path}.$pid.tmp');
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(dest.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+    return name;
+  }
+
+  /// Удаляет файл, только если он принадлежит профилю.
+  Future<void> delete(String profileId, String name) async {
+    if (!owns(profileId, name)) return;
+    final f = fileOf(name);
+    try {
+      if (f != null && await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+}
+
+/// Скачивание и поиск обложек.
+class CoverService {
+  CoverService(this.net);
+  final CoverNetwork net;
+
+  Future<List<SteamHit>> search(String name) async {
+    final t = name.trim();
+    if (t.isEmpty) return const [];
+    final bytes = await net.getBytes(searchUrl(t), _maxSearchBytes);
+    return parseStoreSearch(utf8.decode(bytes, allowMalformed: true));
+  }
+
+  Future<Uint8List?> tiny(Uri url) async {
+    if (!isSafeCoverUrl(url)) return null;
+    try {
+      final b = await net.getBytes(url, _maxTinyBytes);
+      return detectImageExt(b) == null ? null : b;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Первая подходящая картинка из списка адресов или null.
+  Future<Uint8List?> fetchSteamCover(String appid) async {
+    for (final u in coverUrls(appid)) {
+      try {
+        final b = await net.getBytes(u, maxCoverBytes);
+        if (detectImageExt(b) != null) return b;
+      } catch (_) {}
+    }
+    return null;
+  }
+}

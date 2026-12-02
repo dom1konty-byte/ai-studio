@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/profile.dart';
@@ -14,6 +16,8 @@ class ProfileTile extends StatefulWidget {
     required this.busy,
     required this.disabled,
     this.problem,
+    this.coverFile,
+    this.coverRev = 0,
     required this.onTap,
     required this.onEdit,
   });
@@ -28,6 +32,10 @@ class ProfileTile extends StatefulWidget {
   /// Идёт чужая операция: плитка серая.
   final bool disabled;
   final String? problem;
+
+  /// Файл обложки (null = нет): картинка на всю плитку.
+  final File? coverFile;
+  final int coverRev;
   final VoidCallback onTap;
   final VoidCallback onEdit;
 
@@ -84,13 +92,40 @@ class _ProfileTileState extends State<ProfileTile> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: Stack(children: [
-                  _decor(),
+                  if (widget.coverFile == null) _decor(),
+                  if (widget.coverFile != null) ...[
+                    Positioned.fill(
+                      child: Image.file(
+                        widget.coverFile!,
+                        key: ValueKey('cover-${widget.coverRev}'),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Stack(children: [
+                          _decor(),
+                          Center(child: Text(p.icon, style: const TextStyle(fontSize: 64, color: Colors.white))),
+                        ]),
+                      ),
+                    ),
+                    const Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0.0, 0.45, 1.0],
+                            colors: [Color(0x00000000), Color(0x00000000), Color(0xE6000000)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   Positioned.fill(
                     child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Expanded(
-                        child: Center(child: Text(p.icon, style: const TextStyle(fontSize: 64, color: Colors.white))),
+                        child: widget.coverFile != null
+                            ? const SizedBox.shrink()
+                            : Center(child: Text(p.icon, style: const TextStyle(fontSize: 64, color: Colors.white))),
                       ),
                       Text(p.name,
                           maxLines: 2,

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:profili_pk/engine/game_watcher.dart';
 import 'package:profili_pk/models/action_config.dart';
@@ -7,6 +8,7 @@ import 'package:profili_pk/models/profile.dart';
 import 'package:profili_pk/platform/fake/fakes.dart';
 import 'package:profili_pk/state/app_controller.dart';
 import 'package:profili_pk/state/update_network.dart';
+import 'package:profili_pk/state/cover_service.dart';
 import 'package:profili_pk/core/update.dart';
 
 const highPower = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';
@@ -18,6 +20,7 @@ class Rig {
     FakeWorld? world,
     bool listen = true,
     UpdateNetwork? net,
+    CoverNetwork? coverNet,
     DateTime Function()? clock,
     Future<void> Function(String, List<String>)? launch,
   })
@@ -36,6 +39,7 @@ class Rig {
       exePath: r'C:\App\profili_pk.exe',
       sleep: (_) async {},
       updateNetwork: net ?? NoNet(),
+      coverNetwork: coverNet ?? FakeCoverNet(),
       updateRoot: Directory(this.dir.path).createTempSync('upd_root'),
       clock: clock,
       launchInstaller: launch,
@@ -108,3 +112,21 @@ class NoNet implements UpdateNetwork {
   @override
   Future<void> download(Uri url, File dest, void Function(int, int) onProgress) async {}
 }
+
+/// Сеть обложек для тестов: адрес -> байты; нет адреса — ошибка.
+class FakeCoverNet implements CoverNetwork {
+  FakeCoverNet([Map<String, List<int>>? data]) : data = data ?? {};
+  final Map<String, List<int>> data;
+  final requested = <Uri>[];
+  @override
+  Future<Uint8List> getBytes(Uri url, int maxBytes) async {
+    requested.add(url);
+    final b = data[url.toString()];
+    if (b == null) throw CoverException('нет');
+    return Uint8List.fromList(b);
+  }
+}
+
+/// Минимальные «картинки» с правильной сигнатурой.
+List<int> fakeJpeg([int extra = 20]) => [0xFF, 0xD8, 0xFF, 0xE0, ...List.filled(extra, 1)];
+List<int> fakePng() => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
