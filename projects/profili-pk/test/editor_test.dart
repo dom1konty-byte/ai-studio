@@ -38,11 +38,12 @@ void main() {
     await t.pump();
     await t.tap(find.byType(Switch).at(5));
     await t.pump();
-    await t.runAsync(() async {
-      await t.tap(find.text('Сохранить'));
-      await until(() => rig.c.profiles.length == 2);
-      await Future<void>.delayed(const Duration(milliseconds: 100)); // запись файла закончилась
-    });
+    await t.runAsync(() => t.tap(find.text('Сохранить')));
+    // Запись файла на Windows медленнее: ждём, пока редактор реально закроется.
+    for (var i = 0; i < 100 && find.text('Сохранить').evaluate().isNotEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump();
+    }
     await t.pumpAndSettle();
     final p = rig.c.profiles.last;
     expect(p.name, 'Кино вечером');

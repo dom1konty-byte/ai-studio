@@ -49,7 +49,12 @@ class Rig {
 
   void close() {
     c.dispose();
-    dir.deleteSync(recursive: true);
+    // Своя временная папка; на Windows файл может быть ещё занят — не роняем тест.
+    try {
+      dir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // папку уберёт система
+    }
   }
 }
 
