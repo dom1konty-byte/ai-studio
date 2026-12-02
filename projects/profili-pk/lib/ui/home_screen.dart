@@ -5,6 +5,7 @@ import '../models/profile.dart';
 import '../models/group.dart';
 import '../state/app_controller.dart';
 import 'found_games_dialog.dart';
+import 'heavy_dialog.dart';
 import 'profile_editor.dart';
 import 'profile_tile.dart';
 import 'quick_sound.dart';
@@ -372,6 +373,12 @@ class _HomeScreenState extends State<HomeScreen> {
         else
           const Spacer(),
         QuickSound(controller: c),
+        IconButton(
+          key: const Key('home-heavy'),
+          tooltip: 'Что съедает компьютер',
+          onPressed: c.busy ? null : () => showHeavyManual(context, c),
+          icon: const Text('📊', style: TextStyle(fontSize: 20)),
+        ),
         if (c.isActive) ...[
           const SizedBox(width: 16),
         FilledButton(

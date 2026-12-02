@@ -63,10 +63,10 @@ void main() {
   testWidgets('сохранение нового профиля: название, питание, звук', (t) async {
     final rig = await _pump(t);
     await t.enterText(find.byType(TextField).first, 'Кино вечером');
-    // Порядок Switch: запуск, экран, питание, закрыть, приоритет, звук, открыть программы, «Не беспокоить».
+    // Порядок Switch: запуск, экран, питание, закрыть, тяжёлые программы, приоритет, звук, открыть программы, «Не беспокоить».
     await t.tap(find.byType(Switch).at(2));
     await t.pump();
-    await t.tap(find.byType(Switch).at(5));
+    await t.tap(find.byType(Switch).at(6));
     await t.pump();
     await t.runAsync(() => t.tap(find.text('Сохранить')));
     // Запись файла на Windows медленнее: ждём, пока редактор реально закроется.

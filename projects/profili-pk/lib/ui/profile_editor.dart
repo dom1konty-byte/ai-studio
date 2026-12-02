@@ -66,6 +66,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   AudioConfig? _audio;
   OpenAppsConfig? _openApps;
   bool _dnd = true;
+  bool _heavy = false;
 
   String? _nameErr;
   String? _hotkeyErr;
@@ -125,6 +126,8 @@ class _ProfileEditorState extends State<ProfileEditor> {
             _openApps = OpenAppsConfig(apps: [...a.apps], closeAfter: a.closeAfter);
           case DndHintConfig():
             _dnd = true;
+          case HeavyCloseConfig():
+            _heavy = true;
         }
       }
     }
@@ -182,6 +185,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
       if (_priority) const PriorityConfig(high: true),
       ?_audio,
       ?_openApps,
+      if (_heavy) const HeavyCloseConfig(),
       if (_dnd) const DndHintConfig(),
     ];
     if (_defaultsMode) {
@@ -365,6 +369,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 _displayCard(),
                 _powerCard(),
                 _closeCard(),
+                if (!_defaultsMode) _heavyCard(),
                 _priorityCard(),
                 _audioCard(),
                 _openAppsCard(),
@@ -882,6 +887,23 @@ class _ProfileEditorState extends State<ProfileEditor> {
       ),
     ]);
   }
+
+  // ---------- тяжёлые программы ----------
+
+  Widget _heavyCard() => _card(
+        id: 'heavy',
+        icon: '📊',
+        title: 'Закрыть тяжёлые программы перед игрой',
+        value: _heavy ? 'Спрашивать перед игрой' : 'Выключено',
+        on: _heavy,
+        onToggle: (v) => setState(() => _heavy = v),
+        body: const Text(
+            'Перед запуском игры программа покажет, какие программы больше всего грузят память и процессор. '
+            'Ты отмечаешь, что закрыть: они закрываются мягко, как кнопкой «×» (несохранённое может потеряться), '
+            'и запускаются снова после «Вернуть как было». Ничего не закроется без твоего выбора. '
+            'Работает только для профиля с игрой.',
+            style: TextStyle(fontSize: 12, color: Colors.white70)),
+      );
 
   // ---------- приоритет ----------
 

@@ -26,9 +26,10 @@ class FakeWorld {
   late final audio = FakeAudio(this);
   late final games = FakeGameLibrary();
   late final installed = FakeInstalledApps();
+  late final pcCheck = FakePcCheck();
 
   Platforms get platforms =>
-      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio, games: games, installed: installed);
+      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio, games: games, installed: installed, pcCheck: pcCheck);
 }
 
 class FakeDisplay implements DisplayApi {
@@ -86,6 +87,16 @@ class FakeProcess implements ProcessApi {
   /// pid процессов с окнами.
   final windowed = <int>{};
   final priorities = <int, bool>{};
+
+  /// Что вернёт measure().
+  var usages = <ProcUsage>[];
+  var measures = 0;
+
+  @override
+  Future<List<ProcUsage>> measure({Duration interval = const Duration(seconds: 1)}) async {
+    measures++;
+    return List.of(usages);
+  }
 
   /// Пока задан и не завершён — list() ждёт (имитация долгого применения).
   Completer<void>? gate;
@@ -270,4 +281,14 @@ class FakeFilePicker implements FilePickerApi {
   String? next;
   @override
   Future<String?> pickFile({required String label, required List<String> extensions}) async => next;
+}
+
+class FakePcCheck implements PcCheckApi {
+  var raw = const PcCheckRaw();
+  var reads = 0;
+  @override
+  PcCheckRaw read() {
+    reads++;
+    return raw;
+  }
 }

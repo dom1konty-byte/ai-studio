@@ -3,6 +3,7 @@ import 'audio.dart';
 import 'display.dart';
 import 'games.dart';
 import 'installed.dart';
+import 'pc_check.dart';
 import 'power.dart';
 import 'process.dart';
 import 'shell.dart';
@@ -18,4 +19,5 @@ Platforms windowsPlatforms() => Platforms(
       audio: WinAudio(),
       games: WinGameLibrary(),
       installed: WinInstalledApps(),
+      pcCheck: WinPcCheck(),
     );

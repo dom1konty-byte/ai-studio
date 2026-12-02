@@ -89,7 +89,9 @@ class ProfileRunner {
   /// Журнал, оставшийся после сбоя (при старте программы).
   Future<Session?> pendingSession() async => _session ?? await journal.load();
 
-  Future<RunReport> activate(Profile profile) => _locked(() async {
+  /// [extraClose] — программы, которые пользователь выбрал в окне «Что съедает компьютер»:
+  /// закрываются мягко и перезапускаются после игры (через общий список в журнале сессии).
+  Future<RunReport> activate(Profile profile, {List<AppEntry> extraClose = const []}) => _locked(() async {
         final report = RunReport();
         if (_session != null || await journal.file.exists()) {
           final old = RunReport();
@@ -103,7 +105,8 @@ class ProfileRunner {
             profileId: profile.id, profileName: profile.name, autoRevert: profile.autoRevert);
         _session = session;
         _profile = profile;
-        session.sharedClose = profile.closeShared ? List.of(sharedClose?.call() ?? const <AppEntry>[]) : const [];
+        final shared = profile.closeShared ? List.of(sharedClose?.call() ?? const <AppEntry>[]) : <AppEntry>[];
+        session.sharedClose = extraClose.isEmpty ? shared : mergeCloseApps(shared, extraClose);
         await journal.save(session);
 
         final close = effectiveClose(profile, snapshot: session.sharedClose);

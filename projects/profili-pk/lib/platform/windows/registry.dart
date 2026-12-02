@@ -31,6 +31,7 @@ const _keyRead = 0x20019;
 const _keyWrite = 0x20006;
 const _regSz = 1;
 const _regExpandSz = 2;
+const _regDword = 4;
 
 class WinReg {
   static final DynamicLibrary _adv = DynamicLibrary.open('advapi32.dll');
@@ -100,6 +101,33 @@ class WinReg {
       calloc.free(key);
       calloc.free(type);
       calloc.free(size);
+    }
+  }
+
+  /// REG_DWORD (только чтение). Нет ключа, значения или доступа -> null.
+  static int? readDword(int hive, String sub, String name) {
+    final s = sub.toNativeUtf16();
+    final n = name.toNativeUtf16();
+    final key = calloc<IntPtr>();
+    final type = calloc<Uint32>();
+    final size = calloc<Uint32>()..value = 4;
+    final buf = calloc<Uint32>();
+    try {
+      if (_open(hive, s, 0, _keyRead, key) != 0) return null;
+      try {
+        if (_query(key.value, n, nullptr, type, buf.cast<Uint8>(), size) != 0) return null;
+        if (type.value != _regDword || size.value != 4) return null;
+        return buf.value;
+      } finally {
+        _close(key.value);
+      }
+    } finally {
+      calloc.free(s);
+      calloc.free(n);
+      calloc.free(key);
+      calloc.free(type);
+      calloc.free(size);
+      calloc.free(buf);
     }
   }
 

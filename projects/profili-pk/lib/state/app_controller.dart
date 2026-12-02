@@ -20,7 +20,10 @@ import '../platform/apis.dart';
 import '../platform/game_scan.dart';
 import '../platform/installed_apps.dart';
 import '../platform/proc_match.dart' show normPath;
-import '../actions/close_apps_action.dart' show isProtectedProc;
+import '../actions/close_apps_action.dart' show CloseAppsAction, isProtectedProc;
+import '../core/pc_checks.dart';
+import '../platform/heavy_apps.dart';
+import '../platform/open_whitelist.dart';
 import '../platform/safe_paths.dart';
 import '../platform/steam_parser.dart' show isSafeSteamId;
 import '../core/update.dart';
@@ -60,6 +63,13 @@ class ErrorsRequest extends UiRequest {
 
   /// Интерфейс завершает, когда пользователь закрыл окно со списком.
   final done = Completer<void>();
+}
+
+/// «Что съедает компьютер» перед игрой: ответ — выбранные программы или null («Играть так»).
+class HeavyAppsRequest extends UiRequest {
+  HeavyAppsRequest(this.apps);
+  final List<HeavyApp> apps;
+  final answer = Completer<List<HeavyApp>?>();
 }
 
 /// Короткое сообщение (SnackBar).
@@ -165,6 +175,7 @@ class AppController extends ChangeNotifier {
     this.launchInstaller,
     this.migrateWork = true,
   })  : _dir = dataDir,
+        _sleepFn = sleep ?? ((d) => Future<void>.delayed(d)),
         updateNetwork = updateNetwork ?? HttpUpdateNetwork(version: appVersion),
         updateRoot = updateRoot ?? Directory.systemTemp,
         _clock = clock ?? DateTime.now,
@@ -189,6 +200,7 @@ class AppController extends ChangeNotifier {
   int coverRev = 0;
   final ProfileRunner runner;
   final Directory _dir;
+  final Sleeper _sleepFn;
   final UpdateNetwork updateNetwork;
 
   /// Где создаётся своя подпапка для скачанного установщика (по умолчанию — временная папка).
@@ -211,6 +223,9 @@ class AppController extends ChangeNotifier {
 
   /// Показать окно из трея перед вопросом или списком ошибок. Задаёт main; в тестах подменяется.
   Future<void> Function()? showWindow;
+
+  /// Сколько ждать ответа в окне «Что съедает компьютер» (потом «Играть так»).
+  Duration heavyTimeout = const Duration(seconds: 30);
 
   /// Настройки и профили загружены (init завершил чтение).
   bool loaded = false;
@@ -296,6 +311,8 @@ class AppController extends ChangeNotifier {
         if (!r.answer.isCompleted) r.answer.complete(false);
       case ErrorsRequest():
         if (!r.done.isCompleted) r.done.complete();
+      case HeavyAppsRequest():
+        if (!r.answer.isCompleted) r.answer.complete(null);
       case InfoRequest():
         break;
     }
@@ -1071,7 +1088,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       _stopWatcher();
-      final report = await runner.activate(p);
+      final extra = _wantsHeavy(p) ? await _askHeavy(p) : const <AppEntry>[];
+      final report = await runner.activate(p, extraClose: extra);
       _showReport('«${p.name}»: что не получилось', report);
       _checkCorruptJournal();
       _startWatcher();
@@ -1091,6 +1109,80 @@ class AppController extends ChangeNotifier {
       _revertAfterActivate = false;
       await revert();
     }
+  }
+
+  // ---------- что съедает компьютер ----------
+
+  /// Замер программ с окнами и топ-5. [excludeGame] — не показывать игру этого профиля.
+  Future<List<HeavyApp>> measureHeavy({Profile? excludeGame}) async {
+    try {
+      final usage = await platforms.process.measure();
+      final win = platforms.process.windowPids();
+      final l = excludeGame?.launch;
+      final t = l == null ? null : GameTarget.fromLaunch(l, platforms.steam);
+      return buildHeavyList(usage, win, game: (t == null || t.isEmpty) ? null : t.matches);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Перед игрой: окно со списком. Возвращает программы для мягкого закрытия (с перезапуском после игры).
+  bool _wantsHeavy(Profile p) => p.launch != null && p.actions.any((a) => a is HeavyCloseConfig);
+
+  Future<List<AppEntry>> _askHeavy(Profile p) async {
+    try {
+      final apps = await measureHeavy(excludeGame: p);
+      if (apps.isEmpty || _disposed) return const [];
+      final req = HeavyAppsRequest(apps);
+      _emit(req);
+      final timer = Timer(heavyTimeout, () {
+        if (!req.answer.isCompleted) req.answer.complete(null);
+      });
+      final chosen = await req.answer.future;
+      timer.cancel();
+      return [for (final a in chosen ?? const <HeavyApp>[]) a.entry];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Вручную (без игры): мягко закрыть выбранные. Без перезапуска.
+  Future<void> closeHeavyNow(List<HeavyApp> apps) async {
+    if (apps.isEmpty || busy) return;
+    await busyAction(() async {
+      final action = CloseAppsAction(
+          CloseAppsConfig(apps: [for (final a in apps) a.entry]), platforms.process, platforms.shell, _sleepFn);
+      await action.apply(await action.capture());
+    });
+  }
+
+  // ---------- проверка ПК и открытие страниц ----------
+
+  /// Все 8 проверок (только чтение).
+  List<CheckResult> runPcCheck() {
+    PcCheckRaw raw;
+    try {
+      raw = platforms.pcCheck?.read() ?? const PcCheckRaw();
+    } catch (_) {
+      raw = const PcCheckRaw();
+    }
+    DisplayMode? cur;
+    var modes = <DisplayMode>[];
+    try {
+      final dev = platforms.display.primaryDevice();
+      if (dev != null) {
+        cur = platforms.display.current(dev);
+        modes = platforms.display.supported(dev);
+      }
+    } catch (_) {}
+    String? guid;
+    String? name;
+    try {
+      guid = platforms.power.activeScheme();
+      name = platforms.power.schemes().where((s) => s.guid.toLowerCase() == guid?.toLowerCase()).firstOrNull?.name;
+    } catch (_) {}
+    return runPcChecks(
+        raw: raw, currentMode: cur, modes: modes, powerGuid: guid, powerName: name, now: _clock());
   }
 
   void _stopWatcher() {
@@ -1351,8 +1443,14 @@ class AppController extends ChangeNotifier {
     platforms.shell.open('explorer.exe', args: '"${_dir.path}"');
   }
 
+  /// Только страницы из белого списка.
   void openSettingsPage(String uri) {
-    if (uri.startsWith('ms-settings:')) platforms.shell.open(uri);
+    if (isAllowedSettingsPage(uri)) platforms.shell.open(uri);
+  }
+
+  /// Только сайты производителей из белого списка.
+  void openWebPage(String url) {
+    if (isAllowedWebPage(url)) platforms.shell.open(url);
   }
 
   // После dispose асинхронные хвосты операций не должны падать.

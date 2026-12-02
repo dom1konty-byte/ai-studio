@@ -4,7 +4,9 @@ import 'package:path/path.dart' as p;
 import '../core/update.dart';
 import '../state/app_controller.dart';
 import 'close_picker_dialog.dart';
+import 'heavy_dialog.dart';
 import 'hotkey_field.dart';
+import 'pc_check_screen.dart';
 import 'update_ui.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -118,6 +120,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 24),
               _closeAll(),
+              const SizedBox(height: 24),
+              const Text('Для игр', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 12, runSpacing: 8, children: [
+                OutlinedButton.icon(
+                  key: const Key('open-heavy'),
+                  onPressed: c.busy ? null : () => showHeavyManual(context, c),
+                  icon: const Text('📊'),
+                  label: const Text('Что съедает компьютер'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('open-pc-check'),
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => PcCheckScreen(controller: c))),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Проверить ПК для игр'),
+                ),
+              ]),
               const SizedBox(height: 24),
               const Text('Не беспокоить', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),

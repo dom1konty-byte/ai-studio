@@ -61,6 +61,8 @@ sealed class ActionConfig {
         return OpenAppsConfig.fromJson(j);
       case 'dnd':
         return const DndHintConfig();
+      case 'heavyClose':
+        return const HeavyCloseConfig();
     }
     return null;
   }
@@ -211,6 +213,18 @@ class DndHintConfig extends ActionConfig {
 
   @override
   Map<String, dynamic> toJson() => {'type': type};
+}
+
+/// «Закрыть тяжёлые программы перед игрой» (режим «спрашивать»): сам по себе ничего не делает,
+/// перед запуском игры показывается окно «Что съедает компьютер». Есть в списке = включено.
+class HeavyCloseConfig extends ActionConfig {
+  const HeavyCloseConfig();
+
+  @override
+  String get type => 'heavyClose';
+
+  @override
+  Map<String, dynamic> toJson() => {'type': type, 'mode': 'ask'};
 }
 
 /// Одна запись «Открыть программы»: exe — путь, store — AUMID, url — https-адрес.

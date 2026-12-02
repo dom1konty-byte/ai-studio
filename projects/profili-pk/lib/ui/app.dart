@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_controller.dart';
+import 'heavy_dialog.dart';
 import 'home_screen.dart';
 import 'theme.dart';
 
@@ -117,6 +118,15 @@ class _ProfiliAppState extends State<ProfiliApp> {
           ),
         );
         if (!r.done.isCompleted) r.done.complete();
+      case HeavyAppsRequest():
+        final res = await showHeavyDialog(ctx,
+            load: Future.value(r.apps),
+            yes: 'Закрыть и играть',
+            no: 'Играть так',
+            closeWhen: r.answer.future,
+            note: 'Закрываются мягко, как кнопкой «×» (несохранённое может потеряться). '
+                'После игры запустятся снова.');
+        if (!r.answer.isCompleted) r.answer.complete(res);
       case RecoverRequest():
         r.answer.complete(await _yesNo(ctx,
             title: 'Профиль не был отменён',
@@ -148,6 +158,8 @@ class _ProfiliAppState extends State<ProfiliApp> {
         if (!r.answer.isCompleted) r.answer.complete(false);
       case ErrorsRequest():
         if (!r.done.isCompleted) r.done.complete();
+      case HeavyAppsRequest():
+        if (!r.answer.isCompleted) r.answer.complete(null);
       case InfoRequest():
         break;
     }

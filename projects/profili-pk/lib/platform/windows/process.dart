@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:ffi';
+import 'dart:io' show Platform;
 
 import 'package:ffi/ffi.dart';
 
@@ -59,6 +61,11 @@ typedef _LongD = int Function(int, int);
 typedef _PostN = Int32 Function(IntPtr, Uint32, IntPtr, IntPtr);
 typedef _PostD = int Function(int, int, int, int);
 
+typedef _TimesN = Int32 Function(IntPtr, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>);
+typedef _TimesD = int Function(int, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>);
+typedef _MemN = Int32 Function(IntPtr, Pointer<Uint64>, Uint32);
+typedef _MemD = int Function(int, Pointer<Uint64>, int);
+
 const _th32csSnapProcess = 0x2;
 const _processQueryLimited = 0x1000;
 const _processSetInformation = 0x200;
@@ -80,6 +87,8 @@ final _close = _k.lookupFunction<_CloseN, _CloseD>('CloseHandle');
 final _image = _k.lookupFunction<_ImgN, _ImgD>('QueryFullProcessImageNameW');
 final _term = _k.lookupFunction<_TermN, _TermD>('TerminateProcess');
 final _setPrio = _k.lookupFunction<_PrioN, _PrioD>('SetPriorityClass');
+final _times = _k.lookupFunction<_TimesN, _TimesD>('GetProcessTimes');
+final _memInfo = _k.lookupFunction<_MemN, _MemD>('K32GetProcessMemoryInfo');
 final _enumWindows = _u.lookupFunction<_EnumN, _EnumD>('EnumWindows');
 final _winPid = _u.lookupFunction<_WinPidN, _WinPidD>('GetWindowThreadProcessId');
 final _visible = _u.lookupFunction<_VisibleN, _VisibleD>('IsWindowVisible');
@@ -171,6 +180,49 @@ class WinProcess implements ProcessApi {
     } finally {
       _close(snap);
       calloc.free(entry);
+    }
+    return res;
+  }
+
+  // Время процессора (ядро + пользователь, 100 нс) и рабочий набор; null = нет доступа.
+  (int, int)? _sample(int pid) {
+    final h = _open(_processQueryLimited, 0, pid);
+    if (h == 0) return null;
+    final t = calloc<Uint64>(4);
+    // PROCESS_MEMORY_COUNTERS (64 бита): 72 байта, WorkingSetSize на смещении 16.
+    final m = calloc<Uint64>(10);
+    try {
+      if (_times(h, t, t + 1, t + 2, t + 3) == 0) return null;
+      m.cast<Uint32>().value = 72;
+      if (_memInfo(h, m, 72) == 0) return null;
+      return (t[2] + t[3], m[2]);
+    } finally {
+      calloc.free(t);
+      calloc.free(m);
+      _close(h);
+    }
+  }
+
+  @override
+  Future<List<ProcUsage>> measure({Duration interval = const Duration(seconds: 1)}) async {
+    final procs = await list();
+    final first = <int, (int, int)>{};
+    final started = DateTime.now();
+    for (final p in procs) {
+      final s = _sample(p.pid);
+      if (s != null) first[p.pid] = s;
+    }
+    await Future<void>.delayed(interval);
+    final wall = DateTime.now().difference(started).inMicroseconds * 10; // в единицах по 100 нс
+    final cores = Platform.numberOfProcessors < 1 ? 1 : Platform.numberOfProcessors;
+    final res = <ProcUsage>[];
+    for (final p in procs) {
+      final a = first[p.pid];
+      if (a == null) continue;
+      final b = _sample(p.pid);
+      if (b == null) continue;
+      final cpu = wall <= 0 ? 0.0 : ((b.$1 - a.$1) / wall / cores * 100).clamp(0.0, 100.0);
+      res.add(ProcUsage(pid: p.pid, name: p.name, path: p.path, memBytes: b.$2, cpuPercent: cpu));
     }
     return res;
   }

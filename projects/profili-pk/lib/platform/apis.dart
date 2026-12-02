@@ -42,8 +42,27 @@ class ProcInfo {
   final String path;
 }
 
+/// Замер процесса: рабочий набор памяти и загрузка процессора (% от всего процессора).
+class ProcUsage {
+  const ProcUsage({
+    required this.pid,
+    required this.name,
+    this.path = '',
+    this.memBytes = 0,
+    this.cpuPercent = 0,
+  });
+  final int pid;
+  final String name;
+  final String path;
+  final int memBytes;
+  final double cpuPercent;
+}
+
 abstract class ProcessApi {
   Future<List<ProcInfo>> list();
+
+  /// Память и процессор по процессам: два замера времени с интервалом [interval]. Без прав на процесс — пропуск.
+  Future<List<ProcUsage>> measure({Duration interval = const Duration(seconds: 1)});
 
   /// WM_CLOSE видимым окнам этих процессов (один проход по окнам). Сколько окон получили сообщение.
   int requestClose(Iterable<int> pids);
@@ -115,6 +134,41 @@ abstract class FilePickerApi {
   Future<String?> pickFile({required String label, required List<String> extensions});
 }
 
+/// Сырые значения для «Проверки ПК для игр» (только чтение). null = не удалось прочитать.
+class PcCheckRaw {
+  const PcCheckRaw({
+    this.gameMode,
+    this.gameDvrEnabled,
+    this.appCaptureEnabled,
+    this.hwSchMode,
+    this.gpuPrefs,
+    this.driverDate,
+    this.driverProvider,
+    this.driverDesc,
+    this.diskFree,
+    this.diskTotal,
+  });
+
+  /// HKCU\Software\Microsoft\GameBar AutoGameModeEnabled (нет значения = null = включён по умолчанию).
+  final int? gameMode;
+  final int? gameDvrEnabled;
+  final int? appCaptureEnabled;
+  final int? hwSchMode;
+
+  /// DirectXUserGlobalSettings.
+  final String? gpuPrefs;
+  final String? driverDate;
+  final String? driverProvider;
+  final String? driverDesc;
+  final int? diskFree;
+  final int? diskTotal;
+}
+
+/// Чтение реестра и диска для проверки ПК. Только чтение, только заранее известные ключи.
+abstract class PcCheckApi {
+  PcCheckRaw read();
+}
+
 class Platforms {
   const Platforms({
     required this.display,
@@ -125,6 +179,7 @@ class Platforms {
     required this.audio,
     required this.games,
     required this.installed,
+    this.pcCheck,
   });
   final DisplayApi display;
   final PowerApi power;
@@ -134,4 +189,5 @@ class Platforms {
   final AudioApi audio;
   final GameLibraryApi games;
   final InstalledAppsApi installed;
+  final PcCheckApi? pcCheck;
 }

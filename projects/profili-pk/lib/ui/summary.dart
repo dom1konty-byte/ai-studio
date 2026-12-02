@@ -28,6 +28,8 @@ String profileSummary(Profile p, Platforms pl) {
         if (a.apps.isNotEmpty) parts.add('Открыть: ${a.apps.length}');
       case DndHintConfig():
         break;
+      case HeavyCloseConfig():
+        parts.add('Тяжёлые программы');
     }
   }
   return parts.isEmpty ? 'Без действий' : parts.join(' · ');

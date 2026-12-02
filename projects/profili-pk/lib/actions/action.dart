@@ -29,6 +29,7 @@ int? actionOrder(ActionConfig c) => switch (c) {
       LaunchConfig() => 5,
       PriorityConfig() => null,
       DndHintConfig() => null,
+      HeavyCloseConfig() => null,
     };
 
 ProfileAction? buildAction(ActionConfig c, Platforms pl, Sleeper sleep) => switch (c) {
@@ -40,4 +41,5 @@ ProfileAction? buildAction(ActionConfig c, Platforms pl, Sleeper sleep) => switc
       LaunchConfig() => LaunchAction(c, pl.shell),
       PriorityConfig() => null,
       DndHintConfig() => null,
+      HeavyCloseConfig() => null,
     };
