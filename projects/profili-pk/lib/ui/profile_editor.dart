@@ -1036,6 +1036,14 @@ class _ProfileEditorState extends State<ProfileEditor> {
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Уже запущенные программы второй раз не открываются. Сайты откроются отдельным окном браузера и закроются по «Вернуть как было».',
                   style: TextStyle(fontSize: 12, color: Colors.white70)),
+              if (o.apps.any((e) => e.kind == OpenKind.url))
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text(
+                      'Если сайты дублируются — в Chrome выключи «Продолжить с того же места» (Настройки → При запуске).',
+                      key: Key('open-dup-hint'),
+                      style: TextStyle(fontSize: 12, color: Colors.white70)),
+                ),
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (var i = 0; i < o.apps.length; i++)

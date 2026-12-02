@@ -35,6 +35,11 @@ class OpenAppsAction implements ProfileAction {
         OpenKind.exe => e.target,
       };
 
+  /// Ждём исчезновения окна сайтов: до 3 с; затем пауза, пока браузер сохранит сессию.
+  static const goneSteps = 15;
+  static const goneStep = Duration(milliseconds: 200);
+  static const sessionPause = Duration(milliseconds: 1500);
+
   /// Ждём новое окно браузера: до 5 с (25 проверок по 0,2 с).
   static const winSteps = 25;
   static const winStep = Duration(milliseconds: 200);
@@ -87,8 +92,32 @@ class OpenAppsAction implements ProfileAction {
         errors.add('$label: не открылась');
       }
     }
-    if (urls.isNotEmpty) await _openSites(urls, before, errors);
+    if (urls.isNotEmpty) {
+      await _prepareBrowser(launched, already);
+      await _openSites(urls, before, errors);
+    }
     if (errors.isNotEmpty) throw StateError(errors.join('; '));
+  }
+
+  /// Окно сайтов не должно быть единственным окном браузера: сначала поднимаем сам браузер
+  /// (из списка или без адресов, если он не запущен) и ждём его окно до 5 с.
+  Future<void> _prepareBrowser(List<OpenEntry> launched, Set<String> already) async {
+    final w = windows;
+    if (w == null || browser == null) return;
+    final b = detectBrowser(browser!, env: envOverride);
+    if (b == null || browserArgs(b.kind, const ['https://x.example/']) == null) return;
+    final inList = cfg.apps.any((e) => e.kind == OpenKind.exe && sameExe(e.target, b.path));
+    if (inList) {
+      // Запущен ли он нами сейчас — ждём окно; уже был запущен — ничего не нужно.
+      if (!launched.any((e) => sameExe(e.target, b.path))) return;
+    } else {
+      if (w.topWindows().any((x) => sameExe(x.path, b.path))) return;
+      if (!shell.open(b.path)) return;
+    }
+    for (var i = 0; i < winSteps; i++) {
+      if (w.topWindows().any((x) => sameExe(x.path, b.path))) return;
+      await sleep(winStep);
+    }
   }
 
   /// Все сайты одним новым окном браузера по умолчанию; окно запоминаем в [before]['siteWindow'].
@@ -196,11 +225,14 @@ class OpenAppsAction implements ProfileAction {
   @override
   Future<void> revert(Snapshot before) async {
     final site = _siteWindow(before);
-    // Сам браузер в списке «закрыть после»: закроется целиком, отдельное окно не нужно.
-    final browserClosed = site != null &&
-        cfg.closeAfter &&
-        cfg.apps.any((e) => e.kind == OpenKind.exe && sameExe(e.target, site.path));
-    if (site != null && !browserClosed) windows!.close(site.hwnd);
+    if (site != null) {
+      // Всегда сначала наше окно сайтов: браузер сохранит сессию без этих вкладок.
+      windows!.close(site.hwnd);
+      for (var i = 0; i < goneSteps && windows!.info(site.hwnd) != null; i++) {
+        await sleep(goneStep);
+      }
+      if (cfg.closeAfter) await sleep(sessionPause);
+    }
     if (!cfg.closeAfter) return;
     final keep = {for (final k in (before['keep'] as List?) ?? const []) normPath('$k')};
     final targets = _targets(await proc.list(), keep);
