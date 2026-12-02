@@ -2,6 +2,8 @@ import 'dart:io' as io;
 
 import 'package:path/path.dart' as p;
 
+import '../models/action_config.dart';
+
 // Проверки путей из недоверенных мест: профиль, журнал, .url.
 
 /// Интерпретаторы и «живые» утилиты: запускать их из профиля нельзя.
@@ -67,4 +69,30 @@ String? urlShortcutError(String? text) {
   if (url == null) return 'В файле .url нет адреса';
   if (steamUrlPattern.hasMatch(url) || epicUrlPattern.hasMatch(url)) return null;
   return 'Ярлык .url разрешён только для Steam и Epic';
+}
+
+final aumidPattern = RegExp(r'^[A-Za-z0-9._-]{1,128}![A-Za-z0-9._-]{1,128}$');
+
+/// Адрес сайта для «Открыть программы»: только https, без логина, до 2048 символов. Текст ошибки или null.
+String? openUrlError(String url) {
+  if (url.isEmpty) return 'пустой адрес';
+  if (url.length > 2048) return 'адрес длиннее 2048 символов';
+  if (RegExp(r'[\s\x00-\x1f"<>^`{|}\\]').hasMatch(url)) return 'в адресе недопустимые символы';
+  final u = Uri.tryParse(url);
+  if (u == null || u.scheme.toLowerCase() != 'https') return 'только https://';
+  if (u.host.isEmpty || !u.host.contains('.')) return 'нет имени сайта';
+  if (u.userInfo.isNotEmpty) return 'логин в адресе не разрешён';
+  return null;
+}
+
+/// Проверка записи «Открыть программы»: текст ошибки или null.
+String? openEntryError(OpenEntry e, {Map<String, String>? env}) {
+  switch (e.kind) {
+    case OpenKind.exe:
+      return relaunchPathError(e.target, env: env);
+    case OpenKind.store:
+      return aumidPattern.hasMatch(e.target) ? null : 'неверный код приложения Store';
+    case OpenKind.url:
+      return openUrlError(e.target);
+  }
 }

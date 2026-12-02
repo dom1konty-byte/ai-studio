@@ -135,10 +135,14 @@ class FakeShell implements ShellApi {
   /// Содержимое файлов (.url) по пути.
   final texts = <String, String>{};
 
+  /// Вызывается при каждом открытии (тест может «запустить процесс»).
+  void Function(String target)? onOpen;
+
   @override
   bool open(String target, {String args = '', String workDir = ''}) {
     w.hit('shell.open');
     opened.add(args.isEmpty ? target : '$target $args');
+    onOpen?.call(target);
     return true;
   }
 

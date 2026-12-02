@@ -9,9 +9,12 @@ import '../models/group.dart';
 import '../models/profile.dart';
 import '../models/templates.dart';
 import '../platform/apis.dart';
+import '../platform/proc_match.dart' show normPath;
 import '../platform/safe_paths.dart';
 import '../state/app_controller.dart';
 import '../state/cover_service.dart';
+import '../platform/installed_apps.dart';
+import 'app_picker_dialog.dart';
 import 'cover_picker.dart';
 import 'hotkey_field.dart';
 import 'theme.dart';
@@ -61,6 +64,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   List<AppEntry>? _close;
   bool _priority = false;
   AudioConfig? _audio;
+  OpenAppsConfig? _openApps;
   bool _dnd = true;
 
   String? _nameErr;
@@ -117,6 +121,8 @@ class _ProfileEditorState extends State<ProfileEditor> {
             _priority = a.high;
           case AudioConfig():
             _audio = a;
+          case OpenAppsConfig():
+            _openApps = OpenAppsConfig(apps: [...a.apps], closeAfter: a.closeAfter);
           case DndHintConfig():
             _dnd = true;
         }
@@ -175,6 +181,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
       if (_close != null) CloseAppsConfig(apps: _close!),
       if (_priority) const PriorityConfig(high: true),
       ?_audio,
+      ?_openApps,
       if (_dnd) const DndHintConfig(),
     ];
     if (_defaultsMode) {
@@ -360,6 +367,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 _closeCard(),
                 _priorityCard(),
                 _audioCard(),
+                _openAppsCard(),
                 _dndCard(),
                 if (!_defaultsMode) _closeSharedSwitch(),
                 const SizedBox(height: 24),
@@ -916,18 +924,13 @@ class _ProfileEditorState extends State<ProfileEditor> {
       body: a == null
           ? const SizedBox.shrink()
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              DropdownButtonFormField<String>(
-                key: ValueKey('dev-${a.deviceId}'),
-                isExpanded: true,
-                initialValue: devs.any((d) => d.id == a.deviceId) ? a.deviceId : '',
-                decoration: const InputDecoration(labelText: 'Устройство вывода'),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('Не менять')),
-                  for (final d in devs) DropdownMenuItem(value: d.id, child: Text(d.name)),
-                ],
-                onChanged: (v) =>
-                    setState(() => _audio = AudioConfig(deviceId: v ?? '', volume: a.volume, mute: a.mute)),
-              ),
+              const Text('Устройство вывода', style: TextStyle(fontSize: 12, color: Colors.white70)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                _deviceButton('', 'Не менять', a),
+                for (final d in devs) _deviceButton(d.id, d.name, a),
+              ]),
+              const SizedBox(height: 8),
               CheckboxListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
@@ -952,6 +955,96 @@ class _ProfileEditorState extends State<ProfileEditor> {
                   ),
                   SizedBox(width: 48, child: Text('${a.volume}%')),
                 ]),
+            ]),
+    );
+  }
+
+  Widget _deviceButton(String id, String label, AudioConfig a) {
+    final sel = a.deviceId == id;
+    void pick() => setState(() => _audio = AudioConfig(deviceId: id, volume: a.volume, mute: a.mute));
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(120, 48)),
+      textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 15)),
+    );
+    final child = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(id.isEmpty ? Icons.block : Icons.volume_up, size: 20),
+      const SizedBox(width: 8),
+      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+    ]);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: sel
+          ? FilledButton(key: ValueKey('dev-btn-$id'), style: style, onPressed: pick, child: child)
+          : OutlinedButton(key: ValueKey('dev-btn-$id'), style: style, onPressed: pick, child: child),
+    );
+  }
+
+  // ---------- открыть программы ----------
+
+  Future<void> _addOpenApps() async {
+    final cur = _openApps ?? const OpenAppsConfig();
+    final taken = <String>{
+      for (final e in cur.apps)
+        if (e.kind == OpenKind.store) 'store:${e.target.toLowerCase()}' else if (e.kind == OpenKind.exe) normPath(e.target),
+    };
+    final r = await showAppPicker(context, c, mode: PickMode.open, taken: taken);
+    if (r == null || !mounted) return;
+    final add = [
+      for (final a in r.apps) openEntryOf(InstalledApp(name: a.name, path: a.path, aumid: a.aumid)),
+      ...r.sites,
+    ];
+    final list = [...cur.apps];
+    for (final e in add) {
+      if (!list.any((x) => x.kind == e.kind && x.target.toLowerCase() == e.target.toLowerCase())) list.add(e);
+    }
+    setState(() => _openApps = OpenAppsConfig(apps: list, closeAfter: cur.closeAfter));
+  }
+
+  Widget _openAppsCard() {
+    final o = _openApps;
+    return _card(
+      id: 'openApps',
+      icon: '🚀',
+      title: 'Открыть программы',
+      value: o == null ? 'Выключено' : (o.apps.isEmpty ? 'Список пуст' : '${o.apps.length} шт.'),
+      on: o != null,
+      onToggle: (v) => setState(() => _openApps = v ? const OpenAppsConfig() : null),
+      body: o == null
+          ? const SizedBox.shrink()
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Уже запущенные программы второй раз не открываются.',
+                  style: TextStyle(fontSize: 12, color: Colors.white70)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (var i = 0; i < o.apps.length; i++)
+                  InputChip(
+                    key: ValueKey('open-chip-$i'),
+                    avatar: Icon(o.apps[i].kind == OpenKind.url ? Icons.language : Icons.apps, size: 18),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: Text(o.apps[i].name.isEmpty ? o.apps[i].target : o.apps[i].name,
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    onDeleted: () => setState(() => _openApps =
+                        OpenAppsConfig(apps: [...o.apps]..removeAt(i), closeAfter: o.closeAfter)),
+                  ),
+                OutlinedButton.icon(
+                  key: const Key('open-add'),
+                  onPressed: _addOpenApps,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Добавить программы'),
+                ),
+              ]),
+              CheckboxListTile(
+                key: const Key('open-close-after'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('Закрыть их после «Вернуть как было»'),
+                subtitle: const Text('Закрываются мягко и только программы, которые открыла сама программа'),
+                value: o.closeAfter,
+                onChanged: (v) => setState(() => _openApps = OpenAppsConfig(apps: o.apps, closeAfter: v ?? false)),
+              ),
             ]),
     );
   }

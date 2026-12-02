@@ -9,7 +9,7 @@ import 'package:profili_pk/models/templates.dart';
 import 'support.dart';
 
 Future<Rig> _pump(WidgetTester t, {String? editId}) async {
-  t.view.physicalSize = const Size(1000, 1800);
+  t.view.physicalSize = const Size(1000, 2400);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   final rig = Rig(listen: false);
@@ -37,7 +37,7 @@ void main() {
   testWidgets('сохранение нового профиля: название, питание, звук', (t) async {
     final rig = await _pump(t);
     await t.enterText(find.byType(TextField).first, 'Кино вечером');
-    // Порядок Switch: запуск, экран, питание, закрыть, приоритет, звук, «Не беспокоить».
+    // Порядок Switch: запуск, экран, питание, закрыть, приоритет, звук, открыть программы, «Не беспокоить».
     await t.tap(find.byType(Switch).at(2));
     await t.pump();
     await t.tap(find.byType(Switch).at(5));

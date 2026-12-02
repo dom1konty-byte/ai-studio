@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 
 import '../actions/close_apps_action.dart';
+import '../models/action_config.dart';
 import 'apis.dart';
 import 'proc_match.dart';
 import 'safe_paths.dart';
@@ -8,11 +9,16 @@ import 'safe_paths.dart';
 // Установленные программы: чистая фильтрация и сортировка (без обращения к Windows).
 
 class InstalledApp {
-  const InstalledApp({required this.name, required this.path});
+  const InstalledApp({required this.name, this.path = '', this.aumid = ''});
   final String name;
 
-  /// Полный путь к exe.
+  /// Полный путь к exe (у приложений Store пусто).
   final String path;
+
+  /// Код приложения Microsoft Store («Пакет!Приложение»); у обычных программ пусто.
+  final String aumid;
+
+  bool get isStore => aumid.isNotEmpty;
 }
 
 /// Установленные программы (только чтение, без прав администратора).
@@ -23,16 +29,25 @@ abstract class InstalledAppsApi {
 
 /// Строка списка выбора: [running] = запущена сейчас.
 class PickApp {
-  const PickApp({required this.name, required this.path, this.running = false});
+  const PickApp({required this.name, this.path = '', this.aumid = '', this.running = false});
   final String name;
   final String path;
+  final String aumid;
   final bool running;
+
+  bool get isStore => aumid.isNotEmpty;
+
+  /// Ключ для выбора и дублей.
+  String get key => isStore ? 'store:${aumid.toLowerCase()}' : normPath(path);
 }
 
 final _badExe = RegExp(r'^(unins|uninstall|setup_uninstall)', caseSensitive: false);
 final _badName = RegExp(
     r'(удалить|удаление|uninstall|деинсталл|справка|справочн|руководство|\bhelp\b|\breadme\b|\bmanual\b|документация)',
     caseSensitive: false);
+
+/// Служебные приложения Windows в «Все приложения» (не для запуска из профиля).
+final _systemAumid = RegExp(r'^(windows\.|microsoft\.windows\.|microsoft\.aad|microsoft\.lockapp|microsoft\.xboxgamecallableui|microsoft\.creddialoghost|microsoft\.accountscontrol|microsoft\.ecapp|microsoft\.win32webviewhost|microsoft\.microsoftedgedevtoolsclient)', caseSensitive: false);
 
 String _exeBase(String path) => p.windows.basenameWithoutExtension(p.windows.basename(path.trim()));
 
@@ -51,6 +66,12 @@ List<InstalledApp> filterInstalled(Iterable<InstalledApp> raw, {Map<String, Stri
   final seen = <String>{};
   final res = <InstalledApp>[];
   for (final a in raw) {
+    if (a.isStore) {
+      final n = a.name.trim();
+      if (n.isEmpty || !aumidPattern.hasMatch(a.aumid) || _badName.hasMatch(n) || _systemAumid.hasMatch(a.aumid)) continue;
+      if (seen.add('store:${a.aumid.toLowerCase()}')) res.add(InstalledApp(name: n, aumid: a.aumid));
+      continue;
+    }
     final name = a.name.trim().isEmpty ? _exeBase(a.path) : a.name.trim();
     if (!isCandidate(name, a.path, env: env)) continue;
     if (!seen.add(normPath(a.path))) continue;
@@ -113,7 +134,8 @@ List<PickApp> arrangePick({
 }) {
   final map = <String, PickApp>{};
   for (final a in installed) {
-    map[normPath(a.path)] = PickApp(name: a.name, path: a.path);
+    final pa = PickApp(name: a.name, path: a.path, aumid: a.aumid);
+    map[pa.key] = pa;
   }
   for (final r in running) {
     if (r.path.isEmpty) continue;
@@ -128,11 +150,69 @@ List<PickApp> searchPick(List<PickApp> all, String query) {
   final q = query.trim().toLowerCase();
   final res = [
     for (final a in all)
-      if (q.isEmpty || a.name.toLowerCase().contains(q) || baseName(a.path).contains(q)) a,
+      if (q.isEmpty || a.name.toLowerCase().contains(q) || (!a.isStore && baseName(a.path).contains(q))) a,
   ];
   res.sort((a, b) {
     if (a.running != b.running) return a.running ? -1 : 1;
     return a.name.toLowerCase().compareTo(b.name.toLowerCase());
   });
+  return res;
+}
+
+
+/// Строка «Все приложения» (AppsFolder) -> приложение Store или exe; остальное (null) отбрасывается.
+/// [parsing] — относительное имя разбора: «Пакет!Приложение» у Store или полный путь у обычных программ.
+InstalledApp? parseAppsFolderEntry(String name, String parsing) {
+  var t = parsing.trim();
+  const prefix = 'shell:appsfolder\\';
+  if (t.toLowerCase().startsWith(prefix)) t = t.substring(prefix.length);
+  final n = name.trim();
+  if (n.isEmpty || t.isEmpty) return null;
+  if (aumidPattern.hasMatch(t)) return InstalledApp(name: n, aumid: t);
+  if (!t.contains('!') && p.windows.isAbsolute(t) && t.toLowerCase().endsWith('.exe')) {
+    return InstalledApp(name: n, path: t);
+  }
+  return null;
+}
+
+/// Подбор программы по имени для шаблона «Работа»: сначала точное совпадение, потом «начинается с», потом «содержит».
+/// [exclude] — слова, которых в имени быть не должно (например «Code» у «Claude»).
+InstalledApp? findByName(Iterable<InstalledApp> apps, String query, {Iterable<String> exclude = const []}) {
+  final q = query.toLowerCase();
+  final ex = [for (final e in exclude) e.toLowerCase()];
+  final list = [
+    for (final a in apps)
+      if (!ex.any(a.name.toLowerCase().contains)) a,
+  ];
+  for (final test in <bool Function(String)>[(n) => n == q, (n) => n.startsWith(q), (n) => n.contains(q)]) {
+    final hit = list.where((a) => test(a.name.toLowerCase())).toList()
+      ..sort((a, b) {
+        if (a.isStore != b.isStore) return a.isStore ? 1 : -1; // обычная программа надёжнее
+        return a.name.length.compareTo(b.name.length);
+      });
+    if (hit.isNotEmpty) return hit.first;
+  }
+  return null;
+}
+
+OpenEntry openEntryOf(InstalledApp a) => a.isStore
+    ? OpenEntry(name: a.name, kind: OpenKind.store, target: a.aumid)
+    : OpenEntry(name: a.name, kind: OpenKind.exe, target: a.path);
+
+/// Записи «Работы»: Chrome, Claude, ChatGPT, TradingView по установленным; нет программы — сайт (Chrome — пропуск).
+List<OpenEntry> workOpenEntries(Iterable<InstalledApp> apps) {
+  final res = <OpenEntry>[];
+  final chrome = findByName(apps, 'Google Chrome') ??
+      apps.where((a) => !a.isStore && baseName(a.path) == 'chrome.exe').firstOrNull;
+  if (chrome != null) res.add(openEntryOf(chrome));
+  final sites = [
+    ('Claude', 'https://claude.ai/', 'Claude'),
+    ('ChatGPT', 'https://chatgpt.com/', 'ChatGPT'),
+    ('TradingView', 'https://www.tradingview.com/', 'TradingView'),
+  ];
+  for (final (q, url, title) in sites) {
+    final a = findByName(apps, q);
+    res.add(a != null ? openEntryOf(a) : OpenEntry(name: title, kind: OpenKind.url, target: url));
+  }
   return res;
 }

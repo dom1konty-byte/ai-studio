@@ -85,6 +85,9 @@ List<InstalledApp> _scanBlocking() {
     raw.addAll(_shortcuts());
   } catch (_) {}
   try {
+    raw.addAll(_appsFolder());
+  } catch (_) {}
+  try {
     raw.addAll(_registry());
   } catch (_) {}
   return filterInstalled(raw);
@@ -177,6 +180,111 @@ void _walk(Directory d, int depth, List<String> out) {
       }
     }
   } catch (_) {}
+}
+
+// ---------- «Все приложения» (Store и обычные программы) ----------
+
+// FOLDERID_AppsFolder, BHID_EnumItems, IID_IShellItem, IID_IEnumShellItems.
+const _folderAppsFolder = '1e87508d-89c2-42f0-8a7e-645a0f50ca58';
+const _bhidEnumItems = '94f60519-2850-4924-aa5a-d15e84868039';
+const _iidShellItem = '43826d1e-e718-42ee-bc55-a1e261c37bfe';
+const _iidEnumShellItems = '70629033-e363-4a28-a567-0db78006e6d7';
+
+// SIGDN: NORMALDISPLAY = 0, PARENTRELATIVEPARSING = 0x80018001, DESKTOPABSOLUTEPARSING = 0x80028000.
+const _sigdnNormal = 0;
+const _sigdnRelParsing = 0x80018001;
+const _sigdnAbsParsing = 0x80028000;
+
+typedef _KnownItemN = Int32 Function(
+    Pointer<Uint8>, Uint32, Pointer<Void>, Pointer<Uint8>, Pointer<Pointer<Void>>);
+typedef _KnownItemD = int Function(Pointer<Uint8>, int, Pointer<Void>, Pointer<Uint8>, Pointer<Pointer<Void>>);
+// IShellItem::BindToHandler (слот 3).
+typedef _BindN = Int32 Function(
+    Pointer<Void>, Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Pointer<Void>>);
+typedef _BindD = int Function(
+    Pointer<Void>, Pointer<Void>, Pointer<Uint8>, Pointer<Uint8>, Pointer<Pointer<Void>>);
+// IShellItem::GetDisplayName (слот 5).
+typedef _DispN = Int32 Function(Pointer<Void>, Uint32, Pointer<Pointer<Utf16>>);
+typedef _DispD = int Function(Pointer<Void>, int, Pointer<Pointer<Utf16>>);
+// IEnumShellItems::Next (слот 3).
+typedef _NextN = Int32 Function(Pointer<Void>, Uint32, Pointer<Pointer<Void>>, Pointer<Uint32>);
+typedef _NextD = int Function(Pointer<Void>, int, Pointer<Pointer<Void>>, Pointer<Uint32>);
+typedef _FreeN = Void Function(Pointer<Void>);
+typedef _FreeD = void Function(Pointer<Void>);
+
+String? _displayName(Pointer<Void> item, int sigdn, Pointer<Pointer<Utf16>> out, _FreeD free) {
+  out.value = nullptr;
+  if (_slot<_DispN>(item, 5).asFunction<_DispD>()(item, sigdn, out) < 0) return null;
+  final ptr = out.value;
+  if (ptr == nullptr) return null;
+  try {
+    return ptr.toDartString();
+  } finally {
+    free(ptr.cast());
+  }
+}
+
+/// Перечисление папки «Все приложения»: Store по AUMID и обычные exe. Любая ошибка -> пустой список.
+List<InstalledApp> _appsFolder() {
+  final ole = DynamicLibrary.open('ole32.dll');
+  final hr = ole.lookupFunction<_CoInitN, _CoInitD>('CoInitializeEx')(nullptr, 2);
+  if (hr != 0 && hr != 1) return const [];
+  try {
+    return _appsFolderInited(ole);
+  } finally {
+    ole.lookupFunction<_CoUninitN, _CoUninitD>('CoUninitialize')();
+  }
+}
+
+List<InstalledApp> _appsFolderInited(DynamicLibrary ole) {
+  final known = DynamicLibrary.open('shell32.dll').lookupFunction<_KnownItemN, _KnownItemD>('SHGetKnownFolderItem');
+  final free = ole.lookupFunction<_FreeN, _FreeD>('CoTaskMemFree');
+  final folderId = _guid(_folderAppsFolder), iidItem = _guid(_iidShellItem);
+  final bhid = _guid(_bhidEnumItems), iidEnum = _guid(_iidEnumShellItems);
+  final folderOut = calloc<Pointer<Void>>(), enumOut = calloc<Pointer<Void>>();
+  final itemOut = calloc<Pointer<Void>>(), fetched = calloc<Uint32>();
+  final strOut = calloc<Pointer<Utf16>>();
+  final res = <InstalledApp>[];
+  Pointer<Void> folder = nullptr, en = nullptr;
+  try {
+    if (known(folderId, 0, nullptr, iidItem, folderOut) < 0) return res;
+    folder = folderOut.value;
+    if (folder == nullptr) return res;
+    if (_slot<_BindN>(folder, 3).asFunction<_BindD>()(folder, nullptr, bhid, iidEnum, enumOut) < 0) return res;
+    en = enumOut.value;
+    if (en == nullptr) return res;
+    final next = _slot<_NextN>(en, 3).asFunction<_NextD>();
+    for (var i = 0; i < 4000; i++) {
+      fetched.value = 0;
+      itemOut.value = nullptr;
+      if (next(en, 1, itemOut, fetched) != 0 || fetched.value == 0) break; // S_FALSE = конец
+      final item = itemOut.value;
+      if (item == nullptr) break;
+      try {
+        final name = _displayName(item, _sigdnNormal, strOut, free);
+        final parsing = _displayName(item, _sigdnRelParsing, strOut, free) ??
+            _displayName(item, _sigdnAbsParsing, strOut, free);
+        if (name == null || parsing == null) continue;
+        final app = parseAppsFolderEntry(name, parsing);
+        if (app != null) res.add(app);
+      } catch (_) {
+        // одна запись не читается — идём дальше
+      } finally {
+        _release(item);
+      }
+    }
+  } finally {
+    _release(en);
+    _release(folder);
+    for (final g in [folderId, iidItem, bhid, iidEnum]) {
+      calloc.free(g);
+    }
+    for (final m in [folderOut, enumOut, itemOut, strOut]) {
+      calloc.free(m);
+    }
+    calloc.free(fetched);
+  }
+  return res;
 }
 
 // ---------- реестр Uninstall ----------

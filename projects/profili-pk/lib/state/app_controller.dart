@@ -77,6 +77,7 @@ class AppSettings {
     this.closeAll = const [],
     this.minimizeToTray = true,
     this.gamesOffered = false,
+    this.workMigrated = false,
   });
 
   /// Последняя открытая вкладка.
@@ -100,6 +101,9 @@ class AppSettings {
   /// Окно «Найденные игры» уже предлагалось при первом открытии пустой вкладки «Игры».
   final bool gamesOffered;
 
+  /// Одноразовая миграция 1.3.0 профиля «Работа» выполнена.
+  final bool workMigrated;
+
   AppSettings copyWith({
     String? revertHotkey,
     bool? askOnGameExit,
@@ -108,6 +112,7 @@ class AppSettings {
     List<AppEntry>? closeAll,
     bool? minimizeToTray,
     bool? gamesOffered,
+    bool? workMigrated,
   }) =>
       AppSettings(
         lastGroupId: lastGroupId ?? this.lastGroupId,
@@ -117,6 +122,7 @@ class AppSettings {
         closeAll: closeAll ?? this.closeAll,
         minimizeToTray: minimizeToTray ?? this.minimizeToTray,
         gamesOffered: gamesOffered ?? this.gamesOffered,
+        workMigrated: workMigrated ?? this.workMigrated,
       );
 }
 
@@ -137,6 +143,7 @@ class AppController extends ChangeNotifier {
     Directory? updateRoot,
     DateTime Function()? clock,
     this.launchInstaller,
+    this.migrateWork = true,
   })  : _dir = dataDir,
         updateNetwork = updateNetwork ?? HttpUpdateNetwork(version: appVersion),
         updateRoot = updateRoot ?? Directory.systemTemp,
@@ -170,6 +177,9 @@ class AppController extends ChangeNotifier {
 
   /// Запуск установщика (в тестах подменяется).
   final Future<void> Function(String exe, List<String> args)? launchInstaller;
+  /// Одноразовая миграция профиля «Работа» при первом запуске 1.3.0 (тесты могут отключить).
+  final bool migrateWork;
+
   /// Таймер опроса игры (в тестах подменяется).
   final PeriodicFactory? periodic;
 
@@ -300,6 +310,48 @@ class AppController extends ChangeNotifier {
     final pending = await runner.pendingSession();
     _checkCorruptJournal();
     if (pending != null) unawaited(_recoverDialog(pending));
+    migration = _migrateWork();
+  }
+
+  /// Одноразовая миграция 1.3.0 (в фоне); тесты ждут её завершения.
+  Future<void> migration = Future.value();
+
+  /// Профиль «Работа»: убрать смену экрана, добавить «Открыть программы» (подбор по установленным).
+  /// Выполняется один раз; остальные профили не трогаем.
+  Future<void> _migrateWork() async {
+    if (!migrateWork || settings.workMigrated || _disposed) return;
+    try {
+      final needs = profiles.any((p) => p.name.trim().toLowerCase() == 'работа');
+      if (needs) {
+        final installed = await installedApps();
+        if (_disposed) return;
+        final entries = workOpenEntries(installed);
+        var changed = false;
+        profiles = [
+          for (final p in profiles)
+            if (p.name.trim().toLowerCase() == 'работа')
+              () {
+                final acts = [...p.actions.where((a) => a is! DisplayConfig)];
+                if (!acts.any((a) => a is OpenAppsConfig)) {
+                  final at = acts.indexWhere((a) => a is DndHintConfig);
+                  acts.insert(at < 0 ? acts.length : at, OpenAppsConfig(apps: entries));
+                }
+                changed = true;
+                return p.copyWith(actions: acts);
+              }()
+            else
+              p,
+        ];
+        if (changed) {
+          await _saveLibrary();
+          notifyListeners();
+        }
+      }
+      settings = settings.copyWith(workMigrated: true);
+      await _saveSettings();
+    } catch (_) {
+      // не вышло — попробуем при следующем запуске
+    }
   }
 
   void _checkCorruptJournal() {
@@ -346,6 +398,7 @@ class AppController extends ChangeNotifier {
           closeAll: _parseCloseAll(j['closeAll']),
           minimizeToTray: (j['minimizeToTray'] as bool?) ?? true,
           gamesOffered: (j['gamesOffered'] as bool?) ?? false,
+          workMigrated: (j['workMigrated'] as bool?) ?? false,
         );
       }
     } catch (_) {}
@@ -361,6 +414,7 @@ class AppController extends ChangeNotifier {
         'closeAll': settings.closeAll.map((a) => a.toJson()).toList(),
         'minimizeToTray': settings.minimizeToTray,
         'gamesOffered': settings.gamesOffered,
+        'workMigrated': settings.workMigrated,
       }));
 
   /// Общий список закрытия из файла: битые и небезопасные записи пропускаются.
@@ -690,9 +744,15 @@ class AppController extends ChangeNotifier {
     final running = await windowApps();
     final have = settings.closeAll.map((a) => normPath(a.exe)).toSet();
     return arrangePick(
-      installed: [for (final a in installed) if (!have.contains(normPath(a.path))) a],
+      installed: [for (final a in installed) if (!a.isStore && !have.contains(normPath(a.path))) a],
       running: running,
     );
+  }
+
+  /// Список для «Открыть программы»: все установленные, включая Store; запущенные не поднимаются наверх.
+  Future<List<PickApp>> openPickList({bool refresh = false}) async {
+    final installed = await installedApps(refresh: refresh);
+    return arrangePick(installed: installed, running: const []);
   }
 
   Future<void> addCloseAll(Iterable<ProcInfo> apps) async {
@@ -802,14 +862,80 @@ class AppController extends ChangeNotifier {
   }
 
   /// Шаблон -> новый профиль со своим id.
-  Future<void> addFromTemplate(Profile tpl) => saveProfile(Profile(
-      id: newId(),
-      name: tpl.name,
-      icon: tpl.icon,
-      color: tpl.color,
-      hotkey: '',
-      actions: tpl.actions,
-      groupId: groupById(tpl.groupId)?.id ?? currentGroup.id));
+  Future<void> addFromTemplate(Profile tpl) async {
+    var actions = tpl.actions;
+    if (tpl.id == 'tpl-work') {
+      // «Работа»: программы подбираются из установленных, звук — текущее устройство.
+      final entries = workOpenEntries(await installedApps());
+      String cur = '';
+      try {
+        cur = platforms.audio.defaultDeviceId() ?? '';
+      } catch (_) {}
+      actions = [
+        for (final a in actions)
+          if (a is OpenAppsConfig && a.apps.isEmpty)
+            OpenAppsConfig(apps: entries, closeAfter: a.closeAfter)
+          else if (a is AudioConfig && a.deviceId.isEmpty)
+            AudioConfig(deviceId: cur, volume: a.volume, mute: a.mute)
+          else
+            a,
+      ];
+    }
+    await saveProfile(Profile(
+        id: newId(),
+        name: tpl.name,
+        icon: tpl.icon,
+        color: tpl.color,
+        hotkey: '',
+        actions: actions,
+        groupId: groupById(tpl.groupId)?.id ?? currentGroup.id));
+  }
+
+  // ---------- быстрый звук ----------
+
+  /// Устройства вывода звука (пусто, если недоступно).
+  List<AudioDevice> audioDevices() {
+    try {
+      return platforms.audio.devices();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  String? audioCurrentId() {
+    try {
+      return platforms.audio.defaultDeviceId();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  int audioVolume() {
+    try {
+      return platforms.audio.getVolume('');
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Сделать устройство основным (работает и без профиля).
+  void switchAudioDevice(String id) {
+    try {
+      if (!audioDevices().any((d) => d.id == id)) throw StateError('устройство не найдено');
+      platforms.audio.setDefault(id);
+    } catch (e) {
+      showInfo('Не удалось переключить звук: $e');
+    }
+    notifyListeners();
+  }
+
+  void setAudioVolume(int percent) {
+    try {
+      platforms.audio.setVolume('', percent.clamp(0, 100));
+    } catch (e) {
+      showInfo('Не удалось изменить громкость: $e');
+    }
+  }
 
   // ---------- применить / вернуть ----------
 

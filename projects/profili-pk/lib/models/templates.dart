@@ -25,7 +25,7 @@ List<Profile> profileTemplates() => const [
         icon: '💼',
         color: 0xFF00897B,
         groupId: workGroupId,
-        actions: [CloseAppsConfig(), DndHintConfig()],
+        actions: [AudioConfig(), OpenAppsConfig(), DndHintConfig()],
       ),
       Profile(
         id: 'tpl-movie',

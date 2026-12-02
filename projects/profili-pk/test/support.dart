@@ -23,6 +23,7 @@ class Rig {
     CoverNetwork? coverNet,
     DateTime Function()? clock,
     Future<void> Function(String, List<String>)? launch,
+    bool migrate = false,
   })
       : dir = dir ?? Directory.systemTemp.createTempSync('profili_ctl'),
         w = world ?? FakeWorld() {
@@ -43,6 +44,7 @@ class Rig {
       updateRoot: Directory(this.dir.path).createTempSync('upd_root'),
       clock: clock,
       launchInstaller: launch,
+      migrateWork: migrate,
       // Таймер не тикает сам: опрос вызывается из теста.
       periodic: (d, f) => Timer(const Duration(days: 1), () {}),
     );

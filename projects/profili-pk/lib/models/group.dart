@@ -54,7 +54,7 @@ const movieGroupId = 'g-movie';
 bool isGamesGroup(Group g) => g.id == gamesGroupId || g.name.trim().toLowerCase() == 'игры';
 
 /// Порядок действий в профиле.
-const actionOrder = ['launch', 'display', 'power', 'closeApps', 'priority', 'audio', 'dnd'];
+const actionOrder = ['launch', 'display', 'power', 'closeApps', 'priority', 'audio', 'openApps', 'dnd'];
 
 /// Заменить у профиля действия тех же типов, что в [defaults]; запуск не трогаем.
 List<ActionConfig> applyDefaultsTo(List<ActionConfig> actions, List<ActionConfig> defaults) {

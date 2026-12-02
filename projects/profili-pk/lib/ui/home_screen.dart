@@ -7,6 +7,7 @@ import '../state/app_controller.dart';
 import 'found_games_dialog.dart';
 import 'profile_editor.dart';
 import 'profile_tile.dart';
+import 'quick_sound.dart';
 import 'settings_screen.dart';
 import 'update_ui.dart';
 import 'summary.dart';
@@ -97,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              if (c.isActive) _statusBar(),
+              _statusBar(),
             ]);
             },
           ),
@@ -341,30 +342,36 @@ class _HomeScreenState extends State<HomeScreen> {
       color: barColor,
       padding: const EdgeInsets.symmetric(horizontal: 32),
       child: Row(children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(color: okColor, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text.rich(
-            TextSpan(children: [
-              const TextSpan(text: 'Активен: '),
-              TextSpan(text: c.activeName ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-              TextSpan(text: auto ? ' — вернётся после выхода из игры' : ' — действует, пока не нажмёшь «Вернуть»'),
-            ]),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16),
+        if (c.isActive) ...[
+          Container(
+            width: 10,
+            height: 10,
+            decoration: const BoxDecoration(color: okColor, shape: BoxShape.circle),
           ),
-        ),
-        const SizedBox(width: 16),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: 'Активен: '),
+                TextSpan(text: c.activeName ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                TextSpan(text: auto ? ' — вернётся после выхода из игры' : ' — действует, пока не нажмёшь «Вернуть»'),
+              ]),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16),
+            ),
+          ),
+        ] else
+          const Spacer(),
+        QuickSound(controller: c),
+        if (c.isActive) ...[
+          const SizedBox(width: 16),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
           onPressed: c.busy ? null : c.revert,
           child: const Text('Вернуть как было', style: TextStyle(fontWeight: FontWeight.w700)),
         ),
+        ],
       ]),
     );
   }

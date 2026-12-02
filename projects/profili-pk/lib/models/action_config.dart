@@ -2,6 +2,8 @@
 
 enum LaunchKind { exe, shortcut, steam, epic }
 
+enum OpenKind { exe, store, url }
+
 class DisplayMode {
   const DisplayMode(this.width, this.height, this.hz);
   final int width;
@@ -55,6 +57,8 @@ sealed class ActionConfig {
         return PriorityConfig.fromJson(j);
       case 'audio':
         return AudioConfig.fromJson(j);
+      case 'openApps':
+        return OpenAppsConfig.fromJson(j);
       case 'dnd':
         return const DndHintConfig();
     }
@@ -207,4 +211,49 @@ class DndHintConfig extends ActionConfig {
 
   @override
   Map<String, dynamic> toJson() => {'type': type};
+}
+
+/// Одна запись «Открыть программы»: exe — путь, store — AUMID, url — https-адрес.
+class OpenEntry {
+  const OpenEntry({required this.name, required this.kind, required this.target});
+  final String name;
+  final OpenKind kind;
+  final String target;
+
+  factory OpenEntry.fromJson(Map<String, dynamic> j) => OpenEntry(
+        name: (j['name'] as String?) ?? '',
+        kind: OpenKind.values.firstWhere((k) => k.name == j['kind'], orElse: () => OpenKind.exe),
+        target: (j['target'] as String?) ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {'name': name, 'kind': kind.name, 'target': target};
+
+  @override
+  bool operator ==(Object other) =>
+      other is OpenEntry && other.name == name && other.kind == kind && other.target == target;
+
+  @override
+  int get hashCode => Object.hash(name, kind, target);
+}
+
+/// «Открыть программы»: по очереди открывает записи. [closeAfter] — при «Вернуть как было»
+/// мягко закрыть те exe, которые запустили мы.
+class OpenAppsConfig extends ActionConfig {
+  const OpenAppsConfig({this.apps = const [], this.closeAfter = false});
+  final List<OpenEntry> apps;
+  final bool closeAfter;
+
+  @override
+  String get type => 'openApps';
+
+  factory OpenAppsConfig.fromJson(Map<String, dynamic> j) => OpenAppsConfig(
+        apps: [
+          for (final e in (j['apps'] as List?) ?? const [])
+            if (e is Map) OpenEntry.fromJson(Map<String, dynamic>.from(e)),
+        ],
+        closeAfter: (j['closeAfter'] as bool?) ?? false,
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {'type': type, 'apps': apps.map((a) => a.toJson()).toList(), 'closeAfter': closeAfter};
 }

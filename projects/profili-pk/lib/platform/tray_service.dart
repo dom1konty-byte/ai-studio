@@ -15,6 +15,9 @@ class TrayService with TrayListener, WindowListener {
   static const _revert = 'revert';
   static const _exit = 'exit';
   static const _profile = 'p:';
+  static const _audio = 'a:';
+  static const _volUp = 'vol+';
+  static const _volDown = 'vol-';
 
   String _menuSig = '';
 
@@ -32,7 +35,9 @@ class TrayService with TrayListener, WindowListener {
 
   // Меню пересобираем только при изменении профилей или активного профиля.
   Future<void> _rebuild() async {
-    final sig = '${controller.activeId}|${controller.busy}|${controller.profiles.map((e) => '${e.id}:${e.name}:${controller.groupOf(e).id}').join(',')}|${controller.groups.map((g) => '${g.id}:${g.name}').join(',')}';
+    final devs = controller.audioDevices();
+    final curAudio = controller.audioCurrentId();
+    final sig = '${devs.map((d) => '${d.id}:${d.name}').join(',')}|$curAudio|${controller.activeId}|${controller.busy}|${controller.profiles.map((e) => '${e.id}:${e.name}:${controller.groupOf(e).id}').join(',')}|${controller.groups.map((g) => '${g.id}:${g.name}').join(',')}';
     if (sig == _menuSig) return;
     _menuSig = sig;
     await trayManager.setContextMenu(Menu(items: [
@@ -46,6 +51,17 @@ class TrayService with TrayListener, WindowListener {
             ]),
           ),
       if (controller.profiles.isNotEmpty) MenuItem.separator(),
+      if (devs.isNotEmpty)
+        MenuItem.submenu(
+          label: '🔊 Звук',
+          submenu: Menu(items: [
+            for (final d in devs)
+              MenuItem.checkbox(key: '$_audio${d.id}', label: d.name, checked: d.id == curAudio),
+            MenuItem.separator(),
+            MenuItem(key: _volUp, label: 'Громче (+10%)'),
+            MenuItem(key: _volDown, label: 'Тише (−10%)'),
+          ]),
+        ),
       MenuItem(key: _revert, label: 'Вернуть как было', disabled: !controller.isActive),
       MenuItem(key: _open, label: 'Открыть'),
       MenuItem.separator(),
@@ -78,7 +94,13 @@ class TrayService with TrayListener, WindowListener {
   void onTrayIconMouseDown() => showWindow();
 
   @override
-  void onTrayIconRightMouseDown() => trayManager.popUpContextMenu();
+  void onTrayIconRightMouseDown() async {
+    // Устройства звука могли поменяться: меню пересобираем перед показом.
+    try {
+      await _rebuild();
+    } catch (_) {}
+    await trayManager.popUpContextMenu();
+  }
 
   @override
   void onTrayMenuItemClick(MenuItem menuItem) {
@@ -89,6 +111,11 @@ class TrayService with TrayListener, WindowListener {
       controller.revert();
     } else if (key == _exit) {
       controller.quit();
+    } else if (key == _volUp || key == _volDown) {
+      final v = controller.audioVolume() + (key == _volUp ? 10 : -10);
+      controller.setAudioVolume(v.clamp(0, 100));
+    } else if (key.startsWith(_audio)) {
+      controller.switchAudioDevice(key.substring(_audio.length));
     } else if (key.startsWith(_profile)) {
       final pr = controller.byId(key.substring(_profile.length));
       if (pr != null && controller.problems[pr.id] == null) controller.activate(pr);
