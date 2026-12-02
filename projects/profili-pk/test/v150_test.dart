@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p_;
 import 'package:profili_pk/models/action_config.dart';
 import 'package:profili_pk/models/profile.dart';
 import 'package:profili_pk/state/app_controller.dart';
@@ -54,8 +55,8 @@ void main() {
       expect(await r.c.ensureArt(p), isTrue);
       expect(f('s1.hero.jpg').existsSync(), isTrue);
       expect(f('s1.logo.png').existsSync(), isTrue);
-      expect(r.c.heroFile(p)?.path, f('s1.hero.jpg').path);
-      expect(r.c.logoFile(p)?.path, f('s1.logo.png').path);
+      expect(p_.equals(r.c.heroFile(p)!.path, f('s1.hero.jpg').path), isTrue);
+      expect(p_.equals(r.c.logoFile(p)!.path, f('s1.logo.png').path), isTrue);
       expect(r.c.covers.dir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
       final before = net.requested.length;
       expect(await r.c.ensureArt(p), isFalse); // уже есть — сеть не трогаем
