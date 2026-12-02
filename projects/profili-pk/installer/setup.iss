@@ -15,7 +15,37 @@ OutputDir=output
 OutputBaseFilename=ProfiliPK-setup
 SetupIconFile=..\assets\icon\app_icon.ico
 UninstallDisplayIcon={app}\profili_pk.exe
-; Закрытие запущенной программы (в трее): profili_pk.exe --quit в [Code]
+; AppMutex не ставим: Inno проверяет его до [Code]/[UninstallRun] и просит закрыть вручную.
+; Запущенную программу закрывает `profili_pk.exe --quit` в [Code] (сама вернёт профиль).
+CloseApplications=yes
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesInstallIn64BitMode=x64compatible
+
+[Languages]
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Ярлыки:"
+
+[Files]
+Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{userprograms}\Профили ПК"; Filename: "{app}\profili_pk.exe"
+Name: "{userdesktop}\Профили ПК"; Filename: "{app}\profili_pk.exe"; Tasks: desktopicon
+
+[UninstallRun]
+; Запасной вариант, если --quit не сработал
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM profili_pk.exe"; Flags: runhidden; RunOnceId: "KillProfiliPK"
+
+[Run]
+Filename: "{app}\profili_pk.exe"; Description: "Запустить Профили ПК"; Flags: nowait postinstall
+
+; Папку %APPDATA%\ProfiliPK (профили пользователя) удаление НЕ трогает: секции [UninstallDelete] нет.
+
+[Code]
 // Мягкий выход запущенной программы: сама вернёт профиль и закроется (до 60 с).
 procedure QuitRunningApp;
 var
@@ -39,16 +69,6 @@ begin
   Result := '';
 end;
 
-; (AppMutex не ставим: Inno проверяет его до [UninstallRun]
-; Запасной вариант, если --quit не сработал
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM profili_pk.exe"; Flags: runhidden; RunOnceId: "KillProfiliPK"
-
-[Run]
-Filename: "{app}\profili_pk.exe"; Description: "Запустить Профили ПК"; Flags: nowait postinstall
-
-; Папку %APPDATA%\ProfiliPK (профили пользователя) удаление НЕ трогает: секции [UninstallDelete] нет.
-
-[Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   // Только своё значение автозапуска; остальное в Run не трогаем.
