@@ -51,6 +51,10 @@ class _ProfileEditorState extends State<ProfileEditor> {
 
   bool _launchOn = false;
   bool _waitExit = true;
+  bool _closeShared = true;
+  String _gameFolder = '';
+  LaunchKind? _origKind;
+  String _origTarget = '';
   LaunchKind _kind = LaunchKind.exe;
   DisplayConfig? _display;
   PowerConfig? _power;
@@ -80,6 +84,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
     _icon = pr?.icon ?? profileIcons.first;
     _color = pr?.color ?? profileColors.first;
     _hotkey = pr?.hotkey ?? '';
+    _closeShared = pr?.closeShared ?? true;
     _groupId = pr != null
         ? c.groupOf(pr).id
         : (c.groupById(widget.groupId ?? '') ?? c.currentGroup).id;
@@ -99,6 +104,9 @@ class _ProfileEditorState extends State<ProfileEditor> {
             tg = a.target;
             ge = a.gameExe;
             _waitExit = a.waitExit;
+            _gameFolder = a.gameFolder;
+            _origKind = a.kind;
+            _origTarget = a.target;
           case DisplayConfig():
             _display = a;
           case PowerConfig():
@@ -147,7 +155,8 @@ class _ProfileEditorState extends State<ProfileEditor> {
       } else if ((_kind == LaunchKind.exe || _kind == LaunchKind.shortcut) && launchPathError(t) != null) {
         launchErr = launchPathError(t);
       } else {
-        launch = LaunchConfig(kind: _kind, target: t, gameExe: _gameExe.text.trim(), waitExit: _waitExit);
+        launch = LaunchConfig(
+            kind: _kind, target: t, gameExe: _gameExe.text.trim(), gameFolder: _kind == _origKind && t == _origTarget ? _gameFolder : '', waitExit: _waitExit);
       }
     }
     final hkErr = _defaultsMode ? null : c.hotkeyConflict(_hotkey, exceptProfileId: widget.profile?.id);
@@ -181,6 +190,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
       color: _color,
       hotkey: _hotkey,
       actions: actions,
+      closeShared: _closeShared,
     );
     _saved = true;
     var cover = _cover;
@@ -351,6 +361,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 _priorityCard(),
                 _audioCard(),
                 _dndCard(),
+                if (!_defaultsMode) _closeSharedSwitch(),
                 const SizedBox(height: 24),
                 Row(children: [
                   if (!_isNew && !_defaultsMode)
@@ -793,6 +804,20 @@ class _ProfileEditorState extends State<ProfileEditor> {
     final cur = _close ?? [];
     if (cur.any((a) => a.exe.toLowerCase() == path.toLowerCase())) return;
     setState(() => _close = [...cur, AppEntry(exe: path)]);
+  }
+
+  Widget _closeSharedSwitch() {
+    final n = c.settings.closeAll.length;
+    return SwitchListTile(
+      key: const Key('close-shared'),
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Закрывать общий список'),
+      subtitle: Text(n == 0
+          ? 'Общий список программ задаётся в Настройках (сейчас пуст)'
+          : 'Ещё $n ${plural(n, 'программа', 'программы', 'программ')} из Настроек'),
+      value: _closeShared,
+      onChanged: (v) => setState(() => _closeShared = v),
+    );
   }
 
   Widget _closeCard() {

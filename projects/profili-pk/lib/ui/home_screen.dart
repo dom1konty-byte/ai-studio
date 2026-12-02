@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/profile.dart';
 import '../models/group.dart';
 import '../state/app_controller.dart';
+import 'found_games_dialog.dart';
 import 'profile_editor.dart';
 import 'profile_tile.dart';
 import 'settings_screen.dart';
@@ -35,6 +36,27 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => ProfileEditor(controller: c, profile: p, groupId: c.currentGroup.id),
       ));
 
+  bool _offerChecked = false;
+
+  /// «Добавить игру»: окно найденных игр; «Указать вручную» открывает старый редактор.
+  Future<void> _addGame() async {
+    final r = await showFoundGames(context, c);
+    if (r == FoundGamesResult.manual && mounted) {
+      _edit(null);
+    }
+  }
+
+  /// Первое открытие пустой вкладки «Игры»: сразу предлагаем найденные игры.
+  void _maybeOffer() {
+    if (_offerChecked || !c.loaded || c.settings.gamesOffered) return;
+    if (!isGamesGroup(c.currentGroup) || c.profilesIn(c.currentGroup.id).isNotEmpty) return;
+    _offerChecked = true;
+    c.markGamesOffered();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _addGame();
+    });
+  }
+
   void _settings() => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(controller: c)));
 
@@ -50,7 +72,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Scaffold(
           body: ListenableBuilder(
             listenable: c,
-            builder: (context, _) => Column(children: [
+            builder: (context, _) {
+              _maybeOffer();
+              return Column(children: [
               UpdateBanner(controller: c),
               Padding(
                 padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
@@ -74,7 +98,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 16),
               if (c.isActive) _statusBar(),
-            ]),
+            ]);
+            },
           ),
         ),
       ),
@@ -272,7 +297,7 @@ class _HomeScreenState extends State<HomeScreen> {
       NewProfileTile(
         key: const Key('add-tile'),
         label: games ? 'Добавить игру' : 'Добавить',
-        onTap: () => _edit(null),
+        onTap: games ? _addGame : () => _edit(null),
       ),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

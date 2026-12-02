@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../models/action_config.dart';
 import '../apis.dart';
+import '../game_scan.dart';
 
 // Заглушки для тестов. Общий журнал вызовов [log] показывает порядок действий.
 
@@ -22,9 +23,10 @@ class FakeWorld {
   late final shell = FakeShell(this);
   late final steam = FakeSteam();
   late final audio = FakeAudio(this);
+  late final games = FakeGameLibrary();
 
   Platforms get platforms =>
-      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio);
+      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio, games: games);
 }
 
 class FakeDisplay implements DisplayApi {
@@ -78,6 +80,9 @@ class FakeProcess implements ProcessApi {
 
   /// Процессы, которые не закрываются мягко.
   final stubborn = <int>{};
+
+  /// pid процессов с окнами.
+  final windowed = <int>{};
   final priorities = <int, bool>{};
 
   /// Пока задан и не завершён — list() ждёт (имитация долгого применения).
@@ -100,6 +105,9 @@ class FakeProcess implements ProcessApi {
     }
     return n;
   }
+
+  @override
+  Set<int> windowPids() => Set.of(windowed);
 
   @override
   bool terminate(int pid) {
@@ -143,6 +151,16 @@ class FakeSteam implements SteamApi {
   final folders = <String, String>{};
   @override
   String? gameFolder(String appId) => folders[appId];
+}
+
+class FakeGameLibrary implements GameLibraryApi {
+  var games = <FoundGame>[];
+  var scans = 0;
+  @override
+  Future<List<FoundGame>> scan() async {
+    scans++;
+    return List.of(games);
+  }
 }
 
 class FakeAudio implements AudioApi {

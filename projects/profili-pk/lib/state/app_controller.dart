@@ -17,7 +17,10 @@ import '../engine/quit_command.dart';
 import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../platform/apis.dart';
+import '../platform/game_scan.dart';
+import '../actions/close_apps_action.dart' show isProtectedProc;
 import '../platform/safe_paths.dart';
+import '../platform/steam_parser.dart' show isSafeSteamId;
 import '../core/update.dart';
 import 'cover_service.dart';
 import 'update_network.dart';
@@ -64,7 +67,15 @@ class InfoRequest extends UiRequest {
 }
 
 class AppSettings {
-  const AppSettings({this.revertHotkey = '', this.askOnGameExit = false, this.lastUpdateCheck, this.lastGroupId = ''});
+  const AppSettings({
+    this.revertHotkey = '',
+    this.askOnGameExit = false,
+    this.lastUpdateCheck,
+    this.lastGroupId = '',
+    this.closeAll = const [],
+    this.minimizeToTray = true,
+    this.gamesOffered = false,
+  });
 
   /// Последняя открытая вкладка.
   final String lastGroupId;
@@ -78,11 +89,33 @@ class AppSettings {
   /// false = вернуть сразу, true = спросить.
   final bool askOnGameExit;
 
-  AppSettings copyWith({String? revertHotkey, bool? askOnGameExit, DateTime? lastUpdateCheck, String? lastGroupId}) => AppSettings(
-      lastGroupId: lastGroupId ?? this.lastGroupId,
-      revertHotkey: revertHotkey ?? this.revertHotkey,
-      askOnGameExit: askOnGameExit ?? this.askOnGameExit,
-      lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck);
+  /// Программы, которые закрываются при запуске любого профиля.
+  final List<AppEntry> closeAll;
+
+  /// Сворачивать окно в трей при запуске профиля.
+  final bool minimizeToTray;
+
+  /// Окно «Найденные игры» уже предлагалось при первом открытии пустой вкладки «Игры».
+  final bool gamesOffered;
+
+  AppSettings copyWith({
+    String? revertHotkey,
+    bool? askOnGameExit,
+    DateTime? lastUpdateCheck,
+    String? lastGroupId,
+    List<AppEntry>? closeAll,
+    bool? minimizeToTray,
+    bool? gamesOffered,
+  }) =>
+      AppSettings(
+        lastGroupId: lastGroupId ?? this.lastGroupId,
+        revertHotkey: revertHotkey ?? this.revertHotkey,
+        askOnGameExit: askOnGameExit ?? this.askOnGameExit,
+        lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
+        closeAll: closeAll ?? this.closeAll,
+        minimizeToTray: minimizeToTray ?? this.minimizeToTray,
+        gamesOffered: gamesOffered ?? this.gamesOffered,
+      );
 }
 
 const _revertKey = 'revert';
@@ -111,6 +144,7 @@ class AppController extends ChangeNotifier {
         coverService = CoverService(coverNetwork ?? HttpCoverNetwork()),
         runner = ProfileRunner(platforms: platforms, dataDir: dataDir, sleep: sleep) {
     runner.profileLookup = byId;
+    runner.sharedClose = () => settings.closeAll;
   }
 
   final Platforms platforms;
@@ -139,6 +173,12 @@ class AppController extends ChangeNotifier {
 
   /// Выход из программы (закрыть окно и трей). Задаёт main.
   Future<void> Function()? onExit;
+
+  /// Спрятать окно в трей (после запуска профиля). Задаёт main; в тестах подменяется.
+  Future<void> Function()? hideWindow;
+
+  /// Настройки и профили загружены (init завершил чтение).
+  bool loaded = false;
 
   List<Profile> profiles = const [];
   List<Group> groups = defaultGroups();
@@ -233,6 +273,7 @@ class AppController extends ChangeNotifier {
       _emit(InfoRequest('Повреждённых профилей пропущено: ${store.skipped}. Копия файла сохранена рядом (.bad).'));
     }
     await _loadSettings();
+    loaded = true;
     _refreshProblems();
     try {
       if (exePath.isNotEmpty) autostart?.refresh(exePath);
@@ -286,6 +327,9 @@ class AppController extends ChangeNotifier {
           askOnGameExit: (j['askOnGameExit'] as bool?) ?? false,
           lastGroupId: (j['lastGroupId'] as String?) ?? '',
           lastUpdateCheck: DateTime.tryParse((j['lastUpdateCheck'] as String?) ?? ''),
+          closeAll: _parseCloseAll(j['closeAll']),
+          minimizeToTray: (j['minimizeToTray'] as bool?) ?? true,
+          gamesOffered: (j['gamesOffered'] as bool?) ?? false,
         );
       }
     } catch (_) {}
@@ -298,7 +342,25 @@ class AppController extends ChangeNotifier {
         'askOnGameExit': settings.askOnGameExit,
         'lastGroupId': settings.lastGroupId,
         'lastUpdateCheck': settings.lastUpdateCheck?.toIso8601String(),
+        'closeAll': settings.closeAll.map((a) => a.toJson()).toList(),
+        'minimizeToTray': settings.minimizeToTray,
+        'gamesOffered': settings.gamesOffered,
       }));
+
+  /// Общий список закрытия из файла: битые и небезопасные записи пропускаются.
+  static List<AppEntry> _parseCloseAll(Object? raw) {
+    final res = <AppEntry>[];
+    if (raw is! List) return res;
+    for (final e in raw) {
+      try {
+        final a = AppEntry.fromJson(Map<String, dynamic>.from(e as Map));
+        if (relaunchPathError(a.exe) == null && !res.any((r) => r.exe.toLowerCase() == a.exe.toLowerCase())) {
+          res.add(AppEntry(exe: a.exe, force: a.force));
+        }
+      } catch (_) {}
+    }
+    return res;
+  }
 
   // ---------- профили ----------
 
@@ -412,14 +474,35 @@ class AppController extends ChangeNotifier {
     return name;
   }
 
-  /// Профиль Steam без обложки: скачать сама. Тихо, ошибки сети игнорируются.
+  // Название Epic-игры -> appid Steam (для обложки); null = не нашли.
+  final _epicAppIds = <String, String?>{};
+
+  /// appid Steam для обложки: Steam — из ссылки, Epic — поиск по названию в магазине Steam.
+  Future<String?> coverAppIdFor(LaunchKind kind, String target, String name) async {
+    if (kind == LaunchKind.steam) return isValidAppId(target.trim()) ? target.trim() : null;
+    if (kind != LaunchKind.epic) return null;
+    final key = name.trim().toLowerCase();
+    if (key.isEmpty) return null;
+    if (_epicAppIds.containsKey(key)) return _epicAppIds[key];
+    try {
+      final id = bestSteamMatch(name, await coverService.search(name))?.id;
+      _epicAppIds[key] = id;
+      return id;
+    } catch (_) {
+      return null; // сеть недоступна: в следующий раз попробуем снова
+    }
+  }
+
+  /// Профиль Steam/Epic без обложки: скачать сама. Тихо, ошибки сети игнорируются.
   Future<void> ensureCover(Profile p) async {
     final l = p.launch;
-    if (l == null || l.kind != LaunchKind.steam || !isValidAppId(l.target.trim())) return;
+    if (l == null) return;
     final f = coverFile(p);
     if (f != null && await f.exists()) return;
     try {
-      final name = await setCoverFromSteam(p.id, l.target.trim());
+      final appId = await coverAppIdFor(l.kind, l.target, p.name);
+      if (appId == null) return;
+      final name = await setCoverFromSteam(p.id, appId);
       final cur = byId(p.id);
       if (cur == null) {
         await removeCoverFile(p.id, name);
@@ -428,6 +511,164 @@ class AppController extends ChangeNotifier {
       profiles = [for (final e in profiles) e.id == p.id ? e.copyWith(cover: name) : e];
       await _saveLibrary();
       notifyListeners();
+    } catch (_) {}
+  }
+
+  // ---------- поиск установленных игр ----------
+
+  /// Найти установленные игры Steam и Epic. Ошибка чтения — пустой список.
+  Future<List<FoundGame>> scanGames() async {
+    try {
+      return await platforms.games.scan();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Ключи («steam:appid» и «epic:target») игр, уже добавленных в профили.
+  Set<String> addedGameKeys() => {
+        for (final p in profiles)
+          if (p.launch case final l? when l.kind == LaunchKind.steam || l.kind == LaunchKind.epic)
+            '${l.kind.name}:${l.target}',
+      };
+
+  /// Вкладка для найденных игр: «Игры», иначе текущая.
+  Group get gamesGroup => groups.where(isGamesGroup).firstOrNull ?? currentGroup;
+
+  /// Добавить выбранные игры профилями во вкладку «Игры»: копия общих настроек вкладки,
+  /// запуск через лаунчер, ждать выход. Уже добавленные пропускаются. Обложки качаются в фоне.
+  Future<List<Profile>> addFoundGames(List<FoundGame> games) async {
+    final g = gamesGroup;
+    final have = addedGameKeys();
+    final added = <Profile>[];
+    for (final game in games) {
+      final kind = game.source == GameSource.steam ? LaunchKind.steam : LaunchKind.epic;
+      final okTarget = kind == LaunchKind.steam ? isSafeSteamId(game.target) : isSafeEpicTarget(game.target);
+      if (!okTarget || !have.add(game.key)) continue;
+      var id = newId();
+      var n = 0;
+      while (profiles.any((p) => p.id == id) || added.any((p) => p.id == id)) {
+        id = '${newId()}x${n++}';
+      }
+      final launch = LaunchConfig(
+        kind: kind,
+        target: game.target,
+        gameFolder: kind == LaunchKind.epic ? game.folder : '',
+        waitExit: true,
+      );
+      added.add(Profile(
+        id: id,
+        name: game.name,
+        icon: g.icon,
+        color: g.color,
+        groupId: g.id,
+        actions: applyDefaultsTo([launch], g.defaults),
+      ));
+    }
+    if (added.isEmpty) return added;
+    profiles = [...profiles, ...added];
+    await _saveLibrary();
+    _refreshProblems();
+    notifyListeners();
+    unawaited(_fetchCovers(added));
+    return added;
+  }
+
+  Future<void> _fetchCovers(List<Profile> list) async {
+    for (final p in list) {
+      if (_disposed) return;
+      await ensureCover(p);
+    }
+  }
+
+  var _previewActive = 0;
+  final _previewWait = <Completer<void>>[];
+  final _previews = <String, Future<Uint8List?>>{};
+
+  /// Обложка для окна «Найденные игры» (кэш; не больше 4 загрузок одновременно).
+  Future<Uint8List?> previewCover(FoundGame game) => _previews.putIfAbsent(game.key, () async {
+        if (_previewActive >= 4) {
+          final w = Completer<void>();
+          _previewWait.add(w);
+          await w.future;
+        }
+        _previewActive++;
+        try {
+          final kind = game.source == GameSource.steam ? LaunchKind.steam : LaunchKind.epic;
+          final appId = await coverAppIdFor(kind, game.id, game.name);
+          if (appId == null || _disposed) return null;
+          return await coverService.fetchSteamCover(appId);
+        } catch (_) {
+          return null;
+        } finally {
+          _previewActive--;
+          if (_previewWait.isNotEmpty) _previewWait.removeAt(0).complete();
+        }
+      });
+
+  Future<void> markGamesOffered() async {
+    if (settings.gamesOffered) return;
+    settings = settings.copyWith(gamesOffered: true);
+    try {
+      await _saveSettings();
+    } catch (_) {}
+  }
+
+  // ---------- закрывать при запуске любого профиля ----------
+
+  /// Запущенные программы с окнами: без системных, защищённых и самой программы; без уже выбранных.
+  Future<List<ProcInfo>> windowApps() async {
+    List<ProcInfo> procs;
+    Set<int> win;
+    try {
+      procs = await platforms.process.list();
+      win = platforms.process.windowPids();
+    } catch (_) {
+      return const [];
+    }
+    final have = settings.closeAll.map((a) => a.exe.toLowerCase()).toSet();
+    final seen = <String>{};
+    final res = <ProcInfo>[];
+    for (final pr in procs) {
+      if (!win.contains(pr.pid) || pr.path.isEmpty) continue;
+      if (isProtectedProc(pr) || relaunchPathError(pr.path) != null) continue;
+      final k = pr.path.toLowerCase();
+      if (have.contains(k) || !seen.add(k)) continue;
+      res.add(pr);
+    }
+    res.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return res;
+  }
+
+  Future<void> addCloseAll(Iterable<ProcInfo> apps) async {
+    final list = [...settings.closeAll];
+    for (final a in apps) {
+      if (relaunchPathError(a.path) != null || isProtectedProc(a)) continue;
+      if (list.any((e) => e.exe.toLowerCase() == a.path.toLowerCase())) continue;
+      list.add(AppEntry(exe: a.path));
+    }
+    await _setCloseAll(list);
+  }
+
+  Future<void> removeCloseAll(String exe) =>
+      _setCloseAll([for (final a in settings.closeAll) if (a.exe != exe) a]);
+
+  Future<void> setCloseAllForce(String exe, bool force) =>
+      _setCloseAll([for (final a in settings.closeAll) a.exe == exe ? AppEntry(exe: a.exe, force: force) : a]);
+
+  Future<void> _setCloseAll(List<AppEntry> list) async {
+    settings = settings.copyWith(closeAll: list);
+    notifyListeners();
+    try {
+      await _saveSettings();
+    } catch (_) {}
+  }
+
+  Future<void> setMinimizeToTray(bool on) async {
+    settings = settings.copyWith(minimizeToTray: on);
+    notifyListeners();
+    try {
+      await _saveSettings();
     } catch (_) {}
   }
 
@@ -546,6 +787,11 @@ class AppController extends ChangeNotifier {
       _showReport('«${p.name}»: что не получилось', report);
       _checkCorruptJournal();
       _startWatcher();
+      if (report.ok && settings.minimizeToTray && !_revertAfterActivate && !_disposed) {
+        try {
+          await hideWindow?.call();
+        } catch (_) {}
+      }
     } catch (e) {
       _error('«${p.name}»: ошибка', e);
     } finally {

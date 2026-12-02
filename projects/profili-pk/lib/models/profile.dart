@@ -15,6 +15,7 @@ class Profile {
     this.actions = const [],
     this.groupId = '',
     this.cover = '',
+    this.closeShared = true,
   });
 
   final String id;
@@ -34,12 +35,15 @@ class Profile {
   /// Имя файла обложки в covers/ (только своё имя вида id.jpg); пусто = нет.
   final String cover;
 
+  /// Закрывать ещё и общий список программ из настроек.
+  final bool closeShared;
+
   LaunchConfig? get launch => actions.whereType<LaunchConfig>().firstOrNull;
 
   /// Профиль с игрой откатывается сам после выхода из игры.
   bool get autoRevert => launch?.hasGame ?? false;
 
-  Profile copyWith({String? name, String? icon, int? color, String? hotkey, List<ActionConfig>? actions, String? groupId, String? cover}) => Profile(
+  Profile copyWith({String? name, String? icon, int? color, String? hotkey, List<ActionConfig>? actions, String? groupId, String? cover, bool? closeShared}) => Profile(
         id: id,
         name: name ?? this.name,
         icon: icon ?? this.icon,
@@ -48,6 +52,7 @@ class Profile {
         actions: actions ?? this.actions,
         groupId: groupId ?? this.groupId,
         cover: cover ?? this.cover,
+        closeShared: closeShared ?? this.closeShared,
       );
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -62,6 +67,7 @@ class Profile {
             .toList(),
         groupId: (j['groupId'] as String?) ?? '',
         cover: safeCoverName(j['cover']),
+        closeShared: (j['closeShared'] as bool?) ?? true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -73,5 +79,6 @@ class Profile {
         'actions': actions.map((a) => a.toJson()).toList(),
         'groupId': groupId,
         'cover': cover,
+        'closeShared': closeShared,
       };
 }

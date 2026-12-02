@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../actions/action.dart';
+import '../actions/close_apps_action.dart' show mergeCloseApps;
 import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../platform/apis.dart';
@@ -40,6 +41,9 @@ class ProfileRunner {
   /// Текущий профиль по id: откат «закрытых программ» берёт путь и аргументы отсюда, а не из журнала.
   Profile? Function(String id)? profileLookup;
 
+  /// Общий список «закрывать при запуске любого профиля» (из настроек).
+  List<AppEntry> Function()? sharedClose;
+
   Session? _session;
   Profile? _profile;
   Future<void> _lock = Future.value();
@@ -58,6 +62,14 @@ class ProfileRunner {
     if (l == null || !l.hasGame) return null;
     final t = GameTarget.fromLaunch(l, platforms.steam);
     return t.isEmpty ? null : t;
+  }
+
+  /// Закрытие программ профиля вместе с общим списком (если у профиля включено).
+  CloseAppsConfig? effectiveClose(Profile p) {
+    final own = p.actions.whereType<CloseAppsConfig>().firstOrNull;
+    final shared = p.closeShared ? (sharedClose?.call() ?? const <AppEntry>[]) : const <AppEntry>[];
+    if (shared.isEmpty) return own;
+    return CloseAppsConfig(apps: mergeCloseApps(own?.apps ?? const [], shared));
   }
 
   // Операции выполняются строго по очереди.
@@ -92,8 +104,11 @@ class ProfileRunner {
         _profile = profile;
         await journal.save(session);
 
-        final configs = profile.actions.where((c) => actionOrder(c) != null).toList()
-          ..sort((a, b) => actionOrder(a)!.compareTo(actionOrder(b)!));
+        final close = effectiveClose(profile);
+        final configs = <ActionConfig>[
+          ...profile.actions.where((c) => c is! CloseAppsConfig && actionOrder(c) != null),
+          ?close,
+        ]..sort((a, b) => actionOrder(a)!.compareTo(actionOrder(b)!));
         for (final cfg in configs) {
           final action = buildAction(cfg, platforms, _sleep);
           if (action == null) continue;
@@ -222,7 +237,7 @@ class ProfileRunner {
       // Данные для перезапуска берём из профиля; в журнале им не доверяем.
       final live = (_session != null && _session!.profileId == s.profileId) ? _profile : null;
       final prof = live ?? profileLookup?.call(s.profileId);
-      final trusted = prof?.actions.whereType<CloseAppsConfig>().firstOrNull;
+      final trusted = prof == null ? null : effectiveClose(prof);
       if (trusted == null) {
         if (e.before['apps'] is List && (e.before['apps'] as List).isNotEmpty) {
           throw StateError('Профиль «${s.profileName}» не найден: закрытые программы не перезапущены');

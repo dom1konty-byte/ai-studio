@@ -57,7 +57,7 @@ String? relaunchPathError(String path, {Map<String, String>? env}) {
 
 final steamUrlPattern = RegExp(r'^steam://rungameid/\d{1,12}$');
 final epicUrlPattern =
-    RegExp(r'^com\.epicgames\.launcher://apps/[A-Za-z0-9%:._-]{1,200}(\?action=launch(&silent=true)?)?$');
+    RegExp(r'^com\.epicgames\.launcher://apps/(?!.*\.\.)[A-Za-z0-9%:._-]{1,200}(\?action=launch(&silent=true)?)?$');
 
 /// Содержимое .url: разрешены только адреса Steam и Epic. Текст ошибки или null.
 String? urlShortcutError(String? text) {

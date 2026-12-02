@@ -304,3 +304,23 @@ class CoverService {
     return null;
   }
 }
+
+String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9а-яё]'), '');
+
+/// Подходящий результат поиска Steam для названия игры: точное совпадение, иначе близкое
+/// (одно название внутри другого и длины отличаются не сильно). Нет такого — null.
+SteamHit? bestSteamMatch(String name, List<SteamHit> hits) {
+  final n = _norm(name);
+  if (n.isEmpty) return null;
+  for (final h in hits) {
+    if (_norm(h.name) == n) return h;
+  }
+  for (final h in hits) {
+    final m = _norm(h.name);
+    if (m.isEmpty) continue;
+    final shortLen = m.length < n.length ? m.length : n.length;
+    final longLen = m.length < n.length ? n.length : m.length;
+    if ((m.contains(n) || n.contains(m)) && shortLen * 10 >= longLen * 6) return h;
+  }
+  return null;
+}

@@ -283,6 +283,9 @@ void main() {
   testWidgets('новый профиль во вкладке получает копию общих действий', (t) async {
     final rig = await pump(t, const Size(1280, 2400));
     await t.tap(find.text('Добавить игру'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.text('Нет в списке? Указать вручную')); // старый путь
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, 'Новая');
     await t.runAsync(() => t.tap(find.text('Сохранить')));

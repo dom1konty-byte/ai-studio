@@ -11,7 +11,7 @@ String? launchTarget(LaunchConfig c) {
     case LaunchKind.steam:
       return RegExp(r'^\d{1,12}$').hasMatch(c.target) ? 'steam://rungameid/${c.target}' : null;
     case LaunchKind.epic:
-      return RegExp(r'^[A-Za-z0-9%:._-]{1,200}$').hasMatch(c.target)
+      return RegExp(r'^(?!.*\.\.)[A-Za-z0-9%:._-]{1,200}$').hasMatch(c.target)
           ? 'com.epicgames.launcher://apps/${c.target}?action=launch&silent=true'
           : null;
     case LaunchKind.exe:

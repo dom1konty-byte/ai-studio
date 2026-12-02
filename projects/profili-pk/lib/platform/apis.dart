@@ -1,4 +1,5 @@
 import '../models/action_config.dart';
+import 'game_scan.dart';
 
 // Интерфейсы Windows-функций. Реализации: windows/, заглушки для тестов: fake/.
 
@@ -46,6 +47,9 @@ abstract class ProcessApi {
   /// WM_CLOSE видимым окнам этих процессов (один проход по окнам). Сколько окон получили сообщение.
   int requestClose(Iterable<int> pids);
   bool terminate(int pid);
+
+  /// pid процессов с обычными видимыми окнами (есть заголовок, не служебные).
+  Set<int> windowPids();
   bool setPriority(int pid, {required bool high});
 }
 
@@ -61,6 +65,11 @@ abstract class ShellApi {
 abstract class SteamApi {
   /// Папка игры по appid или null.
   String? gameFolder(String appId);
+}
+
+/// Автопоиск установленных игр (только чтение, без прав администратора).
+abstract class GameLibraryApi {
+  Future<List<FoundGame>> scan();
 }
 
 class AudioDevice {
@@ -113,6 +122,7 @@ class Platforms {
     required this.shell,
     required this.steam,
     required this.audio,
+    required this.games,
   });
   final DisplayApi display;
   final PowerApi power;
@@ -120,4 +130,5 @@ class Platforms {
   final ShellApi shell;
   final SteamApi steam;
   final AudioApi audio;
+  final GameLibraryApi games;
 }

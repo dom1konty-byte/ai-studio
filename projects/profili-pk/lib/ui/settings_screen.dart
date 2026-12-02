@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/update.dart';
+import '../platform/apis.dart';
 import '../state/app_controller.dart';
 import 'hotkey_field.dart';
 import 'update_ui.dart';
@@ -23,6 +25,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _hkError = err);
   }
 
+  Future<void> _addApps() async {
+    final list = await c.windowApps();
+    if (!mounted) return;
+    final chosen = <ProcInfo>{};
+    final res = await showDialog<List<ProcInfo>>(
+      context: context,
+      builder: (dc) => StatefulBuilder(
+        builder: (dc, setS) => AlertDialog(
+          title: const Text('Запущенные программы'),
+          content: SizedBox(
+            width: 480,
+            height: 360,
+            child: list.isEmpty
+                ? const Center(child: Text('Подходящих программ с окнами не найдено.'))
+                : ListView(children: [
+                    for (final a in list)
+                      CheckboxListTile(
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: Text(a.name),
+                        subtitle: Text(a.path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        value: chosen.contains(a),
+                        onChanged: (v) => setS(() => v == true ? chosen.add(a) : chosen.remove(a)),
+                      ),
+                  ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dc), child: const Text('Отмена')),
+            FilledButton(
+              onPressed: chosen.isEmpty ? null : () => Navigator.pop(dc, chosen.toList()),
+              child: Text('Добавить (${chosen.length})'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (res != null) await c.addCloseAll(res);
+  }
+
+  Widget _closeAll() {
+    final apps = c.settings.closeAll;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Закрывать при запуске любого профиля',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 4),
+      const Text(
+          'Эти программы закрываются мягко при запуске любого профиля (в профиле это можно отключить) '
+          'и запускаются снова после «Вернуть как было». Несохранённое может потеряться.',
+          style: TextStyle(color: Colors.white70)),
+      const SizedBox(height: 8),
+      if (apps.isEmpty) const Text('Список пуст', style: TextStyle(color: Colors.white54)),
+      for (final a in apps)
+        Row(key: ValueKey('close-all-${a.exe}'), children: [
+          Expanded(
+            child: Tooltip(
+              message: a.exe,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p.windows.basename(a.exe), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(a.exe,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.white54)),
+              ]),
+            ),
+          ),
+          Checkbox(value: a.force, onChanged: (v) => c.setCloseAllForce(a.exe, v ?? false)),
+          const Text('Принудительно', style: TextStyle(fontSize: 12)),
+          IconButton(
+            tooltip: 'Убрать из списка',
+            icon: const Icon(Icons.close),
+            onPressed: () => c.removeCloseAll(a.exe),
+          ),
+        ]),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        key: const Key('close-all-add'),
+        onPressed: _addApps,
+        icon: const Icon(Icons.add),
+        label: const Text('Добавить из запущенных'),
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -39,6 +124,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: const Text('Программа стартует свёрнутой в трей'),
                 value: c.autostartEnabled,
                 onChanged: c.setAutostart,
+              ),
+              SwitchListTile(
+                key: const Key('minimize-tray'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Сворачивать окно в трей при запуске профиля'),
+                value: c.settings.minimizeToTray,
+                onChanged: c.setMinimizeToTray,
               ),
               const SizedBox(height: 24),
               HotkeyField(
@@ -58,6 +150,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: {c.settings.askOnGameExit},
                 onSelectionChanged: (s) => c.setAskOnGameExit(s.first),
               ),
+              const SizedBox(height: 24),
+              _closeAll(),
               const SizedBox(height: 24),
               const Text('Не беспокоить', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),

@@ -160,6 +160,8 @@ Future<void> _run(List<String> args, void Function() markShown) async {
         exit(0);
       };
       await tray.init();
+      // Прятать окно можно, только когда значок в трее поднялся.
+      controller.hideWindow = () => windowManager.hide();
     } catch (_) {
       // Нет значка в трее — окно остаётся обычным.
       if (trayOnly) await windowManager.show();

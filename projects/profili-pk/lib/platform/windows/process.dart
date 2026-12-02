@@ -50,6 +50,12 @@ typedef _WinPidN = Uint32 Function(IntPtr, Pointer<Uint32>);
 typedef _WinPidD = int Function(int, Pointer<Uint32>);
 typedef _VisibleN = Int32 Function(IntPtr);
 typedef _VisibleD = int Function(int);
+typedef _GetWinN = IntPtr Function(IntPtr, Uint32);
+typedef _GetWinD = int Function(int, int);
+typedef _TextLenN = Int32 Function(IntPtr);
+typedef _TextLenD = int Function(int);
+typedef _LongN = Int32 Function(IntPtr, Int32);
+typedef _LongD = int Function(int, int);
 typedef _PostN = Int32 Function(IntPtr, Uint32, IntPtr, IntPtr);
 typedef _PostD = int Function(int, int, int, int);
 
@@ -60,6 +66,9 @@ const _processTerminate = 0x1;
 const _highPriorityClass = 0x80;
 const _normalPriorityClass = 0x20;
 const _wmClose = 0x10;
+const _gwOwner = 4;
+const _gwlExStyle = -20;
+const _wsExToolWindow = 0x80;
 
 final _k = DynamicLibrary.open('kernel32.dll');
 final _u = DynamicLibrary.open('user32.dll');
@@ -74,6 +83,9 @@ final _setPrio = _k.lookupFunction<_PrioN, _PrioD>('SetPriorityClass');
 final _enumWindows = _u.lookupFunction<_EnumN, _EnumD>('EnumWindows');
 final _winPid = _u.lookupFunction<_WinPidN, _WinPidD>('GetWindowThreadProcessId');
 final _visible = _u.lookupFunction<_VisibleN, _VisibleD>('IsWindowVisible');
+final _getWindow = _u.lookupFunction<_GetWinN, _GetWinD>('GetWindow');
+final _textLen = _u.lookupFunction<_TextLenN, _TextLenD>('GetWindowTextLengthW');
+final _getLong = _u.lookupFunction<_LongN, _LongD>('GetWindowLongW');
 final _post = _u.lookupFunction<_PostN, _PostD>('PostMessageW');
 
 // Состояние для обратного вызова EnumWindows (вызывается синхронно в этом же потоке).
@@ -87,6 +99,20 @@ int _enumCallback(int hwnd, int lparam) {
     if (_post(hwnd, _wmClose, 0, 0) != 0) _cbCount++;
   }
   return 1; // продолжать перебор
+}
+
+// Окна для windowPids: видимое, с заголовком, без владельца и не «панель инструментов».
+var _winFound = <int>{};
+
+int _windowsCallback(int hwnd, int lparam) {
+  if (_visible(hwnd) != 0 &&
+      _getWindow(hwnd, _gwOwner) == 0 &&
+      _textLen(hwnd) > 0 &&
+      (_getLong(hwnd, _gwlExStyle) & _wsExToolWindow) == 0) {
+    _winPid(hwnd, _cbPidBuf);
+    _winFound.add(_cbPidBuf.value);
+  }
+  return 1;
 }
 
 String _imagePath(int pid) {
@@ -157,6 +183,14 @@ class WinProcess implements ProcessApi {
     final cb = Pointer.fromFunction<_EnumCb>(_enumCallback, 1);
     _enumWindows(cb, 0);
     return _cbCount;
+  }
+
+  @override
+  Set<int> windowPids() {
+    _winFound = <int>{};
+    final cb = Pointer.fromFunction<_EnumCb>(_windowsCallback, 1);
+    _enumWindows(cb, 0);
+    return _winFound;
   }
 
   @override

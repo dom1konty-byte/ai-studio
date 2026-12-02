@@ -36,6 +36,16 @@ bool isProtectedProc(ProcInfo p, {Map<String, String>? env, int? ownPid}) {
   return false;
 }
 
+/// Список профиля + общий список без дублей (по пути, у профиля приоритет).
+List<AppEntry> mergeCloseApps(List<AppEntry> own, List<AppEntry> shared) {
+  String key(AppEntry a) => p.windows.dirname(a.exe) == '.' ? baseName(a.exe) : normPath(a.exe);
+  final seen = <String>{};
+  return [
+    for (final a in [...own, ...shared])
+      if (seen.add(key(a))) a,
+  ];
+}
+
 class CloseAppsAction implements ProfileAction {
   CloseAppsAction(this.cfg, this.proc, this.shell, this.sleep);
   final CloseAppsConfig cfg;
