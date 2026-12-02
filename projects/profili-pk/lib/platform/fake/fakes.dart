@@ -27,9 +27,11 @@ class FakeWorld {
   late final games = FakeGameLibrary();
   late final installed = FakeInstalledApps();
   late final pcCheck = FakePcCheck();
+  late final browser = FakeBrowser();
+  late final windows = FakeWindows(this);
 
   Platforms get platforms =>
-      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio, games: games, installed: installed, pcCheck: pcCheck);
+      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio, games: games, installed: installed, pcCheck: pcCheck, browser: browser, windows: windows);
 }
 
 class FakeDisplay implements DisplayApi {
@@ -291,4 +293,39 @@ class FakePcCheck implements PcCheckApi {
     reads++;
     return raw;
   }
+}
+
+class FakeBrowser implements BrowserApi {
+  String? progId;
+
+  /// ProgId -> строка команды.
+  final commands = <String, String>{};
+
+  @override
+  String? defaultProgId() => progId;
+  @override
+  String? openCommand(String progId) => commands[progId];
+}
+
+class FakeWindows implements WindowApi {
+  FakeWindows(this.w);
+  final FakeWorld w;
+  final windows = <WinInfo>[];
+  final closed = <int>[];
+  final focused = <int>[];
+
+  @override
+  List<WinInfo> topWindows() => List.of(windows);
+  @override
+  WinInfo? info(int hwnd) => windows.where((x) => x.hwnd == hwnd).firstOrNull;
+  @override
+  bool close(int hwnd) {
+    w.hit('win.close');
+    closed.add(hwnd);
+    windows.removeWhere((x) => x.hwnd == hwnd);
+    return true;
+  }
+
+  @override
+  void bringToFront(int hwnd) => focused.add(hwnd);
 }

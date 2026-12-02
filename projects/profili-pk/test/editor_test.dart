@@ -51,7 +51,7 @@ void main() {
     await t.scrollUntilVisible(find.text('Открыть программы'), 200, scrollable: scroll);
     await t.tap(find.text('Открыть программы'));
     await t.pump();
-    await t.scrollUntilVisible(find.textContaining('Приложения Store и сайты открываются при каждом нажатии'), 100, scrollable: scroll);
+    await t.scrollUntilVisible(find.textContaining('Сайты откроются отдельным окном браузера'), 100, scrollable: scroll);
     await t.scrollUntilVisible(find.textContaining('Закрыть их после'), 100, scrollable: scroll);
     await t.pump();
     expect(t.takeException(), isNull);

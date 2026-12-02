@@ -169,6 +169,35 @@ abstract class PcCheckApi {
   PcCheckRaw read();
 }
 
+/// Верхнее видимое окно: дескриптор, процесс и путь его exe.
+class WinInfo {
+  const WinInfo({required this.hwnd, required this.pid, required this.path});
+  final int hwnd;
+  final int pid;
+  final String path;
+}
+
+abstract class WindowApi {
+  /// Верхние видимые окна с заголовком (без служебных).
+  List<WinInfo> topWindows();
+
+  /// Окно по дескриптору или null, если его уже нет.
+  WinInfo? info(int hwnd);
+
+  /// WM_CLOSE одному окну.
+  bool close(int hwnd);
+  void bringToFront(int hwnd);
+}
+
+/// Браузер по умолчанию из реестра (только чтение).
+abstract class BrowserApi {
+  /// ProgId обработчика https или null.
+  String? defaultProgId();
+
+  /// Строка команды shell\open\command для ProgId или null.
+  String? openCommand(String progId);
+}
+
 class Platforms {
   const Platforms({
     required this.display,
@@ -180,6 +209,8 @@ class Platforms {
     required this.games,
     required this.installed,
     this.pcCheck,
+    this.browser,
+    this.windows,
   });
   final DisplayApi display;
   final PowerApi power;
@@ -190,4 +221,6 @@ class Platforms {
   final GameLibraryApi games;
   final InstalledAppsApi installed;
   final PcCheckApi? pcCheck;
+  final BrowserApi? browser;
+  final WindowApi? windows;
 }

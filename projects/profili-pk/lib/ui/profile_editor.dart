@@ -1034,7 +1034,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
       body: o == null
           ? const SizedBox.shrink()
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Уже запущенные программы второй раз не открываются. Приложения Store и сайты открываются при каждом нажатии.',
+              const Text('Уже запущенные программы второй раз не открываются. Сайты откроются отдельным окном браузера и закроются по «Вернуть как было».',
                   style: TextStyle(fontSize: 12, color: Colors.white70)),
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 8, children: [

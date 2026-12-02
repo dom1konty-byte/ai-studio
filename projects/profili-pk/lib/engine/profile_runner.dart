@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../actions/action.dart';
+import '../actions/open_apps_action.dart';
 import '../actions/close_apps_action.dart' show mergeCloseApps;
 import '../models/action_config.dart';
 import '../models/profile.dart';
@@ -137,6 +138,19 @@ class ProfileRunner {
           await journal.save(session);
         }
         return report;
+      });
+
+  /// Повторное нажатие активного профиля: окно сайтов вперёд. true = окно найдено.
+  Future<bool> focusSites() => _locked(() async {
+        final s = _session;
+        if (s == null) return false;
+        for (final e in s.entries) {
+          final c = e.config;
+          if (c is! OpenAppsConfig) continue;
+          final a = buildAction(c, platforms, _sleep);
+          if (a is OpenAppsAction && a.focusSites(e.before)) return true;
+        }
+        return false;
       });
 
   /// Приоритет «Высокий» для процесса игры (когда он появился).

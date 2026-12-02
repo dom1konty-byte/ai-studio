@@ -2,6 +2,7 @@ import 'dart:io' as io;
 
 import '../models/action_config.dart';
 import '../platform/apis.dart';
+import '../platform/browser.dart';
 import '../platform/proc_match.dart';
 import '../platform/safe_paths.dart';
 import 'action.dart';
@@ -11,11 +12,13 @@ import 'close_apps_action.dart' show isProtectedProc;
 /// С [OpenAppsConfig.closeAfter] при откате мягко (WM_CLOSE) закрывает все программы списка,
 /// открытые в этот момент (и Store-приложения по префиксу пакета). Без принудительного завершения.
 class OpenAppsAction implements ProfileAction {
-  OpenAppsAction(this.cfg, this.proc, this.shell, this.sleep, {this.envOverride, this.ownPid});
+  OpenAppsAction(this.cfg, this.proc, this.shell, this.sleep, {this.envOverride, this.ownPid, this.browser, this.windows});
   final OpenAppsConfig cfg;
   final ProcessApi proc;
   final ShellApi shell;
   final Sleeper sleep;
+  final BrowserApi? browser;
+  final WindowApi? windows;
 
   /// Подмена окружения и своего pid для тестов.
   final Map<String, String>? envOverride;
@@ -31,6 +34,10 @@ class OpenAppsAction implements ProfileAction {
         OpenKind.url => e.target,
         OpenKind.exe => e.target,
       };
+
+  /// Ждём новое окно браузера: до 5 с (25 проверок по 0,2 с).
+  static const winSteps = 25;
+  static const winStep = Duration(milliseconds: 200);
 
   List<OpenEntry> get _entries {
     final seen = <String>{};
@@ -55,6 +62,7 @@ class OpenAppsAction implements ProfileAction {
     final already = {for (final a in (before['already'] as List?) ?? const []) '$a'};
     final errors = <String>[];
     final launched = <OpenEntry>[];
+    final urls = <String>[];
     for (final e in _entries) {
       final label = e.name.isEmpty ? e.target : e.name;
       final bad = openEntryError(e);
@@ -73,11 +81,67 @@ class OpenAppsAction implements ProfileAction {
         } else {
           errors.add('$label: не запустилась');
         }
+      } else if (e.kind == OpenKind.url) {
+        urls.add(e.target);
       } else if (!shell.open(shellTarget(e)!)) {
         errors.add('$label: не открылась');
       }
     }
+    if (urls.isNotEmpty) await _openSites(urls, before, errors);
     if (errors.isNotEmpty) throw StateError(errors.join('; '));
+  }
+
+  /// Все сайты одним новым окном браузера по умолчанию; окно запоминаем в [before]['siteWindow'].
+  Future<void> _openSites(List<String> urls, Snapshot before, List<String> errors) async {
+    final env = envOverride;
+    final b = browser == null ? null : detectBrowser(browser!, env: env);
+    final args = b == null ? null : browserArgs(b.kind, urls);
+    if (b == null || args == null || windows == null) {
+      // Браузер неизвестен: открываем как раньше, закрыть вкладки не сможем.
+      for (final u in urls) {
+        if (!shell.open(u)) errors.add('$u: не открылась');
+      }
+      if (browser?.defaultProgId() != null) errors.add('сайты: этот браузер не умеет закрывать вкладки');
+      return;
+    }
+    final w = windows!;
+    final old = {for (final x in w.topWindows()) if (sameExe(x.path, b.path)) x.hwnd};
+    if (!shell.open(b.path, args: args.join(' '))) {
+      errors.add('сайты: браузер не запустился');
+      return;
+    }
+    for (var i = 0; i < winSteps; i++) {
+      await sleep(winStep);
+      final now = w.topWindows().where((x) => sameExe(x.path, b.path) && !old.contains(x.hwnd));
+      final found = now.firstOrNull;
+      if (found != null) {
+        before['siteWindow'] = {'hwnd': found.hwnd, 'pid': found.pid, 'path': found.path};
+        return;
+      }
+    }
+  }
+
+  /// Наше окно сайтов из снимка, если оно ещё живо и принадлежит тому же процессу и exe. Иначе null.
+  WinInfo? _siteWindow(Snapshot before) {
+    final w = windows;
+    final sw = before['siteWindow'];
+    if (w == null || sw is! Map) return null;
+    final hwnd = sw['hwnd'];
+    final pid = sw['pid'];
+    final path = sw['path'];
+    if (hwnd is! int || pid is! int || path is! String) return null;
+    if (relaunchPathError(path, env: envOverride) != null) return null;
+    final cur = w.info(hwnd);
+    if (cur == null || cur.pid != pid || !sameExe(cur.path, path)) return null;
+    return cur;
+  }
+
+  /// Вывести окно сайтов вперёд (повторное нажатие активного профиля). true = окно есть.
+  bool focusSites(Snapshot before) {
+    final w = _siteWindow(before);
+    if (w == null) return false;
+    windows!.bringToFront(w.hwnd);
+    return true;
   }
 
   /// Префикс имени пакета из AUMID («Name_hash!App» -> «Name») или null.
@@ -131,6 +195,12 @@ class OpenAppsAction implements ProfileAction {
 
   @override
   Future<void> revert(Snapshot before) async {
+    final site = _siteWindow(before);
+    // Сам браузер в списке «закрыть после»: закроется целиком, отдельное окно не нужно.
+    final browserClosed = site != null &&
+        cfg.closeAfter &&
+        cfg.apps.any((e) => e.kind == OpenKind.exe && sameExe(e.target, site.path));
+    if (site != null && !browserClosed) windows!.close(site.hwnd);
     if (!cfg.closeAfter) return;
     final keep = {for (final k in (before['keep'] as List?) ?? const []) normPath('$k')};
     final targets = _targets(await proc.list(), keep);

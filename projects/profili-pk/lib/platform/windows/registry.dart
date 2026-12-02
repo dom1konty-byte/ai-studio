@@ -25,6 +25,7 @@ typedef _EnumD = int Function(
 typedef _DelN = Int32 Function(IntPtr, Pointer<Utf16>);
 typedef _DelD = int Function(int, Pointer<Utf16>);
 
+const hkcr = -2147483648; // 0x80000000
 const hkcu = -2147483647; // 0x80000001
 const hklm = -2147483646; // 0x80000002
 const _keyRead = 0x20019;

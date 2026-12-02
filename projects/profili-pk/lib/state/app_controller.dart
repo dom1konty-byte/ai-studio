@@ -1083,6 +1083,12 @@ class AppController extends ChangeNotifier {
 
   Future<void> activate(Profile p) async {
     if (busy || _disposed) return;
+    if (runner.isActive && runner.activeId == p.id) {
+      // Уже включён: ничего заново не открываем, только окно сайтов вперёд.
+      await runner.focusSites();
+      _emit(InfoRequest('Профиль «${p.name}» уже включён'));
+      return;
+    }
     busyId = p.id;
     _revertAfterActivate = false;
     notifyListeners();

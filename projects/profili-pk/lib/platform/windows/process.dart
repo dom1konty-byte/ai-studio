@@ -58,6 +58,10 @@ typedef _TextLenN = Int32 Function(IntPtr);
 typedef _TextLenD = int Function(int);
 typedef _LongN = Int32 Function(IntPtr, Int32);
 typedef _LongD = int Function(int, int);
+typedef _HwndN = Int32 Function(IntPtr);
+typedef _HwndD = int Function(int);
+typedef _ShowN = Int32 Function(IntPtr, Int32);
+typedef _ShowD = int Function(int, int);
 typedef _PostN = Int32 Function(IntPtr, Uint32, IntPtr, IntPtr);
 typedef _PostD = int Function(int, int, int, int);
 
@@ -95,6 +99,10 @@ final _visible = _u.lookupFunction<_VisibleN, _VisibleD>('IsWindowVisible');
 final _getWindow = _u.lookupFunction<_GetWinN, _GetWinD>('GetWindow');
 final _textLen = _u.lookupFunction<_TextLenN, _TextLenD>('GetWindowTextLengthW');
 final _getLong = _u.lookupFunction<_LongN, _LongD>('GetWindowLongW');
+final _isWindow = _u.lookupFunction<_HwndN, _HwndD>('IsWindow');
+final _isIconic = _u.lookupFunction<_HwndN, _HwndD>('IsIconic');
+final _foreground = _u.lookupFunction<_HwndN, _HwndD>('SetForegroundWindow');
+final _showWindow = _u.lookupFunction<_ShowN, _ShowD>('ShowWindow');
 final _post = _u.lookupFunction<_PostN, _PostD>('PostMessageW');
 
 // Состояние для обратного вызова EnumWindows (вызывается синхронно в этом же потоке).
@@ -270,5 +278,50 @@ class WinProcess implements ProcessApi {
     } finally {
       _close(h);
     }
+  }
+}
+
+// Окна для WinWindows.topWindows: те же условия, что в windowPids, но с дескрипторами.
+var _topFound = <(int, int)>[];
+
+int _topCallback(int hwnd, int lparam) {
+  if (_visible(hwnd) != 0 &&
+      _getWindow(hwnd, _gwOwner) == 0 &&
+      _textLen(hwnd) > 0 &&
+      (_getLong(hwnd, _gwlExStyle) & _wsExToolWindow) == 0) {
+    _winPid(hwnd, _cbPidBuf);
+    _topFound.add((hwnd, _cbPidBuf.value));
+  }
+  return 1;
+}
+
+class WinWindows implements WindowApi {
+  @override
+  List<WinInfo> topWindows() {
+    _topFound = <(int, int)>[];
+    final cb = Pointer.fromFunction<_EnumCb>(_topCallback, 1);
+    _enumWindows(cb, 0);
+    final paths = <int, String>{};
+    return [
+      for (final (h, pid) in _topFound) WinInfo(hwnd: h, pid: pid, path: paths.putIfAbsent(pid, () => _imagePath(pid))),
+    ];
+  }
+
+  @override
+  WinInfo? info(int hwnd) {
+    if (hwnd == 0 || _isWindow(hwnd) == 0) return null;
+    _winPid(hwnd, _cbPidBuf);
+    final pid = _cbPidBuf.value;
+    if (pid == 0) return null;
+    return WinInfo(hwnd: hwnd, pid: pid, path: _imagePath(pid));
+  }
+
+  @override
+  bool close(int hwnd) => _post(hwnd, _wmClose, 0, 0) != 0;
+
+  @override
+  void bringToFront(int hwnd) {
+    if (_isIconic(hwnd) != 0) _showWindow(hwnd, 9); // SW_RESTORE
+    _foreground(hwnd);
   }
 }
