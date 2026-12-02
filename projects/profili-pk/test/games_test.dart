@@ -3,7 +3,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:profili_pk/actions/close_apps_action.dart';
 import 'package:profili_pk/actions/launch_action.dart';
+import 'package:profili_pk/engine/profile_runner.dart';
+import 'package:profili_pk/platform/fake/fakes.dart';
+import 'package:profili_pk/state/app_controller.dart';
 import 'package:profili_pk/models/action_config.dart';
 import 'package:profili_pk/models/group.dart';
 import 'package:profili_pk/models/templates.dart';
@@ -123,6 +127,16 @@ void main() {
   });
 
   group('Epic: автопоиск', () {
+    test('InstallLocation — корень диска или папка 1 уровня: без папки, только exe', () {
+      FoundGame? shallow(String install, String exe) => parseEpicItem(_item(install: install, exe: exe),
+          fileExists: (_) => true, dirExists: (_) => true);
+      final g = shallow(r'C:\Games', 'a.exe')!;
+      expect(g.folder, isEmpty);
+      expect(g.exe, r'C:\Games\a.exe');
+      expect(shallow(r'C:\', 'A.exe')!.folder, isEmpty);
+      expect(shallow(r'C:\Games\X', 'a.exe')!.folder, r'C:\Games\X');
+    });
+
     test('нормальный .item', () {
       final g = _epic(_item())!;
       expect(g.source, GameSource.epic);
@@ -308,6 +322,47 @@ void main() {
       expect(rig.w.shell.opened, ['$chat --min', music]);
     });
 
+    test('снимок общего списка: убрали программу во время игры — после «Вернуть» всё равно перезапущена', () async {
+      final c = rig.c;
+      await c.init();
+      await c.addCloseAll([const ProcInfo(pid: 1, name: 'chat.exe', path: chat)]);
+      run(1, chat);
+      rig.w.shell.existing.add(chat);
+      final p = profile();
+      await c.saveProfile(p);
+      await c.activate(p);
+      expect(rig.w.process.procs, isEmpty);
+      await c.removeCloseAll(chat);
+      expect(c.settings.closeAll, isEmpty);
+      await c.revert();
+      expect(rig.w.shell.opened, [chat]);
+    });
+
+    test('лаунчеры нельзя добавить в общий список ни окном, ни из файла настроек', () async {
+      final c = rig.c;
+      await c.init();
+      const steam = r'C:\Steam\steam.exe';
+      await c.addCloseAll([
+        for (final n in ['steam', 'EpicGamesLauncher', 'Battle.net', 'EADesktop', 'UbisoftConnect', 'upc', 'GalaxyClient'])
+          ProcInfo(pid: 0, name: '$n.exe', path: 'C:\\L\\$n.exe'),
+        const ProcInfo(pid: 0, name: 'chat.exe', path: chat),
+      ]);
+      expect(c.settings.closeAll.map((a) => a.exe), [chat]);
+      File('${rig.dir.path}/settings.json').writeAsStringSync(
+          jsonEncode({'closeAll': [{'exe': steam}, {'exe': chat}]}));
+      final c2 = AppController(
+          platforms: rig.w.platforms, dataDir: rig.dir, hotkeys: FakeHotkeys(), sleep: (_) async {});
+      addTearDown(c2.dispose);
+      await c2.init();
+      expect(c2.settings.closeAll.map((a) => a.exe), [chat]);
+    });
+
+    test('при совпадении имени exe предпочитается запись с полным путём', () {
+      final m = mergeCloseApps([const AppEntry(exe: 'chat.exe')], [const AppEntry(exe: chat), const AppEntry(exe: r'C:\Other\chat.exe')]);
+      expect(m.map((a) => a.exe), [chat, r'C:\Other\chat.exe']);
+      expect(mergeCloseApps([const AppEntry(exe: chat)], [const AppEntry(exe: 'CHAT.exe')]).map((a) => a.exe), [chat]);
+    });
+
     test('профиль без своего закрытия тоже закрывает общий список; переключатель выключает', () async {
       final c = rig.c;
       await c.init();
@@ -418,6 +473,23 @@ void main() {
       rig.w.failOn.add('power.set');
       await c.activate(powerProfile());
       expect(hidden, 1); // ошибка — окно остаётся, чтобы был виден отчёт
+    });
+
+    test('вопросы и ошибки показывают окно из трея; сообщения — нет', () async {
+      final c = rig.c;
+      await c.init();
+      var shown = 0;
+      c.showWindow = () async => shown++;
+      c.emit(InfoRequest('просто'));
+      expect(shown, 0);
+      final g = GameExitRequest('Игра');
+      c.emit(g);
+      c.emit(ErrorsRequest('Ошибка', const [ActionError('app', 'x')]));
+      expect(shown, 2);
+      c.showWindow = () async => throw StateError('нет окна');
+      c.emit(QuitRequest('Игра')); // сбой показа не ломает
+      await Future<void>.delayed(Duration.zero);
+      expect(rig.requests.whereType<QuitRequest>().length, 1);
     });
 
     test('сбой окна не ломает запуск', () async {

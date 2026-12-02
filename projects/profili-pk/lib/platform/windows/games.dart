@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:isolate';
+
+import 'package:path/path.dart' as p;
 
 import '../apis.dart';
 import '../game_scan.dart';
@@ -24,7 +27,7 @@ class WinGameLibrary implements GameLibraryApi {
       if (!d.existsSync()) return const [];
       return [
         for (final e in d.listSync(followLinks: false))
-          if (e is File) e.uri.pathSegments.last,
+          if (e is File) p.basename(e.path),
       ];
     } catch (_) {
       return const [];
@@ -48,7 +51,9 @@ class WinGameLibrary implements GameLibraryApi {
   }
 
   @override
-  Future<List<FoundGame>> scan() async {
+  Future<List<FoundGame>> scan() => Isolate.run(_scanBlocking);
+
+  static List<FoundGame> _scanBlocking() {
     final res = <FoundGame>[];
     try {
       final steam = WinReg.readString(hkcu, r'Software\Valve\Steam', 'SteamPath');

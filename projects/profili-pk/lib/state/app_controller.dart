@@ -179,6 +179,9 @@ class AppController extends ChangeNotifier {
   /// Спрятать окно в трей (после запуска профиля). Задаёт main; в тестах подменяется.
   Future<void> Function()? hideWindow;
 
+  /// Показать окно из трея перед вопросом или списком ошибок. Задаёт main; в тестах подменяется.
+  Future<void> Function()? showWindow;
+
   /// Настройки и профили загружены (init завершил чтение).
   bool loaded = false;
 
@@ -238,8 +241,19 @@ class AppController extends ChangeNotifier {
       _cancelRequest(r);
       return;
     }
-    if (r is! InfoRequest) _tracked.add(r);
+    if (r is! InfoRequest) {
+      _tracked.add(r);
+      _showWindowSafe();
+    }
     _requests.add(r);
+  }
+
+  void _showWindowSafe() {
+    final f = showWindow;
+    if (f == null) return;
+    try {
+      unawaited(f().catchError((_) {}));
+    } catch (_) {}
   }
 
   void _cancelRequest(UiRequest r) {
@@ -356,7 +370,9 @@ class AppController extends ChangeNotifier {
     for (final e in raw) {
       try {
         final a = AppEntry.fromJson(Map<String, dynamic>.from(e as Map));
-        if (relaunchPathError(a.exe) == null && !res.any((r) => r.exe.toLowerCase() == a.exe.toLowerCase())) {
+        if (relaunchPathError(a.exe) == null &&
+            !isLauncherPath(a.exe) &&
+            !res.any((r) => r.exe.toLowerCase() == a.exe.toLowerCase())) {
           res.add(AppEntry(exe: a.exe, force: a.force));
         }
       } catch (_) {}
@@ -555,6 +571,7 @@ class AppController extends ChangeNotifier {
       final launch = LaunchConfig(
         kind: kind,
         target: game.target,
+        gameExe: kind == LaunchKind.epic ? game.exe : '',
         gameFolder: kind == LaunchKind.epic ? game.folder : '',
         waitExit: true,
       );
@@ -589,7 +606,7 @@ class AppController extends ChangeNotifier {
 
   /// Обложка для окна «Найденные игры» (кэш; не больше 4 загрузок одновременно).
   Future<Uint8List?> previewCover(FoundGame game) => _previews.putIfAbsent(game.key, () async {
-        if (_previewActive >= 4) {
+        while (_previewActive >= 4) {
           final w = Completer<void>();
           _previewWait.add(w);
           await w.future;
@@ -607,6 +624,9 @@ class AppController extends ChangeNotifier {
           if (_previewWait.isNotEmpty) _previewWait.removeAt(0).complete();
         }
       });
+
+  /// Кэш превью очищается при закрытии окна «Найденные игры».
+  void clearPreviews() => _previews.clear();
 
   Future<void> markGamesOffered() async {
     if (settings.gamesOffered) return;
@@ -649,16 +669,19 @@ class AppController extends ChangeNotifier {
   Future<List<InstalledApp>> installedApps({bool refresh = false}) {
     if (!refresh && _installedCache != null) return Future.value(_installedCache);
     if (!refresh && _installedLoading != null) return _installedLoading!;
-    final f = () async {
+    final done = Completer<List<InstalledApp>>();
+    final f = done.future;
+    _installedLoading = f;
+    () async {
       try {
-        return _installedCache = await platforms.installed.scan();
+        done.complete(_installedCache = await platforms.installed.scan());
       } catch (_) {
-        return const <InstalledApp>[];
+        done.complete(const <InstalledApp>[]);
       } finally {
-        _installedLoading = null;
+        if (identical(_installedLoading, f)) _installedLoading = null;
       }
     }();
-    return _installedLoading = f;
+    return f;
   }
 
   /// Список для окна выбора: все установленные + запущенные сейчас, без уже выбранных.
@@ -675,7 +698,7 @@ class AppController extends ChangeNotifier {
   Future<void> addCloseAll(Iterable<ProcInfo> apps) async {
     final list = [...settings.closeAll];
     for (final a in apps) {
-      if (relaunchPathError(a.path) != null || isProtectedProc(a)) continue;
+      if (relaunchPathError(a.path) != null || isProtectedProc(a) || isLauncherPath(a.path)) continue;
       if (list.any((e) => e.exe.toLowerCase() == a.path.toLowerCase())) continue;
       list.add(AppEntry(exe: a.path));
     }

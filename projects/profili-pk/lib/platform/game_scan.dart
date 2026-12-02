@@ -16,6 +16,7 @@ class FoundGame {
     required this.name,
     required this.folder,
     this.epicTarget = '',
+    this.exe = '',
   });
 
   final GameSource source;
@@ -24,8 +25,11 @@ class FoundGame {
   final String id;
   final String name;
 
-  /// Папка установки игры (существует).
+  /// Папка установки игры (существует). Пусто — папка слишком общая (корень диска), следим только за [exe].
   final String folder;
+
+  /// Epic: полный путь к exe игры, если папку отслеживать нельзя; иначе пусто.
+  final String exe;
 
   /// Epic: готовая часть ссылки `ns%3Aitem%3Aapp`; Steam — пусто.
   final String epicTarget;
@@ -134,6 +138,12 @@ bool _safeRelative(String path) =>
     !path.split(RegExp(r'[\\/]')).contains('..') &&
     !path.contains('..');
 
+/// Минимум два сегмента после диска (C:\Games\X).
+bool _deepEnough(String path) {
+  final parts = p.windows.split(p.windows.normalize(path)).where((e) => e.isNotEmpty).toList();
+  return parts.length >= 3; // диск + 2 папки
+}
+
 /// Файл .item Epic -> игра или null (неполная установка, мусор, чужие пути).
 FoundGame? parseEpicItem(String json, {required bool Function(String) fileExists, required bool Function(String) dirExists}) {
   try {
@@ -150,7 +160,12 @@ FoundGame? parseEpicItem(String json, {required bool Function(String) fileExists
     if (!isSafeSteamPath(install) || !dirExists(install)) return null;
     // Без исполняемого файла это не игра (DLC, дополнения).
     if (!_safeRelative(exe) || !exe.toLowerCase().endsWith('.exe')) return null;
-    if (!fileExists(p.windows.join(install, exe))) return null;
+    final full = p.windows.join(install, exe);
+    if (!fileExists(full)) return null;
+    // Корень диска или папка первого уровня (C:\, C:\Games): по папке следить нельзя, поймаем чужие программы.
+    if (!_deepEnough(install)) {
+      return FoundGame(source: GameSource.epic, id: app, name: name, folder: '', epicTarget: target, exe: full);
+    }
     return FoundGame(source: GameSource.epic, id: app, name: name, folder: install, epicTarget: target);
   } catch (_) {
     return null;

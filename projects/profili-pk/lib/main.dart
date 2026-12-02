@@ -126,6 +126,11 @@ Future<void> _run(List<String> args, void Function() markShown) async {
   }
   if (win) {
     await windowManager.ensureInitialized();
+    // Вопросы и ошибки показываем в видимом окне (оно могло быть свёрнуто в трей).
+    controller.showWindow = () async {
+      await windowManager.show();
+      await windowManager.focus();
+    };
     const options = WindowOptions(
       title: mainWindowTitle,
       size: Size(1100, 720),

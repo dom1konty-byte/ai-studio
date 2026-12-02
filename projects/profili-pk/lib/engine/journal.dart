@@ -35,7 +35,11 @@ class Session {
   final DateTime startedAt;
   final entries = <JournalEntry>[];
 
+  /// Снимок общего списка закрытия на момент применения (null — журнал старого формата).
+  List<AppEntry>? sharedClose;
+
   Map<String, dynamic> toJson() => {
+        if (sharedClose != null) 'sharedClose': [for (final a in sharedClose!) {'exe': a.exe, 'force': a.force}],
         'profileId': profileId,
         'profileName': profileName,
         'autoRevert': autoRevert,
@@ -50,6 +54,13 @@ class Session {
       autoRevert: (j['autoRevert'] as bool?) ?? false,
       startedAt: DateTime.tryParse((j['startedAt'] as String?) ?? ''),
     );
+    final sc = j['sharedClose'];
+    if (sc is List) {
+      s.sharedClose = [
+        for (final e in sc)
+          if (e is Map && e['exe'] is String) AppEntry(exe: e['exe'] as String, force: e['force'] == true),
+      ];
+    }
     for (final e in (j['entries'] as List?) ?? const []) {
       final entry = JournalEntry.fromJson(Map<String, dynamic>.from(e as Map));
       if (entry != null) s.entries.add(entry);

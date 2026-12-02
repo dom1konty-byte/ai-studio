@@ -55,19 +55,24 @@ class _ClosePickerDialogState extends State<ClosePickerDialog> {
   }
 
   Widget _row(PickApp a) {
-    final on = _chosen.containsKey(normPath(a.path));
+    final launcher = isLauncherPath(a.path);
+    final on = !launcher && _chosen.containsKey(normPath(a.path));
     const small = TextStyle(fontSize: 12, color: Colors.white54);
     return CheckboxListTile(
       key: ValueKey('pick-${normPath(a.path)}'),
       dense: true,
       controlAffinity: ListTileControlAffinity.leading,
       value: on,
-      onChanged: (v) => _toggle(a, v ?? false),
+      onChanged: launcher ? null : (v) => _toggle(a, v ?? false),
       title: Row(children: [
-        Expanded(child: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        Expanded(
+            child: Text(a.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: launcher ? const TextStyle(color: Colors.white38) : null)),
         if (a.running) const Text('запущена', style: TextStyle(fontSize: 12, color: Colors.lightGreenAccent)),
-        if (a.running && isLauncherPath(a.path)) const SizedBox(width: 8),
-        if (isLauncherPath(a.path)) const Text('нужен для игр', style: small),
+        if (a.running && launcher) const SizedBox(width: 8),
+        if (launcher) const Text('нужен для игр', style: small),
       ]),
     );
   }

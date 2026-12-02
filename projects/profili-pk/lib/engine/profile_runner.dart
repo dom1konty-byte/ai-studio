@@ -65,9 +65,10 @@ class ProfileRunner {
   }
 
   /// Закрытие программ профиля вместе с общим списком (если у профиля включено).
-  CloseAppsConfig? effectiveClose(Profile p) {
+  /// [snapshot] — общий список, записанный в журнал при применении (при откате берётся он).
+  CloseAppsConfig? effectiveClose(Profile p, {List<AppEntry>? snapshot}) {
     final own = p.actions.whereType<CloseAppsConfig>().firstOrNull;
-    final shared = p.closeShared ? (sharedClose?.call() ?? const <AppEntry>[]) : const <AppEntry>[];
+    final shared = snapshot ?? (p.closeShared ? (sharedClose?.call() ?? const <AppEntry>[]) : const <AppEntry>[]);
     if (shared.isEmpty) return own;
     return CloseAppsConfig(apps: mergeCloseApps(own?.apps ?? const [], shared));
   }
@@ -102,9 +103,10 @@ class ProfileRunner {
             profileId: profile.id, profileName: profile.name, autoRevert: profile.autoRevert);
         _session = session;
         _profile = profile;
+        session.sharedClose = profile.closeShared ? List.of(sharedClose?.call() ?? const <AppEntry>[]) : const [];
         await journal.save(session);
 
-        final close = effectiveClose(profile);
+        final close = effectiveClose(profile, snapshot: session.sharedClose);
         final configs = <ActionConfig>[
           ...profile.actions.where((c) => c is! CloseAppsConfig && actionOrder(c) != null),
           ?close,
@@ -237,7 +239,7 @@ class ProfileRunner {
       // Данные для перезапуска берём из профиля; в журнале им не доверяем.
       final live = (_session != null && _session!.profileId == s.profileId) ? _profile : null;
       final prof = live ?? profileLookup?.call(s.profileId);
-      final trusted = prof == null ? null : effectiveClose(prof);
+      final trusted = prof == null ? null : effectiveClose(prof, snapshot: s.sharedClose);
       if (trusted == null) {
         if (e.before['apps'] is List && (e.before['apps'] as List).isNotEmpty) {
           throw StateError('Профиль «${s.profileName}» не найден: закрытые программы не перезапущены');

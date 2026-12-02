@@ -60,9 +60,21 @@ List<InstalledApp> filterInstalled(Iterable<InstalledApp> raw, {Map<String, Stri
   return res;
 }
 
+/// Раскрывает %ПЕРЕМЕННЫЕ% из [env] (без учёта регистра). Неизвестные остаются как есть.
+String expandEnvVars(String s, Map<String, String> env) {
+  if (!s.contains('%')) return s;
+  final low = {for (final e in env.entries) e.key.toLowerCase(): e.value};
+  return s.replaceAllMapped(RegExp(r'%([^%\\/:*?"<>|]+)%'), (m) => low[m[1]!.toLowerCase()] ?? m[0]!);
+}
+
 /// exe из записи реестра Uninstall. [listExes] — имена .exe в папке (для InstallLocation).
-String? exeFromUninstall({String? displayIcon, String? installLocation, List<String> Function(String)? listExes}) {
-  var icon = (displayIcon ?? '').trim();
+String? exeFromUninstall({
+  String? displayIcon,
+  String? installLocation,
+  List<String> Function(String)? listExes,
+  Map<String, String> env = const {},
+}) {
+  var icon = expandEnvVars((displayIcon ?? '').trim(), env);
   if (icon.startsWith('"')) {
     final end = icon.indexOf('"', 1);
     if (end > 0) icon = icon.substring(1, end);
@@ -70,15 +82,28 @@ String? exeFromUninstall({String? displayIcon, String? installLocation, List<Str
     icon = icon.replaceFirst(RegExp(r',\s*-?\d+$'), '');
   }
   if (icon.toLowerCase().endsWith('.exe') && !_badExe.hasMatch(_exeBase(icon))) return icon;
-  final dir = (installLocation ?? '').trim().replaceAll('"', '');
+  final dir = expandEnvVars((installLocation ?? '').trim().replaceAll('"', ''), env);
   if (dir.isEmpty || listExes == null) return null;
   final exes = [for (final e in listExes(dir)) if (!_badExe.hasMatch(_exeBase(e))) e];
   if (exes.length != 1) return null;
   return p.windows.join(dir, exes.first);
 }
 
-bool isLauncherPath(String path) =>
-    const {'steam.exe', 'epicgameslauncher.exe', 'battle.net.exe', 'battle.net launcher.exe'}.contains(baseName(path));
+/// Лаунчеры игр: в общий список закрытия их добавлять нельзя (нужны для запуска игр).
+const _launcherExes = {
+  'steam.exe',
+  'epicgameslauncher.exe',
+  'battle.net.exe',
+  'battle.net launcher.exe',
+  'eadesktop.exe',
+  'origin.exe',
+  'ubisoftconnect.exe',
+  'upc.exe',
+  'galaxyclient.exe',
+  'gog galaxy.exe',
+};
+
+bool isLauncherPath(String path) => _launcherExes.contains(baseName(path));
 
 /// Склеивает установленные и запущенные (по пути), применяет поиск; запущенные сверху, дальше по алфавиту.
 List<PickApp> arrangePick({

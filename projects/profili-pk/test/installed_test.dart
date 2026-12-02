@@ -54,6 +54,15 @@ void main() {
     });
   });
 
+  test('%ПЕРЕМЕННЫЕ% в путях реестра раскрываются', () {
+    const env = {'ProgramFiles': r'C:\Program Files', 'LocalAppData': r'C:\U\AppData\Local'};
+    expect(exeFromUninstall(displayIcon: r'%ProgramFiles%\A\app.exe,0', env: env), r'C:\Program Files\A\app.exe');
+    expect(exeFromUninstall(displayIcon: r'"%LOCALAPPDATA%\B\b.exe"', env: env), r'C:\U\AppData\Local\B\b.exe');
+    expect(exeFromUninstall(installLocation: r'%ProgramFiles%\C', listExes: (d) => d == r'C:\Program Files\C' ? ['c.exe'] : [], env: env),
+        r'C:\Program Files\C\c.exe');
+    expect(expandEnvVars(r'%NOPE%\x', env), r'%NOPE%\x');
+  });
+
   group('arrangePick', () {
     final inst = [_a('Zip', r'C:\A\zip.exe'), _a('Alpha', r'C:\A\alpha.exe'), _a('Steam', r'C:\S\steam.exe')];
     const run = [ProcInfo(pid: 1, name: 'zip.exe', path: r'C:\a\ZIP.exe'), ProcInfo(pid: 2, name: 'new.exe', path: r'C:\N\new.exe')];
@@ -130,10 +139,11 @@ void main() {
     expect(find.text('нужен для игр'), findsOneWidget);
     await t.tap(find.text('Steam'));
     await t.pump();
-    expect(find.text('Готово (2)'), findsOneWidget);
+    // лаунчер серый и не выбирается
+    expect(find.text('Готово (1)'), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.tap(find.byKey(const Key('pick-done')));
     await t.pumpAndSettle();
-    expect(result!.map((p) => p.path).toSet(), {r'C:\Apps\p7\app7.exe', r'C:\S\steam.exe'});
+    expect(result!.map((p) => p.path).toSet(), {r'C:\Apps\p7\app7.exe'});
   });
 }

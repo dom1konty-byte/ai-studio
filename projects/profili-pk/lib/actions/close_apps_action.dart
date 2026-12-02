@@ -37,12 +37,15 @@ bool isProtectedProc(ProcInfo p, {Map<String, String>? env, int? ownPid}) {
 }
 
 /// Список профиля + общий список без дублей (по пути, у профиля приоритет).
+/// Запись только с именем exe не берётся, если есть запись с полным путём к тому же имени.
 List<AppEntry> mergeCloseApps(List<AppEntry> own, List<AppEntry> shared) {
-  String key(AppEntry a) => p.windows.dirname(a.exe) == '.' ? baseName(a.exe) : normPath(a.exe);
+  bool bare(AppEntry a) => p.windows.dirname(a.exe) == '.';
+  final all = [...own, ...shared];
+  final fullNames = {for (final a in all) if (!bare(a)) baseName(a.exe)};
   final seen = <String>{};
   return [
-    for (final a in [...own, ...shared])
-      if (seen.add(key(a))) a,
+    for (final a in all)
+      if (!(bare(a) && fullNames.contains(baseName(a.exe))) && seen.add(bare(a) ? baseName(a.exe) : normPath(a.exe))) a,
   ];
 }
 
@@ -138,7 +141,10 @@ class CloseAppsAction implements ProfileAction {
       final snapExe = (a['exe'] as String?) ?? '';
       final name = '${a['name']}';
       // Путь и аргументы только из текущего профиля, не из журнала.
-      final entry = cfg.apps.where((e) => procMatchesExe(ProcInfo(pid: 0, name: name, path: snapExe), e.exe)).firstOrNull;
+      final matches =
+          cfg.apps.where((e) => procMatchesExe(ProcInfo(pid: 0, name: name, path: snapExe), e.exe)).toList();
+      // При совпадении имени exe предпочитаем запись с полным путём.
+      final entry = matches.where((e) => p.windows.dirname(e.exe) != '.').firstOrNull ?? matches.firstOrNull;
       if (entry == null) {
         errors.add('$name: нет в профиле, не перезапущена');
         continue;

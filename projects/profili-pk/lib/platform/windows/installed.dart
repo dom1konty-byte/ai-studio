@@ -31,6 +31,33 @@ typedef _LoadD = int Function(Pointer<Void>, Pointer<Utf16>, int);
 typedef _GetPathN = Int32 Function(Pointer<Void>, Pointer<Utf16>, Int32, Pointer<Void>, Uint32);
 typedef _GetPathD = int Function(Pointer<Void>, Pointer<Utf16>, int, Pointer<Void>, int);
 
+typedef _CoUninitN = Void Function();
+typedef _CoUninitD = void Function();
+typedef _DriveTypeN = Uint32 Function(Pointer<Utf16>);
+typedef _DriveTypeD = int Function(Pointer<Utf16>);
+
+const _driveFixed = 3;
+
+final _driveCache = <String, bool>{};
+
+/// Диск с путём — локальный постоянный (не сетевой, не съёмный, не CD).
+bool _onFixedDrive(String path) {
+  final root = p.windows.rootPrefix(path);
+  if (root.isEmpty || root.startsWith(r'\\')) return false;
+  final key = root.toLowerCase();
+  return _driveCache.putIfAbsent(key, () {
+    final r = (root.endsWith(r'\') ? root : '$root\\').toNativeUtf16();
+    try {
+      final f = DynamicLibrary.open('kernel32.dll').lookupFunction<_DriveTypeN, _DriveTypeD>('GetDriveTypeW');
+      return f(r) == _driveFixed;
+    } catch (_) {
+      return false;
+    } finally {
+      calloc.free(r);
+    }
+  });
+}
+
 Pointer<NativeFunction<T>> _slot<T extends Function>(Pointer<Void> self, int i) {
   final vtbl = self.cast<Pointer<Pointer<Void>>>().value;
   return vtbl[i].cast<NativeFunction<T>>();
@@ -67,7 +94,17 @@ List<InstalledApp> _scanBlocking() {
 
 List<InstalledApp> _shortcuts() {
   final ole = DynamicLibrary.open('ole32.dll');
-  ole.lookupFunction<_CoInitN, _CoInitD>('CoInitializeEx')(nullptr, 2);
+  // S_OK (0) и S_FALSE (1) — можно работать; иначе (например, другой режим потока) результата нет.
+  final hr = ole.lookupFunction<_CoInitN, _CoInitD>('CoInitializeEx')(nullptr, 2);
+  if (hr != 0 && hr != 1) return const [];
+  try {
+    return _shortcutsInited(ole);
+  } finally {
+    ole.lookupFunction<_CoUninitN, _CoUninitD>('CoUninitialize')();
+  }
+}
+
+List<InstalledApp> _shortcutsInited(DynamicLibrary ole) {
   final coCreate = ole.lookupFunction<_CoCreateN, _CoCreateD>('CoCreateInstance');
 
   final env = Platform.environment;
@@ -104,6 +141,7 @@ List<InstalledApp> _shortcuts() {
           final target = buf.toDartString();
           if (target.isEmpty || target.startsWith(r'\\')) continue;
           if (!target.toLowerCase().endsWith('.exe') || !p.windows.isAbsolute(target)) continue;
+          if (!_onFixedDrive(target)) continue;
           try {
             if (!File(target).existsSync()) continue;
           } catch (_) {
@@ -169,9 +207,10 @@ List<InstalledApp> _registry() {
       final exe = exeFromUninstall(
         displayIcon: WinReg.readString(hive, sub, 'DisplayIcon'),
         installLocation: WinReg.readString(hive, sub, 'InstallLocation'),
+        env: Platform.environment,
         listExes: _exesIn,
       );
-      if (exe == null) continue;
+      if (exe == null || !_onFixedDrive(exe)) continue;
       try {
         if (!File(exe).existsSync()) continue;
       } catch (_) {

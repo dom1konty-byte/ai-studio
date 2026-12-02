@@ -61,10 +61,21 @@ class _FoundGamesDialogState extends State<FoundGamesDialog> {
   Future<void> _add(List<FoundGame> list) async {
     setState(() => _adding = true);
     final chosen = [for (final g in list) if (_selected.contains(g.key)) g];
-    final added = await c.addFoundGames(chosen);
-    if (!mounted) return;
-    c.showInfo(added.isEmpty ? 'Новых игр не добавлено' : 'Добавлено игр: ${added.length}');
-    Navigator.of(context).pop();
+    try {
+      final added = await c.addFoundGames(chosen);
+      c.showInfo(added.isEmpty ? 'Новых игр не добавлено' : 'Добавлено игр: ${added.length}');
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      c.showInfo('Не удалось добавить игры: $e');
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    c.clearPreviews();
+    super.dispose();
   }
 
   @override
@@ -202,7 +213,7 @@ class _CoverBoxState extends State<_CoverBox> {
           builder: (context, snap) {
             final b = snap.data;
             if (b == null) return const ColoredBox(color: panelColor, child: Icon(Icons.sports_esports, color: Colors.white24));
-            return Image.memory(b, fit: BoxFit.cover, gaplessPlayback: true,
+            return Image.memory(b, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 96,
                 errorBuilder: (_, _, _) => const ColoredBox(color: panelColor));
           },
         ),
