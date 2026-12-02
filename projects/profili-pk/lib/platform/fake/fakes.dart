@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../models/action_config.dart';
 import '../apis.dart';
 import '../game_scan.dart';
+import '../installed_apps.dart';
 
 // Заглушки для тестов. Общий журнал вызовов [log] показывает порядок действий.
 
@@ -24,9 +25,10 @@ class FakeWorld {
   late final steam = FakeSteam();
   late final audio = FakeAudio(this);
   late final games = FakeGameLibrary();
+  late final installed = FakeInstalledApps();
 
   Platforms get platforms =>
-      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio, games: games);
+      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio, games: games, installed: installed);
 }
 
 class FakeDisplay implements DisplayApi {
@@ -160,6 +162,16 @@ class FakeGameLibrary implements GameLibraryApi {
   Future<List<FoundGame>> scan() async {
     scans++;
     return List.of(games);
+  }
+}
+
+class FakeInstalledApps implements InstalledAppsApi {
+  var apps = <InstalledApp>[];
+  var scans = 0;
+  @override
+  Future<List<InstalledApp>> scan() async {
+    scans++;
+    return List.of(apps);
   }
 }
 

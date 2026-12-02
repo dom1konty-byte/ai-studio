@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/update.dart';
-import '../platform/apis.dart';
 import '../state/app_controller.dart';
+import 'close_picker_dialog.dart';
 import 'hotkey_field.dart';
 import 'update_ui.dart';
 
@@ -26,41 +26,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _addApps() async {
-    final list = await c.windowApps();
-    if (!mounted) return;
-    final chosen = <ProcInfo>{};
-    final res = await showDialog<List<ProcInfo>>(
-      context: context,
-      builder: (dc) => StatefulBuilder(
-        builder: (dc, setS) => AlertDialog(
-          title: const Text('Запущенные программы'),
-          content: SizedBox(
-            width: 480,
-            height: 360,
-            child: list.isEmpty
-                ? const Center(child: Text('Подходящих программ с окнами не найдено.'))
-                : ListView(children: [
-                    for (final a in list)
-                      CheckboxListTile(
-                        dense: true,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: Text(a.name),
-                        subtitle: Text(a.path, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        value: chosen.contains(a),
-                        onChanged: (v) => setS(() => v == true ? chosen.add(a) : chosen.remove(a)),
-                      ),
-                  ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dc), child: const Text('Отмена')),
-            FilledButton(
-              onPressed: chosen.isEmpty ? null : () => Navigator.pop(dc, chosen.toList()),
-              child: Text('Добавить (${chosen.length})'),
-            ),
-          ],
-        ),
-      ),
-    );
+    final res = await showClosePicker(context, c);
     if (res != null) await c.addCloseAll(res);
   }
 
@@ -103,7 +69,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         key: const Key('close-all-add'),
         onPressed: _addApps,
         icon: const Icon(Icons.add),
-        label: const Text('Добавить из запущенных'),
+        label: const Text('Добавить программы'),
       ),
     ]);
   }

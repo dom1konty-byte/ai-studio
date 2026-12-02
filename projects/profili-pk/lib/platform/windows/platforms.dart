@@ -2,6 +2,7 @@ import '../apis.dart';
 import 'audio.dart';
 import 'display.dart';
 import 'games.dart';
+import 'installed.dart';
 import 'power.dart';
 import 'process.dart';
 import 'shell.dart';
@@ -16,4 +17,5 @@ Platforms windowsPlatforms() => Platforms(
       steam: WinSteam(),
       audio: WinAudio(),
       games: WinGameLibrary(),
+      installed: WinInstalledApps(),
     );

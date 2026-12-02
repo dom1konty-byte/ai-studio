@@ -18,6 +18,8 @@ import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../platform/apis.dart';
 import '../platform/game_scan.dart';
+import '../platform/installed_apps.dart';
+import '../platform/proc_match.dart' show normPath;
 import '../actions/close_apps_action.dart' show isProtectedProc;
 import '../platform/safe_paths.dart';
 import '../platform/steam_parser.dart' show isSafeSteamId;
@@ -638,6 +640,36 @@ class AppController extends ChangeNotifier {
     }
     res.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return res;
+  }
+
+  List<InstalledApp>? _installedCache;
+  Future<List<InstalledApp>>? _installedLoading;
+
+  /// Установленные программы; кэш до конца работы программы, [refresh] — сканировать заново.
+  Future<List<InstalledApp>> installedApps({bool refresh = false}) {
+    if (!refresh && _installedCache != null) return Future.value(_installedCache);
+    if (!refresh && _installedLoading != null) return _installedLoading!;
+    final f = () async {
+      try {
+        return _installedCache = await platforms.installed.scan();
+      } catch (_) {
+        return const <InstalledApp>[];
+      } finally {
+        _installedLoading = null;
+      }
+    }();
+    return _installedLoading = f;
+  }
+
+  /// Список для окна выбора: все установленные + запущенные сейчас, без уже выбранных.
+  Future<List<PickApp>> closePickList({bool refresh = false}) async {
+    final installed = await installedApps(refresh: refresh);
+    final running = await windowApps();
+    final have = settings.closeAll.map((a) => normPath(a.exe)).toSet();
+    return arrangePick(
+      installed: [for (final a in installed) if (!have.contains(normPath(a.path))) a],
+      running: running,
+    );
   }
 
   Future<void> addCloseAll(Iterable<ProcInfo> apps) async {

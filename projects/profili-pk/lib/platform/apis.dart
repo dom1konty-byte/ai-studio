@@ -1,5 +1,6 @@
 import '../models/action_config.dart';
 import 'game_scan.dart';
+import 'installed_apps.dart';
 
 // Интерфейсы Windows-функций. Реализации: windows/, заглушки для тестов: fake/.
 
@@ -123,6 +124,7 @@ class Platforms {
     required this.steam,
     required this.audio,
     required this.games,
+    required this.installed,
   });
   final DisplayApi display;
   final PowerApi power;
@@ -131,4 +133,5 @@ class Platforms {
   final SteamApi steam;
   final AudioApi audio;
   final GameLibraryApi games;
+  final InstalledAppsApi installed;
 }

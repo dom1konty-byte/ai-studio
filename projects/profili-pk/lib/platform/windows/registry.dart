@@ -18,10 +18,15 @@ typedef _CreateD = int Function(int, Pointer<Utf16>, int, Pointer<Utf16>, int, i
     Pointer<IntPtr>, Pointer<Uint32>);
 typedef _SetN = Int32 Function(IntPtr, Pointer<Utf16>, Uint32, Uint32, Pointer<Uint8>, Uint32);
 typedef _SetD = int Function(int, Pointer<Utf16>, int, int, Pointer<Uint8>, int);
+typedef _EnumN = Int32 Function(IntPtr, Uint32, Pointer<Utf16>, Pointer<Uint32>, Pointer<Void>, Pointer<Void>,
+    Pointer<Void>, Pointer<Void>);
+typedef _EnumD = int Function(
+    int, int, Pointer<Utf16>, Pointer<Uint32>, Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Void>);
 typedef _DelN = Int32 Function(IntPtr, Pointer<Utf16>);
 typedef _DelD = int Function(int, Pointer<Utf16>);
 
 const hkcu = -2147483647; // 0x80000001
+const hklm = -2147483646; // 0x80000002
 const _keyRead = 0x20019;
 const _keyWrite = 0x20006;
 const _regSz = 1;
@@ -35,6 +40,35 @@ class WinReg {
   static final _CreateD _create = _adv.lookupFunction<_CreateN, _CreateD>('RegCreateKeyExW');
   static final _SetD _set = _adv.lookupFunction<_SetN, _SetD>('RegSetValueExW');
   static final _DelD _del = _adv.lookupFunction<_DelN, _DelD>('RegDeleteValueW');
+
+  static final _EnumD _enum = _adv.lookupFunction<_EnumN, _EnumD>('RegEnumKeyExW');
+
+  /// Имена подразделов (только чтение). Нет ключа -> пустой список.
+  static List<String> subKeys(int hive, String sub) {
+    final s = sub.toNativeUtf16();
+    final key = calloc<IntPtr>();
+    final buf = calloc<Uint16>(256).cast<Utf16>();
+    final len = calloc<Uint32>();
+    final res = <String>[];
+    try {
+      if (_open(hive, s, 0, _keyRead, key) != 0) return res;
+      try {
+        for (var i = 0; i < 5000; i++) {
+          len.value = 256;
+          if (_enum(key.value, i, buf, len, nullptr, nullptr, nullptr, nullptr) != 0) break;
+          res.add(buf.toDartString(length: len.value));
+        }
+      } finally {
+        _close(key.value);
+      }
+    } finally {
+      calloc.free(s);
+      calloc.free(key);
+      calloc.free(buf);
+      calloc.free(len);
+    }
+    return res;
+  }
 
   static String? readString(int hive, String sub, String name) {
     final s = sub.toNativeUtf16();
