@@ -4,7 +4,7 @@
 
 ## Стек
 - Flutter 3.50.1 (закреплён в CI), Dart, `material_ui`. Состояние: `ChangeNotifier`, без лишних пакетов.
-- Вызовы Windows: `win32` + `ffi` из Dart. Звук: ~150 строк C++ в `windows/runner/` через MethodChannel (это COM, на Dart получается громоздко).
+- Вызовы Windows: `win32` + `ffi` из Dart. Звук: COM-вызовы прямо из Dart FFI (`lib/platform/windows/audio.dart`, vtable-слоты). Решение разработчика: C++ не нужен, папка `windows/` остаётся в CI (`flutter create`), канал `profili/audio` не используется.
 - Трей, окно, автозапуск, один экземпляр, установщик: те же подходы, что в `chistka-pk` (`tray_service.dart`, `single_instance.dart`, `win_registry.dart`, `installer/setup.iss` с `PrivilegesRequired=lowest`).
 - Отвергнуто: nircmd/SoundVolumeView (чужой exe в установщике, антивирусы часто на него ругаются, лицензия разрешает только бесплатное распространение без изменений, а это лишняя зависимость); `hotkey_manager` 0.4 (нужен Dart 3.14+, новое ядро nativeapi) и 0.2.3 (не обновлялся с 2024); PowerShell-скрипты (медленно, мигает консоль).
 
@@ -39,7 +39,6 @@ lib/platform/  интерфейсы DisplayApi, PowerApi, ProcessApi, AudioApi, 
                windows/ (win32/ffi + MethodChannel 'profili/audio'), fake/ (заглушки для тестов)
 lib/state/     app_controller.dart (ChangeNotifier)
 lib/ui/        плитки профилей, редактор профиля, настройки
-windows/runner/audio_switcher.cpp (+ регистрация канала в flutter_window.cpp, строка в CMakeLists.txt)
 ```
 - Тесты (`flutter test` на Linux) работают только с `fake/`: порядок применения и отката, журнал и восстановление, автомат game_watcher на фальшивом списке процессов и часах, JSON туда и обратно. `windows/` в тестах не импортируется. `win32` на Linux компилируется, падает только при вызове.
 - C++ и exe проверяются только в GitHub Actions на windows (`profili-pk.yml`), туда добавить шаг Inno Setup по образцу `chistka-pk.yml`.
@@ -55,7 +54,7 @@ windows/runner/audio_switcher.cpp (+ регистрация канала в flut
 ## Задачи разработчикам (по порядку)
 1. Модели + JSON, интерфейсы `platform/`, заглушки `fake/`, `ProfileRunner` с журналом, тесты движка.
 2. Windows-реализации: питание, экран (с `CDS_TEST`), процессы и закрытие программ, приоритет, запуск через `ShellExecuteW` + `game_watcher`.
-3. `audio_switcher.cpp` + канал `profili/audio` (устройства, по умолчанию, громкость, mute).
+3. Звук: сделано на Dart FFI (`audio.dart`), C++ не нужен.
 4. Горячие клавиши (isolate + `RegisterHotKey`), трей, автозапуск HKCU\Run, один экземпляр, диалог восстановления при старте.
 5. UI: плитки профилей (свой дизайн), редактор действий, подсказка про «Не беспокоить».
 6. CI: сборка exe + `installer/setup.iss` (`PrivilegesRequired=lowest`, удаление значения Run при деинсталляции), `ci_status.py`.

@@ -1,0 +1,163 @@
+import '../../models/action_config.dart';
+import '../apis.dart';
+
+// Заглушки для тестов. Общий журнал вызовов [log] показывает порядок действий.
+
+class FakeWorld {
+  final log = <String>[];
+
+  /// Ключи вида 'display.apply' — вызов бросит исключение.
+  final failOn = <String>{};
+
+  void hit(String call) {
+    log.add(call);
+    if (failOn.contains(call)) throw StateError('сбой: $call');
+  }
+
+  late final display = FakeDisplay(this);
+  late final power = FakePower(this);
+  late final process = FakeProcess(this);
+  late final shell = FakeShell(this);
+  late final steam = FakeSteam();
+  late final audio = FakeAudio(this);
+
+  Platforms get platforms =>
+      Platforms(display: display, power: power, process: process, shell: shell, steam: steam, audio: audio);
+}
+
+class FakeDisplay implements DisplayApi {
+  FakeDisplay(this.w);
+  final FakeWorld w;
+  DisplayMode currentMode = const DisplayMode(1920, 1080, 60);
+  var modes = const [DisplayMode(1920, 1080, 60), DisplayMode(1920, 1080, 144), DisplayMode(1280, 720, 60)];
+
+  @override
+  String? primaryDevice() => r'\\.\DISPLAY1';
+  @override
+  DisplayMode? current(String device) => currentMode;
+  @override
+  List<DisplayMode> supported(String device) => modes;
+  @override
+  void apply(String device, DisplayMode mode) {
+    w.hit('display.apply');
+    currentMode = mode;
+  }
+
+  @override
+  void restore(String device, DisplayMode snapshot) {
+    w.hit('display.restore');
+    currentMode = snapshot;
+  }
+}
+
+class FakePower implements PowerApi {
+  FakePower(this.w);
+  final FakeWorld w;
+  String active = '381b4222-f694-41f0-9685-ff5bb260df2e';
+
+  @override
+  String? activeScheme() => active;
+  @override
+  List<PowerScheme> schemes() => const [
+        PowerScheme('381b4222-f694-41f0-9685-ff5bb260df2e', 'Сбалансированная'),
+        PowerScheme('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'Высокая производительность'),
+      ];
+  @override
+  void setActive(String guid) {
+    w.hit('power.set');
+    active = guid;
+  }
+}
+
+class FakeProcess implements ProcessApi {
+  FakeProcess(this.w);
+  final FakeWorld w;
+  final procs = <ProcInfo>[];
+
+  /// Процессы, которые не закрываются мягко.
+  final stubborn = <int>{};
+  final priorities = <int, bool>{};
+
+  @override
+  Future<List<ProcInfo>> list() async => List.of(procs);
+
+  @override
+  int requestClose(int pid) {
+    w.hit('proc.close');
+    if (!stubborn.contains(pid)) procs.removeWhere((p) => p.pid == pid);
+    return 1;
+  }
+
+  @override
+  bool terminate(int pid) {
+    w.hit('proc.terminate');
+    procs.removeWhere((p) => p.pid == pid);
+    return true;
+  }
+
+  @override
+  bool setPriority(int pid, {required bool high}) {
+    w.hit('proc.priority.${high ? 'high' : 'normal'}');
+    priorities[pid] = high;
+    return true;
+  }
+}
+
+class FakeShell implements ShellApi {
+  FakeShell(this.w);
+  final FakeWorld w;
+  final existing = <String>{};
+  final opened = <String>[];
+
+  @override
+  bool open(String target, {String args = '', String workDir = ''}) {
+    w.hit('shell.open');
+    opened.add(args.isEmpty ? target : '$target $args');
+    return true;
+  }
+
+  @override
+  bool fileExists(String path) => existing.contains(path);
+}
+
+class FakeSteam implements SteamApi {
+  final folders = <String, String>{};
+  @override
+  String? gameFolder(String appId) => folders[appId];
+}
+
+class FakeAudio implements AudioApi {
+  FakeAudio(this.w);
+  final FakeWorld w;
+  String? defaultId = 'speakers';
+  final volume = <String, int>{'speakers': 70, 'headset': 30};
+  final mute = <String, bool>{'speakers': false, 'headset': false};
+
+  @override
+  List<AudioDevice> devices() => const [AudioDevice('speakers', 'Колонки'), AudioDevice('headset', 'Наушники')];
+  @override
+  String? defaultDeviceId() => defaultId;
+  @override
+  void setDefault(String id) {
+    w.hit('audio.default');
+    if (!volume.containsKey(id)) throw StateError('нет устройства $id');
+    defaultId = id;
+  }
+
+  String _id(String id) => id.isEmpty ? (defaultId ?? '') : id;
+  @override
+  int getVolume(String id) => volume[_id(id)] ?? 0;
+  @override
+  void setVolume(String id, int percent) {
+    w.hit('audio.volume');
+    volume[_id(id)] = percent;
+  }
+
+  @override
+  bool getMute(String id) => mute[_id(id)] ?? false;
+  @override
+  void setMute(String id, bool m) {
+    w.hit('audio.mute');
+    mute[_id(id)] = m;
+  }
+}

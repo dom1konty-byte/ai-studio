@@ -1,0 +1,169 @@
+import 'dart:ffi';
+
+import 'package:ffi/ffi.dart';
+
+import '../apis.dart';
+
+// Процессы через kernel32/user32. Подход из chistka-pk/proc_ffi.dart.
+
+final class _ProcessEntry extends Struct {
+  @Uint32()
+  external int dwSize;
+  @Uint32()
+  external int cntUsage;
+  @Uint32()
+  external int pid;
+  @IntPtr()
+  external int heapId;
+  @Uint32()
+  external int moduleId;
+  @Uint32()
+  external int threads;
+  @Uint32()
+  external int parentPid;
+  @Int32()
+  external int priClass;
+  @Uint32()
+  external int flags;
+  @Array(260)
+  external Array<Uint16> exeFile;
+}
+
+typedef _SnapN = IntPtr Function(Uint32, Uint32);
+typedef _SnapD = int Function(int, int);
+typedef _FirstN = Int32 Function(IntPtr, Pointer<_ProcessEntry>);
+typedef _FirstD = int Function(int, Pointer<_ProcessEntry>);
+typedef _OpenN = IntPtr Function(Uint32, Int32, Uint32);
+typedef _OpenD = int Function(int, int, int);
+typedef _CloseN = Int32 Function(IntPtr);
+typedef _CloseD = int Function(int);
+typedef _ImgN = Int32 Function(IntPtr, Uint32, Pointer<Utf16>, Pointer<Uint32>);
+typedef _ImgD = int Function(int, int, Pointer<Utf16>, Pointer<Uint32>);
+typedef _TermN = Int32 Function(IntPtr, Uint32);
+typedef _TermD = int Function(int, int);
+typedef _PrioN = Int32 Function(IntPtr, Uint32);
+typedef _PrioD = int Function(int, int);
+typedef _EnumCb = Int32 Function(IntPtr, IntPtr);
+typedef _EnumN = Int32 Function(Pointer<NativeFunction<_EnumCb>>, IntPtr);
+typedef _EnumD = int Function(Pointer<NativeFunction<_EnumCb>>, int);
+typedef _WinPidN = Uint32 Function(IntPtr, Pointer<Uint32>);
+typedef _WinPidD = int Function(int, Pointer<Uint32>);
+typedef _VisibleN = Int32 Function(IntPtr);
+typedef _VisibleD = int Function(int);
+typedef _PostN = Int32 Function(IntPtr, Uint32, IntPtr, IntPtr);
+typedef _PostD = int Function(int, int, int, int);
+
+const _th32csSnapProcess = 0x2;
+const _processQueryLimited = 0x1000;
+const _processSetInformation = 0x200;
+const _processTerminate = 0x1;
+const _highPriorityClass = 0x80;
+const _normalPriorityClass = 0x20;
+const _wmClose = 0x10;
+
+final _k = DynamicLibrary.open('kernel32.dll');
+final _u = DynamicLibrary.open('user32.dll');
+final _snapshot = _k.lookupFunction<_SnapN, _SnapD>('CreateToolhelp32Snapshot');
+final _first = _k.lookupFunction<_FirstN, _FirstD>('Process32FirstW');
+final _next = _k.lookupFunction<_FirstN, _FirstD>('Process32NextW');
+final _open = _k.lookupFunction<_OpenN, _OpenD>('OpenProcess');
+final _close = _k.lookupFunction<_CloseN, _CloseD>('CloseHandle');
+final _image = _k.lookupFunction<_ImgN, _ImgD>('QueryFullProcessImageNameW');
+final _term = _k.lookupFunction<_TermN, _TermD>('TerminateProcess');
+final _setPrio = _k.lookupFunction<_PrioN, _PrioD>('SetPriorityClass');
+final _enumWindows = _u.lookupFunction<_EnumN, _EnumD>('EnumWindows');
+final _winPid = _u.lookupFunction<_WinPidN, _WinPidD>('GetWindowThreadProcessId');
+final _visible = _u.lookupFunction<_VisibleN, _VisibleD>('IsWindowVisible');
+final _post = _u.lookupFunction<_PostN, _PostD>('PostMessageW');
+
+// Состояние для обратного вызова EnumWindows (вызывается синхронно в этом же потоке).
+var _cbPid = 0;
+var _cbCount = 0;
+final _cbPidBuf = calloc<Uint32>();
+
+int _enumCallback(int hwnd, int lparam) {
+  _winPid(hwnd, _cbPidBuf);
+  if (_cbPidBuf.value == _cbPid && _visible(hwnd) != 0) {
+    if (_post(hwnd, _wmClose, 0, 0) != 0) _cbCount++;
+  }
+  return 1; // продолжать перебор
+}
+
+String _imagePath(int pid) {
+  final h = _open(_processQueryLimited, 0, pid);
+  if (h == 0) return '';
+  final buf = calloc<Uint16>(1024);
+  final size = calloc<Uint32>()..value = 1024;
+  try {
+    if (_image(h, 0, buf.cast<Utf16>(), size) == 0) return '';
+    return buf.cast<Utf16>().toDartString(length: size.value);
+  } finally {
+    calloc.free(buf);
+    calloc.free(size);
+    _close(h);
+  }
+}
+
+class WinProcess implements ProcessApi {
+  @override
+  Future<List<ProcInfo>> list() async {
+    final entry = calloc<_ProcessEntry>();
+    final res = <ProcInfo>[];
+    final snap = _snapshot(_th32csSnapProcess, 0);
+    if (snap == -1 || snap == 0) {
+      calloc.free(entry);
+      throw StateError('Не удалось получить список процессов');
+    }
+    try {
+      entry.ref.dwSize = sizeOf<_ProcessEntry>();
+      var ok = _first(snap, entry);
+      while (ok != 0) {
+        final chars = <int>[];
+        for (var i = 0; i < 260; i++) {
+          final c = entry.ref.exeFile[i];
+          if (c == 0) break;
+          chars.add(c);
+        }
+        final pid = entry.ref.pid;
+        if (pid != 0) res.add(ProcInfo(pid: pid, name: String.fromCharCodes(chars), path: _imagePath(pid)));
+        ok = _next(snap, entry);
+      }
+    } finally {
+      _close(snap);
+      calloc.free(entry);
+    }
+    return res;
+  }
+
+  @override
+  int requestClose(int pid) {
+    _cbPid = pid;
+    _cbCount = 0;
+    final cb = Pointer.fromFunction<_EnumCb>(_enumCallback, 1);
+    _enumWindows(cb, 0);
+    return _cbCount;
+  }
+
+  @override
+  bool terminate(int pid) {
+    final h = _open(_processTerminate, 0, pid);
+    if (h == 0) return false;
+    try {
+      return _term(h, 1) != 0;
+    } finally {
+      _close(h);
+    }
+  }
+
+  // Только HIGH или NORMAL; REALTIME в коде нет.
+  @override
+  bool setPriority(int pid, {required bool high}) {
+    final h = _open(_processSetInformation | _processQueryLimited, 0, pid);
+    if (h == 0) return false;
+    try {
+      return _setPrio(h, high ? _highPriorityClass : _normalPriorityClass) != 0;
+    } finally {
+      _close(h);
+    }
+  }
+}

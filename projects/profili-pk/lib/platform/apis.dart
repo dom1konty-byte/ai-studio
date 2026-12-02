@@ -1,0 +1,101 @@
+import '../models/action_config.dart';
+
+// Интерфейсы Windows-функций. Реализации: windows/, заглушки для тестов: fake/.
+
+abstract class DisplayApi {
+  /// Имя основного монитора (например \\.\DISPLAY1).
+  String? primaryDevice();
+  DisplayMode? current(String device);
+
+  /// Только режимы, которые поддерживает монитор, без дублей.
+  List<DisplayMode> supported(String device);
+
+  /// Временно (без записи в реестр). Ошибка -> исключение с понятным текстом.
+  void apply(String device, DisplayMode mode);
+
+  /// Вернуть режим из снимка.
+  void restore(String device, DisplayMode snapshot);
+}
+
+class PowerScheme {
+  const PowerScheme(this.guid, this.name);
+  final String guid;
+  final String name;
+}
+
+abstract class PowerApi {
+  String? activeScheme();
+  List<PowerScheme> schemes();
+  void setActive(String guid);
+}
+
+class ProcInfo {
+  const ProcInfo({required this.pid, required this.name, this.path = ''});
+  final int pid;
+
+  /// Имя exe, например game.exe.
+  final String name;
+
+  /// Полный путь; пусто, если доступ закрыт.
+  final String path;
+}
+
+abstract class ProcessApi {
+  Future<List<ProcInfo>> list();
+
+  /// WM_CLOSE видимым окнам процесса. Сколько окон получили сообщение.
+  int requestClose(int pid);
+  bool terminate(int pid);
+  bool setPriority(int pid, {required bool high});
+}
+
+abstract class ShellApi {
+  /// ShellExecuteW(open). true = запущено.
+  bool open(String target, {String args = '', String workDir = ''});
+  bool fileExists(String path);
+}
+
+abstract class SteamApi {
+  /// Папка игры по appid или null.
+  String? gameFolder(String appId);
+}
+
+class AudioDevice {
+  const AudioDevice(this.id, this.name);
+  final String id;
+  final String name;
+}
+
+abstract class AudioApi {
+  List<AudioDevice> devices();
+  String? defaultDeviceId();
+  void setDefault(String id);
+
+  /// Пустой id = устройство по умолчанию. Громкость 0..100.
+  int getVolume(String id);
+  void setVolume(String id, int percent);
+  bool getMute(String id);
+  void setMute(String id, bool mute);
+}
+
+abstract class AutostartApi {
+  bool isEnabled();
+  void setEnabled(bool enabled, String exePath);
+}
+
+class Platforms {
+  const Platforms({
+    required this.display,
+    required this.power,
+    required this.process,
+    required this.shell,
+    required this.steam,
+    required this.audio,
+  });
+  final DisplayApi display;
+  final PowerApi power;
+  final ProcessApi process;
+  final ShellApi shell;
+  final SteamApi steam;
+  final AudioApi audio;
+}
