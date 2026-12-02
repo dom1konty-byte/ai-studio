@@ -31,12 +31,16 @@ class ProfileStore {
   /// Сколько профилей из файла пропущено как повреждённые (после последней загрузки).
   int skipped = 0;
 
+  /// Файл прочитан в старом формате: перед первой записью формата 2 сохранить копию.
+  bool _needsV1Backup = false;
+
   Library _fresh() => Library(defaultGroups(), startProfiles());
 
   /// Нет файла -> вкладки и шаблоны. Битый файл -> копия .bad-<время> и шаблоны.
   /// Битый отдельный профиль пропускается, остальные загружаются.
   Future<Library> load() async {
     skipped = 0;
+    _needsV1Backup = false;
     if (!await file.exists()) return _fresh();
     try {
       final j = jsonDecode(await file.readAsString());
@@ -47,7 +51,8 @@ class ProfileStore {
         rawProfiles = j;
       } else {
         j as Map;
-        version = (j['version'] as int?) ?? 1;
+        final v = j['version'];
+        version = v is num ? v.toInt() : 1;
         rawProfiles = (j['profiles'] as List?) ?? const [];
         rawGroups = (j['groups'] as List?) ?? const [];
       }
@@ -67,6 +72,10 @@ class ProfileStore {
           } catch (_) {}
         }
       }
+      // Вкладки с повторяющимся id: оставляем первую, профили не теряем.
+      final seen = <String>{};
+      groups = [for (final g in groups) if (seen.add(g.id)) g];
+      if (version < 2) _needsV1Backup = true;
       if (version < 2 || groups.isEmpty) {
         // Миграция: три вкладки, профили по правилам; общие настройки пустые (данные не меняем).
         groups = defaultGroups(withDefaults: false);
@@ -90,11 +99,19 @@ class ProfileStore {
     } catch (_) {}
   }
 
-  Future<void> save(List<Group> groups, List<Profile> profiles) => writeAtomic(
-      file,
-      jsonEncode({
-        'version': 2,
-        'groups': groups.map((g) => g.toJson()).toList(),
-        'profiles': profiles.map((p) => p.toJson()).toList(),
-      }));
+  Future<void> save(List<Group> groups, List<Profile> profiles) async {
+    if (_needsV1Backup) {
+      try {
+        if (await file.exists()) await file.copy('${file.path}.v1-${fileStamp()}');
+        _needsV1Backup = false;
+      } catch (_) {}
+    }
+    await writeAtomic(
+        file,
+        jsonEncode({
+          'version': 2,
+          'groups': groups.map((g) => g.toJson()).toList(),
+          'profiles': profiles.map((p) => p.toJson()).toList(),
+        }));
+  }
 }

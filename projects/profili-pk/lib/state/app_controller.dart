@@ -223,6 +223,7 @@ class AppController extends ChangeNotifier {
   // ---------- запуск ----------
 
   Future<void> init() async {
+    await covers.cleanup();
     final lib = await store.load();
     profiles = lib.profiles;
     groups = lib.groups;
@@ -339,9 +340,9 @@ class AppController extends ChangeNotifier {
   Future<void> deleteProfile(String id) async {
     if (activeId == id) await revert();
     final cov = byId(id)?.cover ?? '';
-    if (cov.isNotEmpty) await removeCoverFile(id, cov);
     profiles = profiles.where((p) => p.id != id).toList();
     await _saveLibrary();
+    if (cov.isNotEmpty) await removeCoverFile(id, cov);
     _refreshProblems();
     notifyListeners();
     await _applyHotkeys();
@@ -356,7 +357,7 @@ class AppController extends ChangeNotifier {
     final f = covers.fileOf(name);
     if (f == null) return;
     try {
-      FileImage(f).evict();
+      unawaited(FileImage(f).evict().catchError((_) => false));
     } catch (_) {}
     coverRev++;
   }
@@ -366,17 +367,18 @@ class AppController extends ChangeNotifier {
   Future<Uint8List?> tinyImage(Uri url) => coverService.tiny(url);
 
   /// Скачать обложку Steam и сохранить под именем профиля. Ошибка — CoverException.
-  Future<String> setCoverFromSteam(String profileId, String appid) async {
+  Future<String> setCoverFromSteam(String profileId, String appid, {bool temp = false}) async {
     if (!isValidAppId(appid)) throw CoverException('Неверный номер игры');
     final bytes = await coverService.fetchSteamCover(appid);
     if (bytes == null) throw CoverException('Не удалось скачать обложку');
-    final name = await covers.save(profileId, bytes);
+    final name = await covers.save(profileId, bytes, temp: temp);
     _evict(name);
+    notifyListeners();
     return name;
   }
 
   /// Копировать выбранный пользователем файл в covers/ (до 10 МБ, JPEG/PNG/WEBP).
-  Future<String> setCoverFromFile(String profileId, String path) async {
+  Future<String> setCoverFromFile(String profileId, String path, {bool temp = false}) async {
     final f = File(path);
     int len;
     try {
@@ -386,14 +388,28 @@ class AppController extends ChangeNotifier {
     }
     if (len <= 0 || len > maxUserCoverBytes) throw CoverException('Файл больше 10 МБ');
     final bytes = await f.readAsBytes();
-    final name = await covers.save(profileId, bytes, maxBytes: maxUserCoverBytes);
+    final size = imageSize(bytes);
+    if (size != null && (size.w > maxCoverSide || size.h > maxCoverSide)) {
+      throw CoverException('Картинка больше $maxCoverSide×$maxCoverSide пикселей');
+    }
+    final name = await covers.save(profileId, bytes, maxBytes: maxUserCoverBytes, temp: temp);
     _evict(name);
+    notifyListeners();
     return name;
   }
 
   Future<void> removeCoverFile(String profileId, String name) async {
     await covers.delete(profileId, name);
     _evict(name);
+    notifyListeners();
+  }
+
+  /// «Сохранить» в редакторе: временную обложку сделать постоянной.
+  Future<String> commitCover(String profileId, String tempName) async {
+    final name = await covers.commit(profileId, tempName);
+    _evict(name);
+    notifyListeners();
+    return name;
   }
 
   /// Профиль Steam без обложки: скачать сама. Тихо, ошибки сети игнорируются.
@@ -415,7 +431,14 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _saveLibrary() => store.save(groups, profiles);
+  Future<void> _saveChain = Future.value();
+
+  /// Записи библиотеки идут строго по очереди; пишется состояние на момент записи.
+  Future<void> _saveLibrary() {
+    final next = _saveChain.then((_) => store.save(List.of(groups), List.of(profiles)));
+    _saveChain = next.catchError((_) {});
+    return next;
+  }
 
   // ---------- вкладки ----------
 

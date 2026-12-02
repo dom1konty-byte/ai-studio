@@ -102,11 +102,11 @@ void main() {
     rig.files.next = src.path;
     await t.ensureVisible(find.text('Выбрать файл…'));
     await t.runAsync(() => t.tap(find.text('Выбрать файл…')));
-    for (var i = 0; i < 40 && !File('${rig.c.covers.dir.path}/p1.png').existsSync(); i++) {
+    for (var i = 0; i < 40 && !File('${rig.c.covers.dir.path}/p1.new.png').existsSync(); i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     }
     await t.pump();
-    expect(File('${rig.c.covers.dir.path}/p1.png').existsSync(), isTrue);
+    expect(File('${rig.c.covers.dir.path}/p1.new.png').existsSync(), isTrue);
     await t.runAsync(() => t.tap(find.text('Сохранить')));
     for (var i = 0; i < 100 && find.text('Сохранить').evaluate().isNotEmpty; i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -114,5 +114,7 @@ void main() {
     }
     await t.pumpAndSettle();
     expect(rig.c.byId('p1')!.cover, 'p1.png');
+    expect(File('${rig.c.covers.dir.path}/p1.png').existsSync(), isTrue);
+    expect(File('${rig.c.covers.dir.path}/p1.new.png').existsSync(), isFalse);
   });
 }

@@ -97,6 +97,7 @@ class _ProfileTileState extends State<ProfileTile> {
                     Positioned.fill(
                       child: Image.file(
                         widget.coverFile!,
+                        cacheWidth: 400,
                         key: ValueKey('cover-${widget.coverRev}'),
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Stack(children: [

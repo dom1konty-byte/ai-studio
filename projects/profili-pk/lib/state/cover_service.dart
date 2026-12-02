@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../models/profile.dart';
 
 const maxCoverBytes = 5 * 1024 * 1024;
+const maxCoverSide = 4096;
 const maxUserCoverBytes = 10 * 1024 * 1024;
 const _maxSearchBytes = 512 * 1024;
 const _maxTinyBytes = 300 * 1024;
@@ -60,6 +61,44 @@ String? detectImageExt(List<int> b) {
   return null;
 }
 
+/// Размеры (ширина, высота) из заголовка PNG/JPEG или null, если не удалось.
+({int w, int h})? imageSize(List<int> b) {
+  if (b.length >= 24 && detectImageExt(b) == 'png') {
+    int u32(int i) => (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
+    return (w: u32(16), h: u32(20));
+  }
+  if (b.length >= 4 && detectImageExt(b) == 'jpg') {
+    var i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] != 0xFF) {
+        i++;
+        continue;
+      }
+      final m = b[i + 1];
+      if (m == 0xFF) {
+        i++;
+        continue;
+      }
+      if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) {
+        i += 2;
+        continue;
+      }
+      final len = (b[i + 2] << 8) | b[i + 3];
+      if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
+        return (h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8]);
+      }
+      if (len < 2) return null;
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
+final _tempCoverRe = RegExp(r'^[A-Za-z0-9_-]{1,64}\.new\.(jpg|png|webp)$');
+
+/// Временная обложка редактора: `id.new.ext`.
+bool isTempCoverName(String name) => _tempCoverRe.hasMatch(name);
+
 class SteamHit {
   const SteamHit({required this.id, required this.name, this.tinyImage});
   final String id;
@@ -100,8 +139,11 @@ abstract class CoverNetwork {
 }
 
 class HttpCoverNetwork implements CoverNetwork {
-  HttpCoverNetwork({this.timeout = const Duration(seconds: 15)});
+  HttpCoverNetwork({this.timeout = const Duration(seconds: 15), this.totalTimeout = const Duration(seconds: 30)});
   final Duration timeout;
+
+  /// Общий предел на всё скачивание (с перенаправлениями).
+  final Duration totalTimeout;
 
   @override
   Future<Uint8List> getBytes(Uri url, int maxBytes) async {
@@ -109,6 +151,16 @@ class HttpCoverNetwork implements CoverNetwork {
       ..connectionTimeout = timeout
       ..userAgent = 'ProfiliPK';
     try {
+      return await _fetch(client, url, maxBytes).timeout(totalTimeout);
+    } on TimeoutException {
+      throw CoverException('Слишком долго');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Uint8List> _fetch(HttpClient client, Uri url, int maxBytes) async {
+    {
       var cur = url;
       for (var hop = 0; hop < 6; hop++) {
         if (!isSafeCoverUrl(cur)) throw CoverException('Небезопасный адрес');
@@ -117,13 +169,13 @@ class HttpCoverNetwork implements CoverNetwork {
         final resp = await req.close().timeout(timeout);
         if (resp.isRedirect) {
           final loc = resp.headers.value(HttpHeaders.locationHeader);
-          await resp.drain<void>();
+          await resp.drain<void>().timeout(timeout);
           if (loc == null) throw CoverException('Пустое перенаправление');
           cur = cur.resolve(loc);
           continue;
         }
         if (resp.statusCode != 200) {
-          await resp.drain<void>();
+          await resp.drain<void>().timeout(timeout);
           throw CoverException('Сервер ответил ${resp.statusCode}');
         }
         if (resp.contentLength > maxBytes) throw CoverException('Файл слишком большой');
@@ -135,8 +187,6 @@ class HttpCoverNetwork implements CoverNetwork {
         return b.takeBytes();
       }
       throw CoverException('Слишком много перенаправлений');
-    } finally {
-      client.close(force: true);
     }
   }
 }
@@ -150,20 +200,20 @@ class CoverStore {
 
   /// Файл обложки по имени или null, если имя не годится.
   File? fileOf(String name) {
-    if (safeCoverName(name).isEmpty) return null;
+    if (safeCoverName(name).isEmpty && !isTempCoverName(name)) return null;
     return File('${dir.path}${Platform.pathSeparator}$name');
   }
 
   bool owns(String profileId, String name) =>
-      safeCoverName(name).isNotEmpty && name.startsWith('$profileId.') && name.indexOf('.') == profileId.length;
+      (safeCoverName(name).isNotEmpty || isTempCoverName(name)) && name.startsWith('$profileId.') && name.indexOf('.') == profileId.length;
 
   /// Проверяет сигнатуру и размер, пишет атомарно (tmp+rename). Возвращает имя файла.
-  Future<String> save(String profileId, Uint8List bytes, {int maxBytes = maxCoverBytes}) async {
+  Future<String> save(String profileId, Uint8List bytes, {int maxBytes = maxCoverBytes, bool temp = false}) async {
     if (!_idRe.hasMatch(profileId)) throw CoverException('Неверный профиль');
     if (bytes.isEmpty || bytes.length > maxBytes) throw CoverException('Неверный размер картинки');
     final ext = detectImageExt(bytes);
     if (ext == null) throw CoverException('Это не JPEG, PNG или WEBP');
-    final name = '$profileId.$ext';
+    final name = temp ? '$profileId.new.$ext' : '$profileId.$ext';
     await dir.create(recursive: true);
     final dest = File('${dir.path}${Platform.pathSeparator}$name');
     final tmp = File('${dest.path}.$pid.tmp');
@@ -177,6 +227,38 @@ class CoverStore {
       rethrow;
     }
     return name;
+  }
+
+  /// Временная обложка -> постоянная `id.ext`; файлы профиля с другим расширением удаляются.
+  Future<String> commit(String profileId, String tempName) async {
+    if (!owns(profileId, tempName) || !isTempCoverName(tempName)) throw CoverException('Неверная обложка');
+    final ext = tempName.substring(tempName.lastIndexOf('.') + 1);
+    final name = '$profileId.$ext';
+    await fileOf(tempName)!.rename(fileOf(name)!.path);
+    for (final e in const ['jpg', 'png', 'webp']) {
+      if (e == ext) continue;
+      final f = fileOf('$profileId.$e');
+      try {
+        if (f != null && await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+    return name;
+  }
+
+  /// При старте: убрать свои недописанные *.tmp и временные *.new.*.
+  Future<void> cleanup() async {
+    try {
+      if (!await dir.exists()) return;
+      await for (final e in dir.list()) {
+        if (e is! File) continue;
+        final n = e.uri.pathSegments.last;
+        if (n.endsWith('.tmp') || n.contains('.new.')) {
+          try {
+            await e.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
   }
 
   /// Удаляет файл, только если он принадлежит профилю.

@@ -121,7 +121,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   @override
   void dispose() {
     // Вышли без сохранения: новую картинку убираем (старая остаётся).
-    if (!_saved && _cover.isNotEmpty && _cover != _origCover) {
+    if (!_saved && _cover.isNotEmpty && isTempCoverName(_cover)) {
       unawaited(c.removeCoverFile(_id, _cover));
     }
     _name.dispose();
@@ -172,7 +172,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
       await _saveDefaults(actions);
       return;
     }
-    final prof = Profile(
+    final base = Profile(
       groupId: _groupId,
       id: _id,
       cover: _cover,
@@ -183,9 +183,18 @@ class _ProfileEditorState extends State<ProfileEditor> {
       actions: actions,
     );
     _saved = true;
-    if (_origCover.isNotEmpty && _origCover != _cover) await c.removeCoverFile(_id, _origCover);
+    var cover = _cover;
+    if (isTempCoverName(cover)) {
+      try {
+        cover = await c.commitCover(_id, cover);
+      } catch (_) {
+        cover = _origCover;
+      }
+    }
+    final prof = base.copyWith(cover: cover);
+    if (_origCover.isNotEmpty && _origCover != cover) await c.removeCoverFile(_id, _origCover);
     await c.saveProfile(prof);
-    if (_cover.isEmpty) {
+    if (cover.isEmpty) {
       unawaited(c.ensureCover(prof));
     }
     if (mounted) Navigator.of(context).pop();
@@ -427,7 +436,15 @@ class _ProfileEditorState extends State<ProfileEditor> {
     });
     try {
       final name = await job();
-      if (name != null && mounted) setState(() => _cover = name);
+      if (name != null) {
+        if (!mounted) {
+          unawaited(c.removeCoverFile(_id, name));
+        } else {
+          final old = _cover;
+          setState(() => _cover = name);
+          if (isTempCoverName(old) && old != name) unawaited(c.removeCoverFile(_id, old));
+        }
+      }
     } on CoverException catch (e) {
       if (mounted) setState(() => _coverErr = e.message);
     } catch (_) {
@@ -448,13 +465,13 @@ class _ProfileEditorState extends State<ProfileEditor> {
       builder: (_) => SteamPickDialog(controller: c, query: q),
     );
     if (hit == null) return;
-    await _coverTask(() => c.setCoverFromSteam(_id, hit.id));
+    await _coverTask(() => c.setCoverFromSteam(_id, hit.id, temp: true));
   }
 
   Future<void> _coverFile() async {
     final path = await c.files?.pickFile(label: 'Картинка', extensions: const ['jpg', 'jpeg', 'png', 'webp']);
     if (path == null) return;
-    await _coverTask(() => c.setCoverFromFile(_id, path));
+    await _coverTask(() => c.setCoverFromFile(_id, path, temp: true));
   }
 
   Widget _coverBlock() {
@@ -476,6 +493,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
           child: f == null
               ? const Icon(Icons.image_outlined, color: Colors.white38)
               : Image.file(f,
+                  cacheWidth: 160,
                   key: ValueKey('cp-${c.coverRev}'),
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white38)),
@@ -494,7 +512,12 @@ class _ProfileEditorState extends State<ProfileEditor> {
               label: const Text('Выбрать файл…'),
             ),
             TextButton(
-              onPressed: _coverBusy || _cover.isEmpty ? null : () => setState(() => _cover = ''),
+              onPressed: _coverBusy || _cover.isEmpty
+                  ? null
+                  : () {
+                      if (isTempCoverName(_cover)) unawaited(c.removeCoverFile(_id, _cover));
+                      setState(() => _cover = '');
+                    },
               child: const Text('Убрать'),
             ),
             if (_coverBusy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),

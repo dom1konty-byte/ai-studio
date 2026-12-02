@@ -67,7 +67,7 @@ class _TinyState extends State<_Tiny> {
         builder: (_, snap) {
           final b = snap.data;
           if (b == null) return const Icon(Icons.image_outlined, color: Colors.white38);
-          return Image.memory(b, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink());
+          return Image.memory(b, cacheWidth: 100, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink());
         },
       );
 }
