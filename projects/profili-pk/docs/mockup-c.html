@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>C</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#000;color:#fff}
+.win{width:1280px;height:800px;background:#101014;display:flex;flex-direction:column;position:relative}
+.bar{height:32px;background:#000;display:flex;align-items:center;padding-left:16px;font-size:12px;color:#aaa}
+.bar b{flex:1;font-weight:400}.bar span{width:46px;text-align:center}
+.top{height:72px;display:flex;align-items:center;padding:0 32px;gap:16px}
+.top h1{font-size:24px;font-weight:600;flex:1}
+.chip{height:48px;padding:0 20px;border-radius:24px;background:#26262e;display:flex;align-items:center;font-size:15px}
+.chip.r{background:#fff;color:#000;font-weight:700}
+.row{flex:1;display:flex;gap:16px;padding:0 32px 16px}
+.card{flex:1;border-radius:12px;position:relative;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;justify-content:flex-end;padding:24px}
+.card:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 35%,#000d)}
+.card>*{position:relative;z-index:1}
+.big{position:absolute!important;top:48px;left:0;right:0;text-align:center;font-size:112px;opacity:.9;z-index:1}
+.deco{position:absolute!important;border-radius:50%;background:#fff2;width:360px;height:360px;right:-120px;top:-100px;z-index:0}
+.card h2{font-size:26px;font-weight:700}
+.card p{font-size:14px;color:#ddd;margin:4px 0 12px}
+.key{align-self:flex-start;font-size:12px;padding:4px 10px;border-radius:4px;background:#0008;border:1px solid #fff4}
+.c1{--bg:linear-gradient(160deg,#ffe600,#ff3d00 70%,#4a0a1a)}.c2{--bg:linear-gradient(160deg,#ff9800,#5a3300 80%)}.c3{--bg:linear-gradient(160deg,#3d7bff,#0a1a4a 80%)}.c4{--bg:linear-gradient(160deg,#c040ff,#2a0a40 80%)}
+.card.on{outline:3px solid #fff;outline-offset:-3px}
+.badge{position:absolute!important;top:16px;left:16px;background:#fff;color:#000;font-size:12px;font-weight:700;padding:4px 12px;border-radius:12px;z-index:2}
+.new{background:#1b1b22;border:2px dashed #44444f;align-items:center;justify-content:center;flex:.6}
+.new:after{display:none}.new .plus{font-size:64px;color:#888}
+.foot{height:72px;background:#000;display:flex;align-items:center;padding:0 32px;gap:16px;font-size:15px}
+.foot span{flex:1}.foot em{font-style:normal;font-weight:700}
+.btn{height:48px;padding:0 24px;border-radius:8px;background:#fff;color:#000;font-weight:700;display:flex;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;background:#4cff8a}
+</style></head><body>
+<div class="win">
+<div class="bar"><b>Профили ПК</b><span>—</span><span>☐</span><span>✕</span></div>
+<div class="top"><h1>Библиотека профилей</h1><div class="chip">⚙ Настройки</div></div>
+<div class="row">
+<div class="card on c1"><div class="deco"></div><div class="badge">АКТИВЕН</div><div class="big">🎮</div><h2>Cyberpunk 2077</h2><p>2560×1440 · 165 Гц · Наушники 40%</p><div class="key">Ctrl+Alt+1</div></div>
+<div class="card c2"><div class="deco"></div><div class="big">🎯</div><h2>CS2</h2><p>1920×1080 · 240 Гц · Наушники 30%</p><div class="key">Ctrl+Alt+2</div></div>
+<div class="card c3"><div class="deco"></div><div class="big">💼</div><h2>Работа</h2><p>2560×1440 · 60 Гц · Колонки 25%</p><div class="key">Ctrl+Alt+3</div></div>
+<div class="card c4"><div class="deco"></div><div class="big">🎬</div><h2>Кино</h2><p>3840×2160 · 60 Гц · ТВ 50%</p><div class="key">Ctrl+Alt+4</div></div>
+<div class="card new"><div class="plus">+</div><h2>Новый профиль</h2></div>
+</div>
+<div class="foot"><div class="dot"></div><span>Активен: <em>Cyberpunk 2077</em> — вернётся после выхода из игры</span><div class="btn">Вернуть как было</div></div>
+</div>
+</body></html>
