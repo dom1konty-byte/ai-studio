@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v2 A — Big Picture</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#0b0c10;color:#fff}
+.win{width:1280px;height:800px;position:relative;display:flex}
+.side{width:176px;background:#07080b;padding:24px 16px;display:flex;flex-direction:column;gap:8px}
+.side h1{font-size:16px;font-weight:600;color:#9aa3b2;margin-bottom:16px;padding-left:8px}
+.nav{height:48px;border-radius:8px;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:16px;color:#9aa3b2}
+.nav.on{background:#1f2a44;color:#fff;font-weight:700;border-left:4px solid #5aa0ff}
+.nav.plus{color:#6b7280}
+.sp{flex:1}
+.main{flex:1;display:flex;flex-direction:column}
+.hero{height:456px;position:relative;background:linear-gradient(120deg,#0a1a4a 0%,#1d4fd8 45%,#ff8a00 130%);overflow:hidden}
+.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0b0c10e6 0%,#0b0c1000 70%),linear-gradient(transparent 55%,#0b0c10)}
+.hero .big{position:absolute;right:48px;top:24px;font-size:300px;opacity:.35;line-height:1}
+.top{position:absolute;top:24px;right:32px;display:flex;gap:8px;z-index:2}
+.chip{height:48px;padding:0 20px;border-radius:24px;background:#000a;display:flex;align-items:center;font-size:15px;border:1px solid #fff2}
+.info{position:absolute;left:48px;bottom:40px;z-index:2}
+.badge{display:inline-block;background:#4cff8a;color:#000;font-weight:700;font-size:12px;padding:4px 12px;border-radius:12px;margin-bottom:12px}
+.info h2{font-size:64px;font-weight:800;letter-spacing:-1px}
+.info p{font-size:18px;color:#d0d6e2;margin:4px 0 24px}
+.play{display:flex;align-items:center;gap:16px}
+.btn{height:64px;padding:0 48px;border-radius:32px;background:#fff;color:#000;font-size:22px;font-weight:800;display:flex;align-items:center}
+.key{font-family:Consolas,monospace;font-size:14px;padding:6px 12px;border-radius:4px;background:#0008;border:1px solid #fff4}
+.car{flex:1;display:flex;gap:16px;padding:16px 32px 0 48px;align-items:flex-start}
+.t{width:152px;height:136px;border-radius:12px;background:var(--bg);position:relative;display:flex;flex-direction:column;justify-content:flex-end;padding:12px;overflow:hidden;opacity:.85}
+.t .e{position:absolute;top:8px;left:0;right:0;text-align:center;font-size:48px}
+.t b{font-size:16px;position:relative}.t small{font-size:11px;color:#ddd;position:relative}
+.t.sel{opacity:1;outline:3px solid #5aa0ff;transform:translateY(-8px)}
+.t.new{background:#15171e;border:2px dashed #3a3f4c;align-items:center;justify-content:center;font-size:14px;color:#9aa3b2;opacity:1}
+.t.new i{font-style:normal;font-size:40px}
+.g1{--bg:linear-gradient(160deg,#ffe600,#ff8a00 60%,#5a2a00)}.g2{--bg:linear-gradient(160deg,#3d7bff,#0a1a4a)}.g3{--bg:linear-gradient(160deg,#ffe600,#b026ff 70%,#1a0033)}
+.foot{height:72px;background:#07080b;display:flex;align-items:center;padding:0 32px;gap:16px;font-size:14px}
+.foot .grow{flex:1}.dot{width:10px;height:10px;border-radius:50%;background:#4cff8a}
+.snd{display:flex;background:#1b1e27;border-radius:24px;height:48px;align-items:center;padding:4px;gap:4px}
+.snd span{height:40px;padding:0 16px;border-radius:20px;display:flex;align-items:center}.snd .on{background:#5aa0ff;color:#000;font-weight:700}
+.btn2{height:48px;padding:0 20px;border-radius:8px;background:#1b1e27;display:flex;align-items:center;font-weight:600}
+</style></head><body>
+<div class="win">
+<div class="side"><h1>Профили ПК</h1>
+<div class="nav on">🎮 Игры</div><div class="nav">💼 Работа</div><div class="nav">🎬 Кино</div><div class="nav plus">＋ Группа</div>
+<div class="sp"></div><div class="nav">⚙ Настройки</div></div>
+<div class="main">
+<div class="hero"><div class="big">🎯</div>
+<div class="top"><div class="chip">📊 Что съедает компьютер</div></div>
+<div class="info"><div class="badge">АКТИВЕН</div><h2>CS2</h2><p>1280×960 · 240 Гц · Наушники 35%</p>
+<div class="play"><div class="btn">▶ Играть</div><div class="key">Ctrl+Alt+2</div></div></div></div>
+<div class="car">
+<div class="t g1"><div class="e">🍳</div><b>PUBG</b><small>1920×1080 · 144 Гц · 🎧 50%</small></div>
+<div class="t g2 sel"><div class="e">🎯</div><b>CS2</b><small>1280×960 · 240 Гц · 🎧 35%</small></div>
+<div class="t g3"><div class="e">🤖</div><b>Cyberpunk 2077</b><small>1920×1080 · 144 Гц · 🎧 50%</small></div>
+<div class="t new"><i>+</i>Добавить игру</div></div>
+<div class="foot"><div class="dot"></div><div class="grow">Активен: <b>CS2</b> — вернётся после выхода из игры</div>
+<div class="snd"><span>🔊 Колонки</span><span class="on">🎧 Наушники</span><span>35%</span></div>
+<div class="btn2">↺ Вернуть как было</div></div>
+</div></div>
+</body></html>

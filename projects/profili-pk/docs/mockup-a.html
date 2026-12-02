@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>A</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#05060a;display:flex;align-items:center;justify-content:center;color:#e8ecff}
+.win{width:1248px;height:768px;background:#0d0f17;border:1px solid #232845;border-radius:8px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 40px #7c4dff33}
+.bar{height:40px;background:#090b12;display:flex;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid #1a1e33}
+.logo{width:14px;height:14px;border-radius:4px;background:linear-gradient(135deg,#00e5ff,#b026ff)}
+.bar b{font-size:13px;font-weight:600;flex:1}
+.wc{display:flex;gap:20px;color:#7a82b0;font-size:14px}
+.main{flex:1;padding:24px 32px;display:flex;flex-direction:column;gap:24px}
+.head{display:flex;align-items:center;justify-content:space-between}
+.head h1{font-size:28px;font-weight:600;letter-spacing:.5px}
+.gear{width:48px;height:48px;border-radius:8px;border:1px solid #2a3058;display:flex;align-items:center;justify-content:center;font-size:22px;color:#9aa3d6}
+.status{height:64px;border-radius:8px;background:#121528;border:1px solid #00e5ff66;box-shadow:0 0 16px #00e5ff22;display:flex;align-items:center;padding:0 16px 0 20px;gap:16px}
+.dot{width:12px;height:12px;border-radius:50%;background:#00e5ff;box-shadow:0 0 10px #00e5ff}
+.status span{flex:1;font-size:16px}.status em{font-style:normal;color:#00e5ff;font-weight:600}
+.btn{height:48px;padding:0 24px;border-radius:8px;background:#00e5ff;color:#021015;font-weight:700;font-size:15px;display:flex;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;flex:1}
+.tile{border-radius:12px;background:#141831;border:1px solid #232a52;padding:24px;display:flex;flex-direction:column;gap:12px;position:relative;overflow:hidden}
+.tile:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c);box-shadow:0 0 14px var(--c)}
+.ic{width:56px;height:56px;border-radius:12px;background:color-mix(in srgb,var(--c) 20%,#0d0f17);border:1px solid var(--c);display:flex;align-items:center;justify-content:center;font-size:28px}
+.tile h2{font-size:20px;font-weight:600}
+.tile p{font-size:14px;color:#9aa3d6;flex:1}
+.key{align-self:flex-start;font-size:12px;padding:4px 10px;border-radius:4px;background:#0a0c16;border:1px solid #2a3058;color:#c8cff5;font-family:Consolas,monospace}
+.active{border-color:#00e5ff;box-shadow:0 0 22px #00e5ff44}
+.c1{--c:#00e5ff}.c2{--c:#ff6a00}.c3{--c:#b026ff}.c4{--c:#ff2d75}
+.new{background:transparent;border:2px dashed #2f3766;align-items:center;justify-content:center;color:#7a82b0}
+.new:before{display:none}.new .plus{font-size:44px;line-height:1}
+</style></head><body>
+<div class="win">
+<div class="bar"><div class="logo"></div><b>Профили ПК</b><div class="wc"><span>—</span><span>☐</span><span>✕</span></div></div>
+<div class="main">
+<div class="head"><h1>ПРОФИЛИ</h1><div class="gear">⚙</div></div>
+<div class="status"><div class="dot"></div><span>Активен: <em>Cyberpunk 2077</em> — вернётся после выхода из игры</span><div class="btn">Вернуть как было</div></div>
+<div class="grid">
+<div class="tile active c1"><div class="ic">🎮</div><h2>Cyberpunk 2077</h2><p>2560×1440 · 165 Гц · Наушники 40%</p><div class="key">Ctrl+Alt+1</div></div>
+<div class="tile c2"><div class="ic">🎯</div><h2>CS2</h2><p>1920×1080 · 240 Гц · Наушники 30%</p><div class="key">Ctrl+Alt+2</div></div>
+<div class="tile c3"><div class="ic">💼</div><h2>Работа</h2><p>2560×1440 · 60 Гц · Колонки 25%</p><div class="key">Ctrl+Alt+3</div></div>
+<div class="tile c4"><div class="ic">🎬</div><h2>Кино</h2><p>3840×2160 · 60 Гц · ТВ 50%</p><div class="key">Ctrl+Alt+4</div></div>
+<div class="tile new"><div class="plus">+</div><h2>Новый профиль</h2></div>
+</div></div></div>
+</body></html>

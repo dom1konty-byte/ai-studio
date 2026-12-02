@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Диалог — Выбери, что закрывать</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#000;color:#fff;position:relative}
+.win{width:1280px;height:800px;background:#101014;display:flex;flex-direction:column}
+.bar{height:32px;background:#000;display:flex;align-items:center;padding-left:16px;font-size:12px;color:#aaa}
+.bar b{flex:1;font-weight:400}.bar span{width:46px;text-align:center}
+.top{height:72px;display:flex;align-items:center;padding:0 32px}
+.top h1{font-size:24px;font-weight:600}
+.main{flex:1;display:flex;padding:0 32px 24px;gap:32px}
+.nav{width:240px;display:flex;flex-direction:column;gap:8px}
+.nav div{height:48px;padding:0 20px;border-radius:12px;display:flex;align-items:center;font-size:16px;color:#aaa;background:#1b1b22}
+.nav .on{background:#fff;color:#000;font-weight:700}
+.panel{flex:1;background:#1b1b22;border-radius:12px;padding:32px}
+.panel h2{font-size:22px}
+.shade{position:absolute;inset:0;background:#000b}
+.dlg{position:absolute;left:380px;top:48px;width:520px;height:704px;background:#1b1b22;border:1px solid #44444f;border-radius:16px;padding:24px;display:flex;flex-direction:column}
+.dlg h2{font-size:22px;font-weight:700;margin-bottom:16px}
+.search{height:48px;border-radius:24px;background:#26262e;display:flex;align-items:center;padding:0 20px;font-size:15px;color:#888;margin-bottom:16px}
+.list{flex:1}
+.it{height:56px;display:flex;align-items:center;gap:16px;padding:0 12px;border-radius:8px;font-size:16px}
+.it:nth-child(odd){background:#20202a}
+.cb{width:24px;height:24px;border-radius:6px;border:2px solid #77778a;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:#000}
+.cb.on{background:#fff;border-color:#fff}
+.it span{flex:1}.it small{font-size:12px;color:#999}
+.note{font-size:12px;color:#999;margin:8px 0 16px}
+.acts{display:flex;gap:16px;justify-content:flex-end}
+.btn{height:48px;padding:0 24px;border-radius:8px;background:#fff;color:#000;font-weight:700;display:flex;align-items:center}
+.btn.g{background:#26262e;color:#fff;font-weight:400}
+</style></head><body>
+<div class="win">
+<div class="bar"><b>Профили ПК</b><span>—</span><span>☐</span><span>✕</span></div>
+<div class="top"><h1>Настройки</h1></div>
+<div class="main">
+<div class="nav"><div>Общие</div><div class="on">Закрывать при запуске</div><div>Горячие клавиши</div><div>О программе</div></div>
+<div class="panel"><h2>Закрывать при запуске любого профиля</h2></div>
+</div>
+</div>
+<div class="shade"></div>
+<div class="dlg">
+<h2>Выбери, что закрывать</h2>
+<div class="search">🔍 Поиск по запущенным…</div>
+<div class="list">
+<div class="it"><div class="cb on">✓</div><span>Google Chrome</span></div>
+<div class="it"><div class="cb on">✓</div><span>qBittorrent</span></div>
+<div class="it"><div class="cb on">✓</div><span>Telegram</span></div>
+<div class="it"><div class="cb"></div><span>Discord</span></div>
+<div class="it"><div class="cb"></div><span>Spotify</span></div>
+<div class="it"><div class="cb"></div><span>Steam</span><small>нужен для игр</small></div>
+<div class="it"><div class="cb"></div><span>OBS Studio</span></div>
+</div>
+<div class="note">Системные программы не показываются</div>
+<div class="acts"><div class="btn g">Отмена</div><div class="btn">Готово (3)</div></div>
+</div>
+</body></html>
