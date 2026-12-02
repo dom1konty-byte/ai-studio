@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../actions/action.dart';
@@ -15,6 +16,8 @@ import '../models/action_config.dart';
 import '../models/profile.dart';
 import '../platform/apis.dart';
 import '../platform/safe_paths.dart';
+import '../core/update.dart';
+import 'update_network.dart';
 
 /// Запросы к интерфейсу: диалоги и сообщения. UI слушает [AppController.requests].
 sealed class UiRequest {}
@@ -57,7 +60,10 @@ class InfoRequest extends UiRequest {
 }
 
 class AppSettings {
-  const AppSettings({this.revertHotkey = '', this.askOnGameExit = false});
+  const AppSettings({this.revertHotkey = '', this.askOnGameExit = false, this.lastUpdateCheck});
+
+  /// Последняя удачная проверка обновлений.
+  final DateTime? lastUpdateCheck;
 
   /// Сочетание для «Вернуть как было».
   final String revertHotkey;
@@ -65,8 +71,10 @@ class AppSettings {
   /// false = вернуть сразу, true = спросить.
   final bool askOnGameExit;
 
-  AppSettings copyWith({String? revertHotkey, bool? askOnGameExit}) =>
-      AppSettings(revertHotkey: revertHotkey ?? this.revertHotkey, askOnGameExit: askOnGameExit ?? this.askOnGameExit);
+  AppSettings copyWith({String? revertHotkey, bool? askOnGameExit, DateTime? lastUpdateCheck}) => AppSettings(
+      revertHotkey: revertHotkey ?? this.revertHotkey,
+      askOnGameExit: askOnGameExit ?? this.askOnGameExit,
+      lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck);
 }
 
 const _revertKey = 'revert';
@@ -81,7 +89,14 @@ class AppController extends ChangeNotifier {
     this.exePath = '',
     Sleeper? sleep,
     this.periodic,
+    UpdateNetwork? updateNetwork,
+    Directory? updateRoot,
+    DateTime Function()? clock,
+    this.launchInstaller,
   })  : _dir = dataDir,
+        updateNetwork = updateNetwork ?? HttpUpdateNetwork(version: appVersion),
+        updateRoot = updateRoot ?? Directory.systemTemp,
+        _clock = clock ?? DateTime.now,
         store = ProfileStore(dataDir),
         runner = ProfileRunner(platforms: platforms, dataDir: dataDir, sleep: sleep) {
     runner.profileLookup = byId;
@@ -95,6 +110,14 @@ class AppController extends ChangeNotifier {
   final ProfileStore store;
   final ProfileRunner runner;
   final Directory _dir;
+  final UpdateNetwork updateNetwork;
+
+  /// Где создаётся своя подпапка для скачанного установщика (по умолчанию — временная папка).
+  final Directory updateRoot;
+  final DateTime Function() _clock;
+
+  /// Запуск установщика (в тестах подменяется).
+  final Future<void> Function(String exe, List<String> args)? launchInstaller;
   /// Таймер опроса игры (в тестах подменяется).
   final PeriodicFactory? periodic;
 
@@ -241,13 +264,19 @@ class AppController extends ChangeNotifier {
         settings = AppSettings(
           revertHotkey: (j['revertHotkey'] as String?) ?? '',
           askOnGameExit: (j['askOnGameExit'] as bool?) ?? false,
+          lastUpdateCheck: DateTime.tryParse((j['lastUpdateCheck'] as String?) ?? ''),
         );
       }
     } catch (_) {}
   }
 
   Future<void> _saveSettings() => writeAtomic(
-      _settingsFile, jsonEncode({'revertHotkey': settings.revertHotkey, 'askOnGameExit': settings.askOnGameExit}));
+      _settingsFile,
+      jsonEncode({
+        'revertHotkey': settings.revertHotkey,
+        'askOnGameExit': settings.askOnGameExit,
+        'lastUpdateCheck': settings.lastUpdateCheck?.toIso8601String(),
+      }));
 
   // ---------- профили ----------
 
@@ -596,6 +625,11 @@ class AppController extends ChangeNotifier {
 
   // ---------- помощники для редактора ----------
 
+  /// Открыть папку данных (там crash.log). Только эта папка.
+  void openLogsFolder() {
+    platforms.shell.open('explorer.exe', args: '"${_dir.path}"');
+  }
+
   void openSettingsPage(String uri) {
     if (uri.startsWith('ms-settings:')) platforms.shell.open(uri);
   }
@@ -610,6 +644,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _quitTimer?.cancel();
+    _updateTimer?.cancel();
     _stopWatcher();
     _hkSub?.cancel();
     if (!_hotkeysClosed) {
@@ -623,4 +658,168 @@ class AppController extends ChangeNotifier {
     _requests.close();
     super.dispose();
   }
+
+  // ---------- обновление ----------
+
+  UpdateInfo? availableUpdate;
+  bool updateBannerHidden = false;
+  bool updateChecking = false;
+  bool updateInstalling = false;
+  double? updateProgress;
+  UpdateStage updateStage = UpdateStage.downloading;
+  int updateReceived = 0;
+  int updateTotal = 0;
+  Completer<void>? _updateCancel;
+  Timer? _updateTimer;
+
+  bool get showUpdateBanner => availableUpdate != null && !updateBannerHidden;
+
+  /// Проверка при старте через [delay] и затем раз в сутки (таймер смотрит каждый час).
+  void startUpdateChecks({Duration delay = const Duration(seconds: 10)}) {
+    unawaited(Future<void>.delayed(delay).then((_) => autoCheckUpdates()));
+    _updateTimer?.cancel();
+    _updateTimer = periodic != null
+        ? periodic!(const Duration(hours: 1), () => unawaited(autoCheckUpdates()))
+        : Timer.periodic(const Duration(hours: 1), (_) => unawaited(autoCheckUpdates()));
+  }
+
+  /// Проверяет, только если прошли сутки с прошлой удачной проверки. Ошибки молча игнорируются.
+  Future<void> autoCheckUpdates() async {
+    if (_disposed || !isUpdateCheckDue(settings.lastUpdateCheck, _clock())) return;
+    await checkForUpdates();
+  }
+
+  /// Спрашивает сеть о новой версии. Успех (даже «новее нет») запоминается как проверка.
+  Future<UpdateCheck> checkForUpdates() async {
+    if (updateChecking) return UpdateCheck.error;
+    updateChecking = true;
+    notifyListeners();
+    try {
+      final info = await updateNetwork.fetchLatest();
+      settings = settings.copyWith(lastUpdateCheck: _clock());
+      await _saveSettings();
+      if (info != null && isNewerVersion(info.version, appVersion)) {
+        if (availableUpdate?.version != info.version) updateBannerHidden = false;
+        availableUpdate = info;
+        return UpdateCheck.available;
+      }
+      availableUpdate = null;
+      return UpdateCheck.upToDate;
+    } catch (_) {
+      return UpdateCheck.error;
+    } finally {
+      updateChecking = false;
+      notifyListeners();
+    }
+  }
+
+  void hideUpdateBanner() {
+    updateBannerHidden = true;
+    notifyListeners();
+  }
+
+  /// «Отмена» в диалоге обновления.
+  void cancelUpdate() {
+    final c = _updateCancel;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  /// Качает установщик, сверяет SHA-256 и «MZ», запускает тихую установку и выходит (откат профиля).
+  /// Возвращает текст ошибки, '' (отмена) или null (установщик запущен, программа закрывается).
+  Future<String?> installUpdate() async {
+    final info = availableUpdate;
+    if (info == null) return 'Не удалось скачать обновление.';
+    if (updateInstalling) return null;
+    if (busy) return 'Дождитесь окончания операции.';
+    final version = parseVersion(info.version)?.join('.');
+    if (version == null) return 'Не удалось скачать обновление.';
+    updateInstalling = true;
+    updateProgress = 0;
+    updateStage = UpdateStage.downloading;
+    updateReceived = 0;
+    updateTotal = 0;
+    final cancel = _updateCancel = Completer<void>();
+    notifyListeners();
+    Directory? tmp;
+    File? file;
+    void dropDir() {
+      try {
+        final t = tmp;
+        if (t != null && t.existsSync()) t.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+
+    try {
+      // Старые подпапки прошлых попыток (только со своим префиксом).
+      try {
+        for (final e in updateRoot.listSync(followLinks: false)) {
+          if (e is Directory && e.uri.pathSegments.where((x) => x.isNotEmpty).last.startsWith(_updateDirPrefix)) {
+            try {
+              e.deleteSync(recursive: true);
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+      tmp = await updateRoot.createTemp(_updateDirPrefix);
+      file = File('${tmp.path}${Platform.pathSeparator}ProfiliPK-setup-$version.exe');
+      final text = await updateNetwork.fetchText(info.checksumUrl);
+      if (text.length > maxChecksumBytes) throw const FormatException('sha256');
+      final expected = parseSha256(text);
+      if (expected == null) throw const FormatException('sha256');
+      final digest = info.installerDigest;
+      if (digest != null && digest != expected) return _corrupt;
+      final dl = updateNetwork.download(info.installerUrl, file, (got, total) {
+        if (cancel.isCompleted) throw StateError('cancelled');
+        updateReceived = got;
+        updateTotal = total;
+        updateProgress = total > 0 ? (got / total).clamp(0.0, 1.0) : null;
+        notifyListeners();
+      });
+      final first = await Future.any<bool>([dl.then((_) => true), cancel.future.then((_) => false)]);
+      if (!first) {
+        try {
+          await dl.timeout(const Duration(seconds: 3));
+        } catch (_) {}
+        dropDir();
+        return '';
+      }
+      updateStage = UpdateStage.verifying;
+      updateProgress = null;
+      notifyListeners();
+      final size = file.lengthSync();
+      if (size <= 0 || size > maxInstallerBytes) {
+        dropDir();
+        return _corrupt;
+      }
+      final head = await file.openRead(0, 2).expand((b) => b).toList();
+      final actual = (await sha256.bind(file.openRead()).first).toString();
+      if (!looksLikeExe(head) || actual != expected || (digest != null && actual != digest)) {
+        dropDir();
+        return _corrupt;
+      }
+      updateStage = UpdateStage.launching;
+      notifyListeners();
+      const args = ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART'];
+      final launch = launchInstaller ??
+          ((exe, a) => Process.start(exe, a, mode: ProcessStartMode.detached).then((_) {}));
+      await launch(file.path, args);
+      // Откат профиля и выход; установщик сам позовёт --quit (мьютекс уже освобождается).
+      await quit(silent: true);
+      return null;
+    } catch (_) {
+      dropDir();
+      if (cancel.isCompleted) return '';
+      return 'Не удалось скачать обновление. Проверьте интернет и попробуйте позже.';
+    } finally {
+      updateInstalling = false;
+      updateProgress = null;
+      _updateCancel = null;
+      notifyListeners();
+    }
+  }
+
+  static const _updateDirPrefix = 'ProfiliPK-update-';
+  static const _corrupt = 'Файл повреждён, попробуйте позже.';
 }
+
+enum UpdateCheck { upToDate, available, error }

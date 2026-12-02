@@ -41,7 +41,9 @@ Name: "{userdesktop}\Профили ПК"; Filename: "{app}\profili_pk.exe"; Tas
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM profili_pk.exe"; Flags: runhidden; RunOnceId: "KillProfiliPK"
 
 [Run]
-Filename: "{app}\profili_pk.exe"; Description: "Запустить Профили ПК"; Flags: nowait postinstall
+Filename: "{app}\profili_pk.exe"; Description: "Запустить Профили ПК"; Flags: nowait postinstall skipifsilent
+; Тихое обновление из программы (/SILENT): запустить программу после установки.
+Filename: "{app}\profili_pk.exe"; Flags: nowait; Check: WizardSilent
 
 ; Папку %APPDATA%\ProfiliPK (профили пользователя) удаление НЕ трогает: секции [UninstallDelete] нет.
 

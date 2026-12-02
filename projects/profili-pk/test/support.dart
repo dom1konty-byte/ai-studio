@@ -6,12 +6,21 @@ import 'package:profili_pk/models/action_config.dart';
 import 'package:profili_pk/models/profile.dart';
 import 'package:profili_pk/platform/fake/fakes.dart';
 import 'package:profili_pk/state/app_controller.dart';
+import 'package:profili_pk/state/update_network.dart';
+import 'package:profili_pk/core/update.dart';
 
 const highPower = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';
 const gameExe = r'C:\G\game.exe';
 
 class Rig {
-  Rig({Directory? dir, FakeWorld? world, bool listen = true})
+  Rig({
+    Directory? dir,
+    FakeWorld? world,
+    bool listen = true,
+    UpdateNetwork? net,
+    DateTime Function()? clock,
+    Future<void> Function(String, List<String>)? launch,
+  })
       : dir = dir ?? Directory.systemTemp.createTempSync('profili_ctl'),
         w = world ?? FakeWorld() {
     w.shell.existing.add(gameExe);
@@ -26,6 +35,10 @@ class Rig {
       files: files,
       exePath: r'C:\App\profili_pk.exe',
       sleep: (_) async {},
+      updateNetwork: net ?? NoNet(),
+      updateRoot: Directory(this.dir.path).createTempSync('upd_root'),
+      clock: clock,
+      launchInstaller: launch,
       // Таймер не тикает сам: опрос вызывается из теста.
       periodic: (d, f) => Timer(const Duration(days: 1), () {}),
     );
@@ -85,3 +98,13 @@ Future<void> until(bool Function() cond) async {
 
 // Ссылка, чтобы импорт GameWatcher не считался лишним в тестах, которые его проверяют.
 typedef Watch = GameWatcher;
+
+/// Сеть обновлений по умолчанию: ничего не находит.
+class NoNet implements UpdateNetwork {
+  @override
+  Future<UpdateInfo?> fetchLatest() async => null;
+  @override
+  Future<String> fetchText(Uri url) async => '';
+  @override
+  Future<void> download(Uri url, File dest, void Function(int, int) onProgress) async {}
+}

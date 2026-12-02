@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/update.dart';
 import '../state/app_controller.dart';
 import 'hotkey_field.dart';
+import 'update_ui.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
@@ -67,6 +69,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onPressed: () => c.openSettingsPage('ms-settings:notifications'),
                 child: const Text('Открыть настройки Windows: Не беспокоить'),
               ),
+              const SizedBox(height: 24),
+              const Text('О программе', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              const Text('Версия $appVersion', key: Key('app-version')),
+              const SizedBox(height: 8),
+              Wrap(spacing: 12, runSpacing: 8, children: [
+                OutlinedButton.icon(
+                  key: const Key('check-updates'),
+                  onPressed: c.updateChecking ? null : () => checkUpdatesManually(context, c),
+                  icon: const Icon(Icons.system_update_alt),
+                  label: const Text('Проверить обновления'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('open-logs'),
+                  onPressed: c.openLogsFolder,
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('Открыть папку с логами'),
+                ),
+              ]),
             ]),
           ),
         ),

@@ -7,6 +7,7 @@ import '../state/app_controller.dart';
 import 'profile_editor.dart';
 import 'profile_tile.dart';
 import 'settings_screen.dart';
+import 'update_ui.dart';
 import 'summary.dart';
 import 'theme.dart';
 
@@ -50,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
           body: ListenableBuilder(
             listenable: c,
             builder: (context, _) => Column(children: [
+              UpdateBanner(controller: c),
               Padding(
                 padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
                 child: Row(children: [

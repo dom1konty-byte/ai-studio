@@ -98,3 +98,39 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
+
+  release:
+    # push в profili-pk (prerelease) и в main (обычный релиз): установщик и sha256 для обновления из программы
+    needs: [windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: ProfiliPK-setup
+          path: dist
+      - name: Релиз на GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+        run: |
+          VERSION=$(grep -E '^version:' projects/profili-pk/pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Версия в pubspec должна быть x.y.z, сейчас: $VERSION"; exit 1; }
+          TAG="profili-pk-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::warning::Релиз уже есть — поднимите версию в pubspec"
+            exit 0
+          fi
+          PRE=""
+          if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then PRE="--prerelease"; fi
+          cd dist
+          sha256sum ProfiliPK-setup.exe > ProfiliPK-setup.exe.sha256
+          gh release create "$TAG" ProfiliPK-setup.exe ProfiliPK-setup.exe.sha256 $PRE \
+            --title "Профили ПК $VERSION" \
+            --notes "Установщик Профили ПК $VERSION. Программа сама предложит обновиться." \
+            --target ${{ github.sha }}
