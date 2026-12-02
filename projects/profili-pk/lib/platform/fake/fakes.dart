@@ -172,9 +172,11 @@ class FakeGameLibrary implements GameLibraryApi {
 class FakeInstalledApps implements InstalledAppsApi {
   var apps = <InstalledApp>[];
   var scans = 0;
+  var fail = false;
   @override
   Future<List<InstalledApp>> scan() async {
     scans++;
+    if (fail) throw StateError('скан не удался');
     return List.of(apps);
   }
 }
@@ -185,6 +187,7 @@ class FakeAudio implements AudioApi {
   String? defaultId = 'speakers';
   final volume = <String, int>{'speakers': 70, 'headset': 30};
   final mute = <String, bool>{'speakers': false, 'headset': false};
+  var failVolume = false;
 
   @override
   List<AudioDevice> devices() => const [AudioDevice('speakers', 'Колонки'), AudioDevice('headset', 'Наушники')];
@@ -199,7 +202,10 @@ class FakeAudio implements AudioApi {
 
   String _id(String id) => id.isEmpty ? (defaultId ?? '') : id;
   @override
-  int getVolume(String id) => volume[_id(id)] ?? 0;
+  int getVolume(String id) {
+    if (failVolume) throw StateError('громкость недоступна');
+    return volume[_id(id)] ?? 0;
+  }
   @override
   void setVolume(String id, int percent) {
     w.hit('audio.volume');

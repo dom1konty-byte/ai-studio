@@ -60,6 +60,9 @@ class Rig {
   late final AppController c;
   final requests = <UiRequest>[];
 
+  /// Тексты InfoRequest (нужен Rig с listen: true).
+  List<String> get infos => [for (final r in requests) if (r is InfoRequest) r.message];
+
   /// Дождаться конца фоновых операций (откат, запись журнала).
   Future<void> settle() async {
     await until(() => !c.busy || c.quitting);

@@ -212,6 +212,32 @@ typedef _NextD = int Function(Pointer<Void>, int, Pointer<Pointer<Void>>, Pointe
 typedef _FreeN = Void Function(Pointer<Void>);
 typedef _FreeD = void Function(Pointer<Void>);
 
+typedef _KfPathN = Int32 Function(Pointer<Uint8>, Uint32, Pointer<Void>, Pointer<Pointer<Utf16>>);
+typedef _KfPathD = int Function(Pointer<Uint8>, int, Pointer<Void>, Pointer<Pointer<Utf16>>);
+
+final _guidStrict = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+
+/// Путь известной папки по GUID (SHGetKnownFolderPath); null — не удалось.
+String? _knownFolder(String guid, _KfPathD fn, _FreeD free) {
+  if (!_guidStrict.hasMatch(guid)) return null;
+  final g = _guid(guid);
+  final out = calloc<Pointer<Utf16>>();
+  try {
+    out.value = nullptr;
+    final hr = fn(g, 0, nullptr, out);
+    final ptr = out.value;
+    if (ptr == nullptr) return null;
+    try {
+      return hr < 0 ? null : ptr.toDartString();
+    } finally {
+      free(ptr.cast());
+    }
+  } finally {
+    calloc.free(g);
+    calloc.free(out);
+  }
+}
+
 String? _displayName(Pointer<Void> item, int sigdn, Pointer<Pointer<Utf16>> out, _FreeD free) {
   out.value = nullptr;
   if (_slot<_DispN>(item, 5).asFunction<_DispD>()(item, sigdn, out) < 0) return null;
@@ -239,6 +265,7 @@ List<InstalledApp> _appsFolder() {
 List<InstalledApp> _appsFolderInited(DynamicLibrary ole) {
   final known = DynamicLibrary.open('shell32.dll').lookupFunction<_KnownItemN, _KnownItemD>('SHGetKnownFolderItem');
   final free = ole.lookupFunction<_FreeN, _FreeD>('CoTaskMemFree');
+  final kfPath = DynamicLibrary.open('shell32.dll').lookupFunction<_KfPathN, _KfPathD>('SHGetKnownFolderPath');
   final folderId = _guid(_folderAppsFolder), iidItem = _guid(_iidShellItem);
   final bhid = _guid(_bhidEnumItems), iidEnum = _guid(_iidEnumShellItems);
   final folderOut = calloc<Pointer<Void>>(), enumOut = calloc<Pointer<Void>>();
@@ -265,8 +292,17 @@ List<InstalledApp> _appsFolderInited(DynamicLibrary ole) {
         final parsing = _displayName(item, _sigdnRelParsing, strOut, free) ??
             _displayName(item, _sigdnAbsParsing, strOut, free);
         if (name == null || parsing == null) continue;
-        final app = parseAppsFolderEntry(name, parsing);
-        if (app != null) res.add(app);
+        final app = parseAppsFolderEntry(name, parsing, resolveKnown: (g) => _knownFolder(g, kfPath, free));
+        if (app == null) continue;
+        if (!app.isStore) {
+          if (!_onFixedDrive(app.path)) continue;
+          try {
+            if (!File(app.path).existsSync()) continue;
+          } catch (_) {
+            continue;
+          }
+        }
+        res.add(app);
       } catch (_) {
         // одна запись не читается — идём дальше
       } finally {

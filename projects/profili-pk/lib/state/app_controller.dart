@@ -78,6 +78,7 @@ class AppSettings {
     this.minimizeToTray = true,
     this.gamesOffered = false,
     this.workMigrated = false,
+    this.workMigrateTries = 0,
   });
 
   /// Последняя открытая вкладка.
@@ -104,6 +105,9 @@ class AppSettings {
   /// Одноразовая миграция 1.3.0 профиля «Работа» выполнена.
   final bool workMigrated;
 
+  /// Сколько раз миграция «Работы» не нашла ни одной установленной программы (максимум 3).
+  final int workMigrateTries;
+
   AppSettings copyWith({
     String? revertHotkey,
     bool? askOnGameExit,
@@ -113,6 +117,7 @@ class AppSettings {
     bool? minimizeToTray,
     bool? gamesOffered,
     bool? workMigrated,
+    int? workMigrateTries,
   }) =>
       AppSettings(
         lastGroupId: lastGroupId ?? this.lastGroupId,
@@ -123,7 +128,16 @@ class AppSettings {
         minimizeToTray: minimizeToTray ?? this.minimizeToTray,
         gamesOffered: gamesOffered ?? this.gamesOffered,
         workMigrated: workMigrated ?? this.workMigrated,
+        workMigrateTries: workMigrateTries ?? this.workMigrateTries,
       );
+}
+
+/// Снимок состояния звука (см. [AppController.audioState]).
+class AudioState {
+  const AudioState(this.devices, this.currentId, this.volume);
+  final List<AudioDevice> devices;
+  final String? currentId;
+  final int? volume;
 }
 
 const _revertKey = 'revert';
@@ -316,26 +330,37 @@ class AppController extends ChangeNotifier {
   /// Одноразовая миграция 1.3.0 (в фоне); тесты ждут её завершения.
   Future<void> migration = Future.value();
 
-  /// Профиль «Работа»: убрать смену экрана, добавить «Открыть программы» (подбор по установленным).
-  /// Выполняется один раз; остальные профили не трогаем.
+  /// Профиль «Работа»: добавить «Открыть программы» (подбор по установленным). Экран не трогаем:
+  /// в шаблонах «Работы» смены экрана не было, а выключателя у действия нет — удалять чужую настройку нельзя.
+  /// Выполняется один раз; если список установленных пуст — до 3 попыток при следующих запусках.
   Future<void> _migrateWork() async {
     if (!migrateWork || settings.workMigrated || _disposed) return;
     try {
       final needs = profiles.any((p) => p.name.trim().toLowerCase() == 'работа');
+      final added = <String>[];
       if (needs) {
         final installed = await installedApps();
         if (_disposed) return;
+        if (installed.isEmpty && settings.workMigrateTries < 2) {
+          settings = settings.copyWith(workMigrateTries: settings.workMigrateTries + 1);
+          await _saveSettings();
+          return;
+        }
         final entries = workOpenEntries(installed);
         var changed = false;
         profiles = [
           for (final p in profiles)
             if (p.name.trim().toLowerCase() == 'работа')
               () {
+                // Просьба пользователя: в «Работе» разрешение экрана не трогаем.
                 final acts = [...p.actions.where((a) => a is! DisplayConfig)];
+                var touched = acts.length != p.actions.length;
                 if (!acts.any((a) => a is OpenAppsConfig)) {
                   final at = acts.indexWhere((a) => a is DndHintConfig);
                   acts.insert(at < 0 ? acts.length : at, OpenAppsConfig(apps: entries));
+                  touched = true;
                 }
+                if (!touched) return p;
                 changed = true;
                 return p.copyWith(actions: acts);
               }()
@@ -343,12 +368,16 @@ class AppController extends ChangeNotifier {
               p,
         ];
         if (changed) {
+          added.addAll([for (final e in entries) if (e.name.isNotEmpty) e.name]);
           await _saveLibrary();
           notifyListeners();
         }
       }
       settings = settings.copyWith(workMigrated: true);
       await _saveSettings();
+      if (added.isNotEmpty) {
+        showInfo('Профиль «Работа» обновлён: экран не трогаем, добавлены программы: ${added.join(', ')}');
+      }
     } catch (_) {
       // не вышло — попробуем при следующем запуске
     }
@@ -399,6 +428,7 @@ class AppController extends ChangeNotifier {
           minimizeToTray: (j['minimizeToTray'] as bool?) ?? true,
           gamesOffered: (j['gamesOffered'] as bool?) ?? false,
           workMigrated: (j['workMigrated'] as bool?) ?? false,
+          workMigrateTries: (j['workMigrateTries'] as int?) ?? 0,
         );
       }
     } catch (_) {}
@@ -415,6 +445,7 @@ class AppController extends ChangeNotifier {
         'minimizeToTray': settings.minimizeToTray,
         'gamesOffered': settings.gamesOffered,
         'workMigrated': settings.workMigrated,
+        'workMigrateTries': settings.workMigrateTries,
       }));
 
   /// Общий список закрытия из файла: битые и небезопасные записи пропускаются.
@@ -716,6 +747,9 @@ class AppController extends ChangeNotifier {
     return res;
   }
 
+  /// Идёт поиск установленных программ при создании профиля из шаблона.
+  bool scanning = false;
+  bool _scanFailed = false;
   List<InstalledApp>? _installedCache;
   Future<List<InstalledApp>>? _installedLoading;
 
@@ -728,8 +762,11 @@ class AppController extends ChangeNotifier {
     _installedLoading = f;
     () async {
       try {
-        done.complete(_installedCache = await platforms.installed.scan());
+        final r = await platforms.installed.scan();
+        _scanFailed = false;
+        done.complete(_installedCache = r);
       } catch (_) {
+        _scanFailed = true;
         done.complete(const <InstalledApp>[]);
       } finally {
         if (identical(_installedLoading, f)) _installedLoading = null;
@@ -866,7 +903,19 @@ class AppController extends ChangeNotifier {
     var actions = tpl.actions;
     if (tpl.id == 'tpl-work') {
       // «Работа»: программы подбираются из установленных, звук — текущее устройство.
-      final entries = workOpenEntries(await installedApps());
+      List<InstalledApp> installed;
+      scanning = true;
+      notifyListeners();
+      try {
+        installed = await installedApps();
+      } finally {
+        scanning = false;
+        notifyListeners();
+      }
+      if (_scanFailed) {
+        showInfo('Не удалось найти установленные программы: добавлены только сайты, программы можно добавить вручную.');
+      }
+      final entries = workOpenEntries(installed);
       String cur = '';
       try {
         cur = platforms.audio.defaultDeviceId() ?? '';
@@ -893,47 +942,68 @@ class AppController extends ChangeNotifier {
 
   // ---------- быстрый звук ----------
 
+  AudioState? _audioCache;
+  DateTime _audioAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Кэш состояния звука живёт 2 с: COM не опрашиваем на каждый notifyListeners.
+  static const audioCacheTtl = Duration(seconds: 2);
+
+  /// Текст последней ошибки изменения громкости (для одного сообщения после перетаскивания).
+  String audioError = '';
+
+  /// Устройства, текущее устройство и громкость; [refresh] — опросить заново (открытие меню, список).
+  AudioState audioState({bool refresh = false}) {
+    final now = DateTime.now();
+    final c = _audioCache;
+    if (!refresh && c != null && now.difference(_audioAt) < audioCacheTtl) return c;
+    List<AudioDevice> devs = const [];
+    String? cur;
+    int? vol;
+    try {
+      devs = platforms.audio.devices();
+    } catch (_) {}
+    try {
+      cur = platforms.audio.defaultDeviceId();
+    } catch (_) {}
+    try {
+      vol = platforms.audio.getVolume('');
+    } catch (_) {}
+    _audioAt = now;
+    return _audioCache = AudioState(devs, cur, vol);
+  }
+
   /// Устройства вывода звука (пусто, если недоступно).
-  List<AudioDevice> audioDevices() {
-    try {
-      return platforms.audio.devices();
-    } catch (_) {
-      return const [];
-    }
-  }
+  List<AudioDevice> audioDevices() => audioState().devices;
 
-  String? audioCurrentId() {
-    try {
-      return platforms.audio.defaultDeviceId();
-    } catch (_) {
-      return null;
-    }
-  }
+  String? audioCurrentId() => audioState().currentId;
 
-  int audioVolume() {
-    try {
-      return platforms.audio.getVolume('');
-    } catch (_) {
-      return 0;
-    }
-  }
+  /// Громкость 0..100 или null, если прочитать не удалось.
+  int? audioVolume() => audioState().volume;
 
   /// Сделать устройство основным (работает и без профиля).
   void switchAudioDevice(String id) {
     try {
-      if (!audioDevices().any((d) => d.id == id)) throw StateError('устройство не найдено');
+      if (!audioState(refresh: true).devices.any((d) => d.id == id)) throw StateError('устройство не найдено');
       platforms.audio.setDefault(id);
     } catch (e) {
       showInfo('Не удалось переключить звук: $e');
     }
+    audioState(refresh: true);
     notifyListeners();
   }
 
-  void setAudioVolume(int percent) {
+  /// true = громкость выставлена. [quiet] — не показывать ошибку (ползунок: одно сообщение в конце).
+  bool setAudioVolume(int percent, {bool quiet = false}) {
+    final v = percent.clamp(0, 100);
     try {
-      platforms.audio.setVolume('', percent.clamp(0, 100));
+      platforms.audio.setVolume('', v);
+      final c = _audioCache;
+      if (c != null) _audioCache = AudioState(c.devices, c.currentId, v);
+      return true;
     } catch (e) {
-      showInfo('Не удалось изменить громкость: $e');
+      audioError = '$e';
+      if (!quiet) showInfo('Не удалось изменить громкость: $e');
+      return false;
     }
   }
 

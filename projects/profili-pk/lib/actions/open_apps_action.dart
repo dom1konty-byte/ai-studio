@@ -15,8 +15,8 @@ class OpenAppsAction implements ProfileAction {
   final ShellApi shell;
   final Sleeper sleep;
 
-  /// Ждём появления процессов запущенных программ: до 10 раз по 0,5 с.
-  static const waitSteps = 10;
+  /// Ждём появления процессов запущенных программ: не дольше 2 с (4 раза по 0,5 с).
+  static const waitSteps = 4;
   static const waitStep = Duration(milliseconds: 500);
 
   /// Запись открывается как адрес Windows (не файл).

@@ -217,7 +217,7 @@ void main() {
   group('миграция и шаблон «Работа»', () {
     Future<Rig> prepared(Directory dir, List<Profile> profiles) async {
       await ProfileStore(dir).save(defaultGroups(withDefaults: false), profiles);
-      final rig = Rig(dir: dir, migrate: true, listen: false);
+      final rig = Rig(dir: dir, migrate: true);
       rig.w.installed.apps = const [
         InstalledApp(name: 'Google Chrome', path: chrome),
         InstalledApp(name: 'ChatGPT', aumid: aumid),
@@ -225,7 +225,7 @@ void main() {
       return rig;
     }
 
-    test('Работа: экран убран, программы добавлены, один раз; другие не тронуты', () async {
+    test('Работа: экран не трогаем, программы добавлены, один раз; другие не тронуты', () async {
       final dir = Directory.systemTemp.createTempSync('open_mig');
       const work = Profile(id: 'w', name: ' работа ', actions: [
         DisplayConfig(width: 1280, height: 720, hz: 60),
@@ -238,7 +238,7 @@ void main() {
       await rig.c.init();
       await rig.c.migration;
       final w1 = rig.c.byId('w')!;
-      expect(w1.actions.whereType<DisplayConfig>(), isEmpty);
+      expect(w1.actions.whereType<DisplayConfig>(), isEmpty); // экран в «Работе» убран
       expect(w1.actions.whereType<AudioConfig>(), hasLength(1));
       final open = w1.actions.whereType<OpenAppsConfig>().single;
       expect(open.apps.map((e) => e.name), ['Google Chrome', 'Claude', 'ChatGPT', 'TradingView']);
@@ -248,6 +248,7 @@ void main() {
       final saved = await ProfileStore(dir).load();
       expect(saved.profiles.firstWhere((p) => p.id == 'w').actions.whereType<OpenAppsConfig>(), hasLength(1));
       expect(rig.c.settings.workMigrated, isTrue);
+      expect(rig.infos.single, 'Профиль «Работа» обновлён: экран не трогаем, добавлены программы: Google Chrome, Claude, ChatGPT, TradingView');
 
       // второй запуск: флаг в settings.json -> ничего не меняется
       await ProfileStore(dir).save(defaultGroups(withDefaults: false), [work, game]);
@@ -286,6 +287,53 @@ void main() {
       expect(p.actions.whereType<DisplayConfig>(), isEmpty);
       expect(p.actions.whereType<AudioConfig>().single.deviceId, 'headset');
       expect(p.actions.whereType<OpenAppsConfig>().single.apps.first.name, 'Google Chrome');
+    });
+  });
+
+  group('миграция: повторы и сбои', () {
+    test('пустой список установленных: флаг не ставится, 3-я попытка применяет', () async {
+      final dir = Directory.systemTemp.createTempSync('open_mig3');
+      const work = Profile(id: 'w', name: 'Работа', actions: [AudioConfig(volume: 30)]);
+      await ProfileStore(dir).save(defaultGroups(withDefaults: false), [work]);
+      for (var run = 1; run <= 3; run++) {
+        final rig = Rig(dir: dir, migrate: true, listen: false);
+        addTearDown(rig.close);
+        await rig.c.init();
+        await rig.c.migration;
+        if (run < 3) {
+          expect(rig.c.settings.workMigrated, isFalse, reason: 'запуск $run');
+          expect(rig.c.settings.workMigrateTries, run);
+          expect(rig.c.byId('w')!.actions.whereType<OpenAppsConfig>(), isEmpty);
+        } else {
+          expect(rig.c.settings.workMigrated, isTrue);
+          expect(rig.c.byId('w')!.actions.whereType<OpenAppsConfig>(), hasLength(1));
+        }
+      }
+    });
+
+    test('шаблон «Работа»: скан не удался — сообщение, сайты добавлены', () async {
+      final rig = Rig();
+      addTearDown(rig.close);
+      rig.w.installed.fail = true;
+      await rig.c.addFromTemplate(profileTemplates().firstWhere((t) => t.id == 'tpl-work'));
+      expect(rig.infos.single, contains('Не удалось найти установленные программы'));
+      expect(rig.c.scanning, isFalse);
+      expect(rig.c.profiles.last.actions.whereType<OpenAppsConfig>().single.apps, isNotEmpty);
+    });
+  });
+
+  group('{GUID}\\путь из «Все приложения»', () {
+    const pf = '{905e63b6-c1bf-494e-b29c-65b732d3d21a}'; // ProgramFiles
+    String? resolve(String g) => g == '905e63b6-c1bf-494e-b29c-65b732d3d21a' ? r'C:\Program Files' : null;
+
+    test('разворачивается в абсолютный путь; чужое отбрасывается', () {
+      final a = parseAppsFolderEntry('App', '$pf\\Dir\\app.exe', resolveKnown: resolve);
+      expect(a?.path, r'C:\Program Files\Dir\app.exe');
+      expect(parseAppsFolderEntry('App', '$pf\\Dir\\app.exe'), isNull); // резолвера нет
+      expect(parseAppsFolderEntry('App', '{11111111-1111-1111-1111-111111111111}\\a.exe', resolveKnown: resolve), isNull);
+      expect(parseAppsFolderEntry('App', '$pf\\Dir\\app.lnk', resolveKnown: resolve), isNull);
+      expect(parseAppsFolderEntry('App', '$pf\\..\\Win\\app.exe', resolveKnown: resolve), isNull);
+      expect(parseAppsFolderEntry('App', '{zzz}\\a.exe', resolveKnown: resolve), isNull);
     });
   });
 
@@ -352,6 +400,17 @@ void main() {
       await t.tap(find.text('🎧 Наушники').last);
       await t.pumpAndSettle();
       expect(rig.w.audio.defaultId, 'headset');
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('быстрый звук: громкость не читается — ползунок неактивен, без overflow', (t) async {
+      final rig = await pumpApp(t);
+      rig.w.audio.failVolume = true;
+      rig.c.audioState(refresh: true);
+      rig.c.notifyListeners();
+      await t.pump();
+      expect(rig.c.audioVolume(), isNull);
+      expect(t.widget<Slider>(find.byKey(const Key('quick-volume'))).onChanged, isNull);
       expect(t.takeException(), isNull);
     });
 

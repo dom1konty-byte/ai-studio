@@ -361,7 +361,15 @@ class _HomeScreenState extends State<HomeScreen> {
               style: const TextStyle(fontSize: 16),
             ),
           ),
-        ] else
+        ] else if (c.scanning)
+          const Expanded(
+            child: Row(children: [
+              SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(width: 12),
+              Text('Ищу программы…', style: TextStyle(fontSize: 16)),
+            ]),
+          )
+        else
           const Spacer(),
         QuickSound(controller: c),
         if (c.isActive) ...[

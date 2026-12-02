@@ -160,15 +160,26 @@ List<PickApp> searchPick(List<PickApp> all, String query) {
 }
 
 
+final _knownPrefix = RegExp(r'^\{([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\}\\(.+)$');
+
 /// Строка «Все приложения» (AppsFolder) -> приложение Store или exe; остальное (null) отбрасывается.
-/// [parsing] — относительное имя разбора: «Пакет!Приложение» у Store или полный путь у обычных программ.
-InstalledApp? parseAppsFolderEntry(String name, String parsing) {
+/// [parsing] — относительное имя разбора: «Пакет!Приложение» у Store, полный путь или
+/// «{GUID папки}\Каталог\app.exe» у обычных программ; GUID разворачивает [resolveKnown] (null = не знаю).
+InstalledApp? parseAppsFolderEntry(String name, String parsing, {String? Function(String guid)? resolveKnown}) {
   var t = parsing.trim();
   const prefix = 'shell:appsfolder\\';
   if (t.toLowerCase().startsWith(prefix)) t = t.substring(prefix.length);
   final n = name.trim();
   if (n.isEmpty || t.isEmpty) return null;
   if (aumidPattern.hasMatch(t)) return InstalledApp(name: n, aumid: t);
+  final km = _knownPrefix.firstMatch(t);
+  if (km != null) {
+    final dir = resolveKnown?.call(km[1]!.toLowerCase());
+    if (dir == null || dir.isEmpty || !p.windows.isAbsolute(dir)) return null;
+    final rest = km[2]!;
+    if (rest.split(RegExp(r'[\\/]')).any((s) => s == '..' || s.isEmpty)) return null;
+    t = p.windows.join(dir, rest);
+  }
   if (!t.contains('!') && p.windows.isAbsolute(t) && t.toLowerCase().endsWith('.exe')) {
     return InstalledApp(name: n, path: t);
   }

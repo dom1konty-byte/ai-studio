@@ -4,18 +4,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:profili_pk/models/action_config.dart';
 import 'package:profili_pk/ui/profile_editor.dart';
+import 'package:profili_pk/models/profile.dart';
 import 'package:profili_pk/models/templates.dart';
 
 import 'support.dart';
 
-Future<Rig> _pump(WidgetTester t, {String? editId}) async {
-  t.view.physicalSize = const Size(1000, 2400);
+Future<Rig> _pump(WidgetTester t, {String? editId, Size size = const Size(1000, 2400), List<Profile>? profiles}) async {
+  t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   final rig = Rig(listen: false);
   addTearDown(rig.close);
   rig.c.groups = defaultGroups(withDefaults: false);
-  rig.c.profiles = [powerProfile()];
+  rig.c.profiles = profiles ?? [powerProfile()];
   await t.pumpWidget(MaterialApp(
     home: Builder(
       builder: (ctx) => Scaffold(
@@ -34,6 +35,31 @@ Future<Rig> _pump(WidgetTester t, {String? editId}) async {
 }
 
 void main() {
+  testWidgets('редактор 900x600: прокрутка до «Открыть программы» и звука без overflow', (t) async {
+    const p = Profile(id: 'e', name: 'Ред', actions: [
+      AudioConfig(volume: 30),
+      OpenAppsConfig(apps: [
+        OpenEntry(name: 'Очень длинное имя программы для проверки переполнения строки в карточке', kind: OpenKind.url, target: 'https://example.com/'),
+        OpenEntry(name: 'Chrome', kind: OpenKind.exe, target: r'C:\a\chrome.exe'),
+      ]),
+    ]);
+    await _pump(t, editId: 'e', size: const Size(900, 600), profiles: [p]);
+    final scroll = find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first;
+    await t.scrollUntilVisible(find.text('Звук'), 200, scrollable: scroll);
+    await t.tap(find.text('Звук'));
+    await t.pump();
+    await t.scrollUntilVisible(find.text('Открыть программы'), 200, scrollable: scroll);
+    await t.tap(find.text('Открыть программы'));
+    await t.pump();
+    await t.scrollUntilVisible(find.textContaining('Приложения Store и сайты открываются при каждом нажатии'), 100, scrollable: scroll);
+    await t.scrollUntilVisible(find.textContaining('Закрыть их после'), 100, scrollable: scroll);
+    await t.pump();
+    expect(t.takeException(), isNull);
+    await t.scrollUntilVisible(find.text('Звук'), -100, scrollable: scroll);
+    await t.pump();
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('сохранение нового профиля: название, питание, звук', (t) async {
     final rig = await _pump(t);
     await t.enterText(find.byType(TextField).first, 'Кино вечером');

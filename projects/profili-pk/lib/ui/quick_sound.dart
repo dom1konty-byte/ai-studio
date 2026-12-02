@@ -25,6 +25,8 @@ class _QuickSoundState extends State<QuickSound> {
   String? _cur;
   double _vol = 0;
   bool _drag = false;
+  bool _dragFailed = false;
+  bool _hasVol = true;
 
   AppController get c => widget.controller;
 
@@ -45,10 +47,12 @@ class _QuickSoundState extends State<QuickSound> {
     if (!_drag && mounted) setState(_read);
   }
 
-  void _read() {
-    _devs = c.audioDevices();
-    _cur = c.audioCurrentId();
-    _vol = c.audioVolume().toDouble();
+  void _read({bool refresh = false}) {
+    final st = c.audioState(refresh: refresh);
+    _devs = st.devices;
+    _cur = st.currentId;
+    _hasVol = st.volume != null;
+    _vol = (st.volume ?? 0).toDouble();
   }
 
   @override
@@ -65,7 +69,7 @@ class _QuickSoundState extends State<QuickSound> {
           value: value,
           hint: const Text('Звук'),
           underline: const SizedBox.shrink(),
-          onTap: () => setState(_read),
+          onTap: () => setState(() => _read(refresh: true)),
           items: [
             for (final d in _devs)
               DropdownMenuItem(
@@ -76,7 +80,7 @@ class _QuickSoundState extends State<QuickSound> {
           onChanged: (id) {
             if (id == null) return;
             c.switchAudioDevice(id);
-            setState(_read);
+            setState(() => _read(refresh: true));
           },
         ),
       ),
@@ -87,15 +91,26 @@ class _QuickSoundState extends State<QuickSound> {
           value: _vol.clamp(0, 100),
           min: 0,
           max: 100,
-          onChangeStart: (_) => _drag = true,
-          onChanged: (v) {
-            setState(() => _vol = v);
-            c.setAudioVolume(v.round());
+          onChangeStart: (_) {
+            _drag = true;
+            _dragFailed = false;
           },
-          onChangeEnd: (_) => _drag = false,
+          onChanged: !_hasVol
+              ? null
+              : (v) {
+                  setState(() => _vol = v);
+                  if (!c.setAudioVolume(v.round(), quiet: true)) _dragFailed = true;
+                },
+          onChangeEnd: (_) {
+            _drag = false;
+            if (_dragFailed) {
+              _dragFailed = false;
+              c.showInfo('Не удалось изменить громкость: ${c.audioError}');
+            }
+          },
         ),
       ),
-      SizedBox(width: 44, child: Text('${_vol.round()}%', textAlign: TextAlign.end)),
+      SizedBox(width: 44, child: Text(_hasVol ? '${_vol.round()}%' : '—', textAlign: TextAlign.end)),
     ]);
   }
 }
