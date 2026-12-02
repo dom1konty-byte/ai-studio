@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/safety.dart';
 import 'process_runner.dart';
 
 const _utf8 = Utf8Codec(allowMalformed: true);
@@ -105,18 +106,34 @@ class RealProcessRunner implements ProcessRunner {
     return found;
   }
 
-  /// Для .cmd/.bat — через оболочку, но с полным путём.
-  bool _shell(String exe) => Platform.isWindows && isShellScript(exe);
+  /// `.cmd`/`.bat` запускаем БЕЗ runInShell: Windows сам вызовет cmd.exe для
+  /// скрипта, а мы заранее отклоняем опасные аргументы.
+  /// Лучше всего, когда есть `claude.exe` (поиск предпочитает .exe).
+  /// Аргументы `.cmd`/`.bat` без символов, которые cmd.exe исполнил бы как
+  /// команды (`& | < > ^ % " ' ` !`, перевод строки). Текст запроса идёт
+  /// через stdin, в аргументы его класть нельзя.
+  static String? scriptArgsProblem(String exe, List<String> args) {
+    if (!isShellScript(exe)) return null;
+    for (final a in args) {
+      // Шаблоны запретов — наши константы (с пробелом, значит в кавычках):
+      // `&`, `|`, `>` и обратный апостроф внутри них cmd не исполнит.
+      if (hasCmdInjection(a) && !catastrophicToolPatterns.contains(a)) {
+        return 'Аргумент содержит символ, опасный для запуска через .cmd: $a';
+      }
+    }
+    return null;
+  }
 
   @override
   Future<ProcResult> run(String exe, List<String> args,
       {String? cwd, Duration timeout = const Duration(seconds: 120)}) async {
     final path = await resolveExecutable(exe);
     if (path == null) return ProcResult(-1, '', 'Не найдено: $exe');
+    final bad = scriptArgsProblem(path, args);
+    if (bad != null) return ProcResult(-1, '', bad);
     try {
       final p = await Process.start(path, args,
           workingDirectory: cwd,
-          runInShell: _shell(path),
           environment: _env());
       try {
         await p.stdin.close();
@@ -146,9 +163,10 @@ class RealProcessRunner implements ProcessRunner {
       {String? cwd, String? stdin, Map<String, String>? environment}) async {
     final path = await resolveExecutable(exe);
     if (path == null) throw ToolNotFound(exe);
+    final bad = scriptArgsProblem(path, args);
+    if (bad != null) throw ProcessException(path, args, bad);
     final p = await Process.start(path, args,
         workingDirectory: cwd,
-        runInShell: _shell(path),
         environment: {..._env(), ...?environment});
     try {
       if (stdin != null) p.stdin.add(utf8.encode(stdin));

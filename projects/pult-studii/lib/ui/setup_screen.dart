@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../services/setup_service.dart';
 import '../state/app_controller.dart';
 import '../state/wizard_controller.dart';
+import 'access_ui.dart';
 import 'board_panel.dart';
 import 'studio_rail.dart';
 
@@ -379,6 +380,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 ],
               ),
             ),
+          AccessSection(controller: c),
         ],
       ),
     );
