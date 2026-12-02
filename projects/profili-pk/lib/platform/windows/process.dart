@@ -184,18 +184,18 @@ class WinProcess implements ProcessApi {
     return res;
   }
 
-  // Время процессора (ядро + пользователь, 100 нс) и рабочий набор; null = нет доступа.
+  // Время процессора (ядро + пользователь, 100 нс) и личная память (PrivateUsage); null = нет доступа.
   (int, int)? _sample(int pid) {
     final h = _open(_processQueryLimited, 0, pid);
     if (h == 0) return null;
     final t = calloc<Uint64>(4);
-    // PROCESS_MEMORY_COUNTERS (64 бита): 72 байта, WorkingSetSize на смещении 16.
+    // PROCESS_MEMORY_COUNTERS (64 бита): 72 байта, PagefileUsage (= PrivateUsage) на смещении 32.
     final m = calloc<Uint64>(10);
     try {
       if (_times(h, t, t + 1, t + 2, t + 3) == 0) return null;
       m.cast<Uint32>().value = 72;
       if (_memInfo(h, m, 72) == 0) return null;
-      return (t[2] + t[3], m[2]);
+      return (t[2] + t[3], m[4]);
     } finally {
       calloc.free(t);
       calloc.free(m);
@@ -208,7 +208,9 @@ class WinProcess implements ProcessApi {
     final procs = await list();
     final first = <int, (int, int)>{};
     final started = DateTime.now();
+    var n = 0;
     for (final p in procs) {
+      if (++n % 40 == 0) await Future<void>.delayed(Duration.zero);
       final s = _sample(p.pid);
       if (s != null) first[p.pid] = s;
     }
@@ -216,7 +218,9 @@ class WinProcess implements ProcessApi {
     final wall = DateTime.now().difference(started).inMicroseconds * 10; // в единицах по 100 нс
     final cores = Platform.numberOfProcessors < 1 ? 1 : Platform.numberOfProcessors;
     final res = <ProcUsage>[];
+    n = 0;
     for (final p in procs) {
+      if (++n % 40 == 0) await Future<void>.delayed(Duration.zero);
       final a = first[p.pid];
       if (a == null) continue;
       final b = _sample(p.pid);

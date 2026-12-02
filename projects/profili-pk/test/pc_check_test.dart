@@ -196,5 +196,21 @@ void main() {
       expect(rig.w.shell.opened, ['https://www.nvidia.com/ru-ru/geforce/drivers/', 'ms-settings:display-advanced']);
       expect(rig.w.log.where((l) => l.startsWith('display.') || l.startsWith('power.')), isEmpty); // ничего не меняли
     });
+
+    testWidgets('окно 560 px: без переполнения', (t) async {
+      t.view.physicalSize = const Size(560, 600);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final rig = Rig();
+      addTearDown(rig.close);
+      rig.w.pcCheck.raw = const PcCheckRaw(
+          gameMode: 0, driverDate: '1-1-2020', driverProvider: 'NVIDIA', driverDesc: 'GeForce RTX', diskFree: 5, diskTotal: 100);
+      await t.pumpWidget(MaterialApp(home: PcCheckScreen(controller: rig.c)));
+      await t.pump();
+      for (final id in ['gamemode', 'dvr', 'hwsch', 'vrr', 'refresh', 'driver', 'power', 'disk']) {
+        await t.scrollUntilVisible(find.byKey(ValueKey('check-$id')), 200);
+      }
+      expect(t.takeException(), isNull);
+    });
   });
 }

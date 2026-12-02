@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
+import '../../core/pc_checks.dart' show parseDriverDate;
 import '../apis.dart';
 import 'registry.dart';
 
@@ -64,19 +65,28 @@ class WinPcCheck implements PcCheckApi {
   }
 
   /// (дата, производитель, описание) драйвера основного адаптера из реестра класса видеоадаптеров.
+  /// Описание не совпало с адаптером — берём самую свежую дату среди не-Basic адаптеров; нет таких — null.
   (String?, String?, String?)? _driver(String? adapter) {
     try {
-      (String?, String?, String?)? first;
+      String norm(String x) => x.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+      (String?, String?, String?)? best;
+      DateTime? bestDate;
       for (final sub in WinReg.subKeys(hklm, _videoClass)) {
         if (!RegExp(r'^\d{4}$').hasMatch(sub)) continue;
         final key = '$_videoClass\\$sub';
         final desc = WinReg.readString(hklm, key, 'DriverDesc');
         if (desc == null) continue;
         final item = (WinReg.readString(hklm, key, 'DriverDate'), WinReg.readString(hklm, key, 'ProviderName'), desc);
-        if (adapter != null && desc.toLowerCase() == adapter.toLowerCase()) return item;
-        first ??= item;
+        if (adapter != null && norm(desc) == norm(adapter)) return item;
+        if (norm(desc).contains('basic')) continue;
+        final d = parseDriverDate(item.$1);
+        if (d == null) continue;
+        if (bestDate == null || d.isAfter(bestDate)) {
+          bestDate = d;
+          best = item;
+        }
       }
-      return first;
+      return best;
     } catch (_) {
       return null;
     }

@@ -57,6 +57,7 @@ class HeavyAppsDialog extends StatefulWidget {
 class _HeavyAppsDialogState extends State<HeavyAppsDialog> {
   List<HeavyApp>? _apps;
   final _checked = <String>{};
+  bool _closed = false;
 
   @override
   void initState() {
@@ -73,7 +74,9 @@ class _HeavyAppsDialogState extends State<HeavyAppsDialog> {
       if (mounted) setState(() => _apps = const []);
     });
     widget.closeWhen?.then((_) {
-      if (mounted) Navigator.of(context).maybePop();
+      if (!mounted || _closed) return;
+      _closed = true;
+      if (ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop();
     });
   }
 
@@ -83,8 +86,8 @@ class _HeavyAppsDialogState extends State<HeavyAppsDialog> {
     final picked = [if (apps != null) for (final a in apps) if (_checked.contains(a.path)) a];
     return AlertDialog(
       title: const Text('Что съедает компьютер'),
-      content: SizedBox(
-        width: 480,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (apps == null)
@@ -121,10 +124,19 @@ class _HeavyAppsDialogState extends State<HeavyAppsDialog> {
       ),
       actions: [
         TextButton(
-            key: const Key('heavy-no'), onPressed: () => Navigator.pop(context), child: Text(widget.no)),
+            key: const Key('heavy-no'), onPressed: () {
+              _closed = true;
+              Navigator.pop(context);
+            },
+            child: Text(widget.no)),
         FilledButton(
           key: const Key('heavy-yes'),
-          onPressed: apps == null || (widget.needSelection && picked.isEmpty) ? null : () => Navigator.pop(context, picked),
+          onPressed: apps == null || (widget.needSelection && picked.isEmpty)
+              ? null
+              : () {
+                  _closed = true;
+                  Navigator.pop(context, picked);
+                },
           child: Text(widget.yes),
         ),
       ],

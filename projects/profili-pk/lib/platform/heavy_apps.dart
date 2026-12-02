@@ -31,8 +31,8 @@ class HeavyApp {
   /// Отмечена по умолчанию: больше 500 МБ или больше 10% процессора.
   bool get heavy => memBytes > heavyMemBytes || cpuPercent > heavyCpuPercent;
 
-  /// «1,8 ГБ · 12%».
-  String get usageText => '${formatBytes(memBytes)} · ${cpuPercent.round()}%';
+  /// «≈ 1,8 ГБ · 12%».
+  String get usageText => '≈ ${formatBytes(memBytes)} · ${cpuPercent.round()}%';
 
   AppEntry get entry => AppEntry(exe: path);
 }

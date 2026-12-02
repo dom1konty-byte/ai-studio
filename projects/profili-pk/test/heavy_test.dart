@@ -61,7 +61,7 @@ void main() {
       expect(res.single.pids, [1, 2]);
       expect(res.single.memBytes, 1800 * mb);
       expect(res.single.cpuPercent, 13);
-      expect(res.single.usageText, '1,8 ГБ · 13%');
+      expect(res.single.usageText, '≈ 1,8 ГБ · 13%');
     });
 
     test('не больше 5, самые тяжёлые первыми', () {
@@ -254,8 +254,8 @@ void main() {
       await settle(t, () => find.byType(Checkbox).evaluate().length == 5);
       final boxes = t.widgetList<Checkbox>(find.byType(Checkbox)).map((c) => c.value).toList();
       expect(boxes, [true, true, false, false, false]);
-      expect(find.text('1,8 ГБ · 1%'), findsOneWidget);
-      expect(find.text('100 МБ · 12%'), findsOneWidget);
+      expect(find.text('≈ 1,8 ГБ · 1%'), findsOneWidget);
+      expect(find.text('≈ 100 МБ · 12%'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.tap(find.byKey(const Key('heavy-yes')));
       await settle(t, () => req.answer.isCompleted);

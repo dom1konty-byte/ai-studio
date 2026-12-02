@@ -1138,8 +1138,12 @@ class AppController extends ChangeNotifier {
       final timer = Timer(heavyTimeout, () {
         if (!req.answer.isCompleted) req.answer.complete(null);
       });
-      final chosen = await req.answer.future;
-      timer.cancel();
+      List<HeavyApp>? chosen;
+      try {
+        chosen = await req.answer.future;
+      } finally {
+        timer.cancel();
+      }
       return [for (final a in chosen ?? const <HeavyApp>[]) a.entry];
     } catch (_) {
       return const [];

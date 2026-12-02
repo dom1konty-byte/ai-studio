@@ -57,10 +57,12 @@ class _PcCheckScreenState extends State<PcCheckScreen> {
                     ),
                     if (r.action != null) ...[
                       const SizedBox(width: 12),
-                      OutlinedButton(
-                        key: ValueKey('check-open-${r.id}'),
-                        onPressed: () => _open(r.action!),
-                        child: Text(r.action!.label),
+                      Flexible(
+                        child: OutlinedButton(
+                          key: ValueKey('check-open-${r.id}'),
+                          onPressed: () => _open(r.action!),
+                          child: Text(r.action!.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
                       ),
                     ],
                   ]),
