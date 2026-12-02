@@ -1,10 +1,16 @@
-# Сборка Windows-программы «Профили ПК» (заготовка). Создано /new-project.
+# Сборка Windows-программы «Профили ПК»: тесты, .exe, установщик setup.exe (Inno Setup).
 name: "profili-pk"
 
 on:
+  push:
+    branches: [profili-pk, main]
+    paths: ["projects/profili-pk/**", ".github/workflows/profili-pk.yml"]
   pull_request:
     paths: ["projects/profili-pk/**", ".github/workflows/profili-pk.yml"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   windows:
@@ -25,15 +31,38 @@ jobs:
           if [ ! -d windows ]; then
             flutter create --platforms=windows --org com.aistudio --project-name profili_pk .
           fi
+      - name: Окно не показывать само (для запуска в трее)
+        shell: bash
+        run: |
+          # Показ окна делает window_manager (show/hide), а не шаблон runner.
+          sed -i -E 's#^([[:space:]]*)this->Show\(\);#\1// this->Show();#' windows/runner/flutter_window.cpp
+          # без этого окно мигнёт при запуске в трее — шаг должен упасть, если шаблон изменился
+          grep -q '// this->Show();' windows/runner/flutter_window.cpp
+      - name: Иконка программы
+        shell: bash
+        run: cp assets/icon/app_icon.ico windows/runner/resources/app_icon.ico
       - run: flutter pub get
+      - id: analyze
+        run: flutter analyze
       - id: test
         run: flutter test
       - id: build
         run: flutter build windows --release
+      - id: installer
+        name: Установщик (Inno Setup)
+        shell: bash
+        run: |
+          if ! command -v iscc >/dev/null 2>&1 && [ ! -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+            choco install innosetup --version=6.4.3 -y --no-progress
+          fi
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then ISCC="iscc"; fi
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          MSYS_NO_PATHCONV=1 "$ISCC" "/DMyAppVersion=$VERSION" installer/setup.iss
       - uses: actions/upload-artifact@v7
         with:
-          name: profili-pk-windows
-          path: projects/profili-pk/build/windows/x64/runner/Release
+          name: ProfiliPK-setup
+          path: projects/profili-pk/installer/output/ProfiliPK-setup.exe
           retention-days: 30
       - name: Telegram — программа собрана
         if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
@@ -54,7 +83,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          python ../../scripts/telegram_notify.py --text "❌ <b>Профили ПК</b>: сборка Windows упала на шаге: ${{ steps.test.outcome == 'failure' && 'flutter test' || steps.build.outcome == 'failure' && 'сборка .exe' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
+          python ../../scripts/telegram_notify.py --text "❌ <b>Профили ПК</b>: сборка Windows упала на шаге: ${{ steps.analyze.outcome == 'failure' && 'flutter analyze' || steps.test.outcome == 'failure' && 'flutter test' || steps.build.outcome == 'failure' && 'сборка .exe' || steps.installer.outcome == 'failure' && 'установщик' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
 
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)

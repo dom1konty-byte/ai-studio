@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../models/action_config.dart';
 import '../apis.dart';
 
@@ -160,4 +162,45 @@ class FakeAudio implements AudioApi {
     w.hit('audio.mute');
     mute[_id(id)] = m;
   }
+}
+
+class FakeHotkeys implements HotkeyApi {
+  final _ctl = StreamController<int>.broadcast();
+  Map<int, String> bound = {};
+
+  /// Сочетания, которые «заняты другой программой».
+  final busy = <String>{};
+
+  @override
+  Stream<int> get presses => _ctl.stream;
+
+  @override
+  Future<Set<int>> setAll(Map<int, String> bindings) async {
+    bound = Map.of(bindings);
+    return {for (final e in bindings.entries) if (busy.contains(e.value)) e.key};
+  }
+
+  /// Имитация нажатия.
+  void press(int id) => _ctl.add(id);
+
+  @override
+  Future<void> dispose() async => _ctl.close();
+}
+
+class FakeAutostart implements AutostartApi {
+  bool enabled = false;
+  String? path;
+  @override
+  bool isEnabled() => enabled;
+  @override
+  void setEnabled(bool e, String exePath) {
+    enabled = e;
+    path = exePath;
+  }
+}
+
+class FakeFilePicker implements FilePickerApi {
+  String? next;
+  @override
+  Future<String?> pickFile({required String label, required List<String> extensions}) async => next;
 }

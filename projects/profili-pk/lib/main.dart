@@ -1,32 +1,79 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
-void main() => runApp(const App());
+import 'engine/atomic_file.dart';
+import 'platform/fake/fakes.dart';
+import 'platform/tray_service.dart';
+import 'platform/windows/autostart.dart';
+import 'platform/windows/file_picker.dart';
+import 'platform/windows/hotkeys.dart';
+import 'platform/windows/platforms.dart';
+import 'platform/windows/single_instance.dart';
+import 'state/app_controller.dart';
+import 'ui/app.dart';
 
-class App extends StatelessWidget {
-  const App({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Профили ПК',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-        useMaterial3: true,
-      ),
-      home: const HomeScreen(),
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final trayOnly = args.contains('--tray');
+  final win = Platform.isWindows;
+  if (win && !SingleInstance.acquire()) {
+    // Второй запуск: показать окно первого и выйти.
+    if (!trayOnly) SingleInstance.showExisting();
+    exit(0);
+  }
+  final AppController controller;
+  if (win) {
+    controller = AppController(
+      platforms: windowsPlatforms(),
+      dataDir: defaultDataDir(),
+      hotkeys: WinHotkeys(),
+      autostart: WinAutostart(),
+      files: WinFilePicker(),
+      exePath: Platform.resolvedExecutable,
+    );
+  } else {
+    // Не Windows (запуск для разработки): заглушки.
+    final w = FakeWorld();
+    controller = AppController(
+      platforms: w.platforms,
+      dataDir: Directory.systemTemp.createTempSync('profili_dev'),
+      hotkeys: FakeHotkeys(),
+      autostart: FakeAutostart(),
+      files: FakeFilePicker(),
     );
   }
-}
-
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Профили ПК')),
-      body: const Center(child: Text('Скоро здесь будет программа для Windows')),
+  if (win) {
+    await windowManager.ensureInitialized();
+    const options = WindowOptions(
+      title: mainWindowTitle,
+      size: Size(1100, 720),
+      minimumSize: Size(900, 600),
+      center: true,
     );
+    // Окно показываем сами (в шаблоне this->Show() отключён); --tray — не показываем.
+    await windowManager.waitUntilReadyToShow(options, () async {
+      if (!trayOnly) {
+        await windowManager.show();
+        await windowManager.focus();
+      }
+    });
+  }
+  runApp(ProfiliApp(controller: controller));
+  await controller.init();
+  if (win) {
+    try {
+      final tray = TrayService(controller);
+      controller.onExit = () async {
+        await tray.destroy();
+        exit(0);
+      };
+      await tray.init();
+    } catch (_) {
+      // Нет значка в трее — окно остаётся обычным.
+      if (trayOnly) await windowManager.show();
+    }
   }
 }

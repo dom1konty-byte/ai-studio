@@ -1,0 +1,748 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../models/action_config.dart';
+import '../models/profile.dart';
+import '../models/templates.dart';
+import '../platform/apis.dart';
+import '../state/app_controller.dart';
+import 'hotkey_field.dart';
+import 'theme.dart';
+
+/// Редактор профиля: название, значок, цвет, горячая клавиша, список действий.
+class ProfileEditor extends StatefulWidget {
+  const ProfileEditor({super.key, required this.controller, this.profile});
+  final AppController controller;
+
+  /// null = новый профиль.
+  final Profile? profile;
+
+  @override
+  State<ProfileEditor> createState() => _ProfileEditorState();
+}
+
+class _ProfileEditorState extends State<ProfileEditor> {
+  late final TextEditingController _name;
+  late final TextEditingController _target;
+  late final TextEditingController _gameExe;
+  late String _icon;
+  late int _color;
+  late String _hotkey;
+
+  bool _launchOn = false;
+  LaunchKind _kind = LaunchKind.exe;
+  DisplayConfig? _display;
+  PowerConfig? _power;
+  List<AppEntry>? _close;
+  bool _priority = false;
+  AudioConfig? _audio;
+  bool _dnd = true;
+
+  String? _nameErr;
+  String? _hotkeyErr;
+  String? _launchErr;
+  final _open = <String>{};
+
+  AppController get c => widget.controller;
+  Platforms get pl => c.platforms;
+  bool get _isNew => widget.profile == null;
+
+  @override
+  void initState() {
+    super.initState();
+    final pr = widget.profile;
+    _name = TextEditingController(text: pr?.name ?? '');
+    _icon = pr?.icon ?? profileIcons.first;
+    _color = pr?.color ?? profileColors.first;
+    _hotkey = pr?.hotkey ?? '';
+    var tg = '';
+    var ge = '';
+    if (pr != null) {
+      _dnd = false;
+      for (final a in pr.actions) {
+        switch (a) {
+          case LaunchConfig():
+            _launchOn = true;
+            _kind = a.kind;
+            tg = a.target;
+            ge = a.gameExe;
+          case DisplayConfig():
+            _display = a;
+          case PowerConfig():
+            _power = a;
+          case CloseAppsConfig():
+            _close = [...a.apps];
+          case PriorityConfig():
+            _priority = a.high;
+          case AudioConfig():
+            _audio = a;
+          case DndHintConfig():
+            _dnd = true;
+        }
+      }
+    }
+    _target = TextEditingController(text: tg);
+    _gameExe = TextEditingController(text: ge);
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _target.dispose();
+    _gameExe.dispose();
+    super.dispose();
+  }
+
+  // ---------- сохранить ----------
+
+  Future<void> _save() async {
+    final name = _name.text.trim();
+    String? launchErr;
+    LaunchConfig? launch;
+    if (_launchOn) {
+      final t = _target.text.trim();
+      if (t.isEmpty) {
+        launchErr = _kind == LaunchKind.steam
+            ? 'Введи номер игры Steam'
+            : _kind == LaunchKind.epic
+                ? 'Введи id игры Epic'
+                : 'Выбери файл для запуска';
+      } else {
+        launch = LaunchConfig(kind: _kind, target: t, gameExe: _gameExe.text.trim());
+      }
+    }
+    final hkErr = c.hotkeyConflict(_hotkey, exceptProfileId: widget.profile?.id);
+    setState(() {
+      _nameErr = name.isEmpty ? 'Введи название' : null;
+      _launchErr = launchErr;
+      _hotkeyErr = hkErr;
+      if (launchErr != null) _open.add('launch');
+    });
+    if (name.isEmpty || launchErr != null || hkErr != null) return;
+    final actions = <ActionConfig>[
+      ?launch,
+      ?_display,
+      ?_power,
+      if (_close != null) CloseAppsConfig(apps: _close!),
+      if (_priority) const PriorityConfig(high: true),
+      ?_audio,
+      if (_dnd) const DndHintConfig(),
+    ];
+    final prof = Profile(
+      id: widget.profile?.id ?? c.newId(),
+      name: name,
+      icon: _icon,
+      color: _color,
+      hotkey: _hotkey,
+      actions: actions,
+    );
+    await c.saveProfile(prof);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dc) => AlertDialog(
+        title: const Text('Удалить профиль?'),
+        content: Text('Профиль «${widget.profile!.name}» будет удалён.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dc, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(dc, true), child: const Text('Удалить')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await c.deleteProfile(widget.profile!.id);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  // ---------- вёрстка ----------
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save,
+        const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).pop(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(title: Text(_isNew ? 'Новый профиль' : 'Изменить профиль')),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ListView(padding: const EdgeInsets.fromLTRB(32, 8, 32, 24), children: [
+                TextField(
+                  controller: _name,
+                  decoration: InputDecoration(labelText: 'Название', errorText: _nameErr),
+                  maxLength: 40,
+                ),
+                const SizedBox(height: 8),
+                const Text('Значок', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final e in profileIcons)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() => _icon = e),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: _icon == e ? Colors.white : Colors.white24, width: 2),
+                        ),
+                        child: Text(e, style: const TextStyle(fontSize: 22)),
+                      ),
+                    ),
+                ]),
+                const SizedBox(height: 16),
+                const Text('Цвет', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 12, runSpacing: 8, children: [
+                  for (final col in profileColors)
+                    Semantics(
+                      button: true,
+                      label: 'Цвет',
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => setState(() => _color = col),
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(col),
+                            border: Border.all(color: _color == col ? Colors.white : Colors.transparent, width: 3),
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
+                const SizedBox(height: 24),
+                HotkeyField(
+                  value: _hotkey,
+                  error: _hotkeyErr ?? (widget.profile == null ? null : c.hotkeyErrors[widget.profile!.id]),
+                  onChanged: (v) => setState(() {
+                    _hotkey = v;
+                    _hotkeyErr = null;
+                  }),
+                ),
+                const SizedBox(height: 24),
+                const Text('Действия', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                _launchCard(),
+                _displayCard(),
+                _powerCard(),
+                _closeCard(),
+                _priorityCard(),
+                _audioCard(),
+                _dndCard(),
+                const SizedBox(height: 24),
+                Row(children: [
+                  if (!_isNew)
+                    TextButton.icon(
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Удалить'),
+                      style: TextButton.styleFrom(foregroundColor: errorColor, minimumSize: const Size(64, 48)),
+                    ),
+                  const Spacer(),
+                  OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Отмена')),
+                  const SizedBox(width: 12),
+                  FilledButton(onPressed: _save, child: const Text('Сохранить')),
+                ]),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Строка действия: значок, название, значение, Switch; нажатие раскрывает настройки.
+  Widget _card({
+    required String id,
+    required String icon,
+    required String title,
+    required String value,
+    required bool on,
+    required ValueChanged<bool> onToggle,
+    required Widget body,
+    String? error,
+  }) {
+    final open = _open.contains(id);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: error != null ? const BorderSide(color: errorColor) : BorderSide.none,
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          InkWell(
+            onTap: () => setState(() => open ? _open.remove(id) : _open.add(id)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(children: [
+                Text(icon, style: const TextStyle(fontSize: 24)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    Text(error ?? value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: error != null ? errorColor : Colors.white70)),
+                  ]),
+                ),
+                Switch(value: on, onChanged: (v) {
+                  onToggle(v);
+                  setState(() {
+                    if (v) _open.add(id);
+                  });
+                }),
+                Icon(open ? Icons.expand_less : Icons.expand_more, color: Colors.white54),
+              ]),
+            ),
+          ),
+          if (open)
+            Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: body),
+        ]),
+      ),
+    );
+  }
+
+  // ---------- запуск ----------
+
+  Future<void> _pickTarget() async {
+    final path = await c.files?.pickFile(
+        label: 'Программа или ярлык', extensions: const ['exe', 'lnk', 'url']);
+    if (path == null) return;
+    setState(() {
+      _target.text = path;
+      _launchErr = null;
+      _kind = path.toLowerCase().endsWith('.exe') ? LaunchKind.exe : LaunchKind.shortcut;
+    });
+  }
+
+  Future<void> _pickGameExe() async {
+    final path = await c.files?.pickFile(label: 'Программа', extensions: const ['exe']);
+    if (path != null) setState(() => _gameExe.text = path);
+  }
+
+  Widget _launchCard() {
+    final isFile = _kind == LaunchKind.exe || _kind == LaunchKind.shortcut;
+    final t = _target.text.trim();
+    return _card(
+      id: 'launch',
+      icon: '▶️',
+      title: 'Запуск игры или программы',
+      value: !_launchOn || t.isEmpty
+          ? 'Выключено'
+          : switch (_kind) {
+              LaunchKind.steam => 'Steam, игра $t',
+              LaunchKind.epic => 'Epic, $t',
+              _ => p.windows.basename(t),
+            },
+      on: _launchOn,
+      onToggle: (v) => setState(() {
+        _launchOn = v;
+        _launchErr = null;
+      }),
+      error: _launchErr,
+      body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SegmentedButton<LaunchKind>(
+          segments: const [
+            ButtonSegment(value: LaunchKind.exe, label: Text('Программа')),
+            ButtonSegment(value: LaunchKind.shortcut, label: Text('Ярлык')),
+            ButtonSegment(value: LaunchKind.steam, label: Text('Steam')),
+            ButtonSegment(value: LaunchKind.epic, label: Text('Epic')),
+          ],
+          selected: {_kind},
+          onSelectionChanged: (s) => setState(() => _kind = s.first),
+        ),
+        const SizedBox(height: 12),
+        if (isFile)
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _target,
+                onChanged: (_) => setState(() => _launchErr = null),
+                decoration: const InputDecoration(labelText: 'Путь к exe или ярлыку'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(onPressed: _pickTarget, child: const Text('Выбрать…')),
+          ])
+        else
+          TextField(
+            controller: _target,
+            onChanged: (_) => setState(() => _launchErr = null),
+            decoration: InputDecoration(
+              labelText: _kind == LaunchKind.steam ? 'Номер игры Steam (appid)' : 'Id игры Epic',
+              helperText: _kind == LaunchKind.steam
+                  ? 'Число из адреса магазина: store.steampowered.com/app/НОМЕР'
+                  : null,
+            ),
+          ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _gameExe,
+              decoration: InputDecoration(
+                labelText: 'Процесс игры (exe)',
+                helperText: _kind == LaunchKind.exe
+                    ? 'Не обязательно: программа следит за запущенным exe'
+                    : _kind == LaunchKind.steam
+                        ? 'Не обязательно: папку Steam найдёт сама'
+                        : 'Нужен, чтобы вернуть настройки после выхода из игры',
+                helperMaxLines: 2,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(onPressed: _pickGameExe, child: const Text('Выбрать…')),
+        ]),
+      ]),
+    );
+  }
+
+  // ---------- экран ----------
+
+  List<DisplayMode> _modes() {
+    try {
+      final dev = _display?.device.isNotEmpty == true ? _display!.device : pl.display.primaryDevice();
+      if (dev == null) return const [];
+      final m = [...pl.display.supported(dev)];
+      m.sort((a, b) => b.width != a.width
+          ? b.width.compareTo(a.width)
+          : b.height != a.height
+              ? b.height.compareTo(a.height)
+              : b.hz.compareTo(a.hz));
+      return m;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  DisplayMode? _currentMode() {
+    try {
+      final dev = pl.display.primaryDevice();
+      return dev == null ? null : pl.display.current(dev);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _displayCard() {
+    final modes = _modes();
+    final d = _display;
+    return _card(
+      id: 'display',
+      icon: '🖥️',
+      title: 'Разрешение и частота экрана',
+      value: d == null ? 'Выключено' : '${d.mode}',
+      on: d != null,
+      onToggle: (v) => setState(() {
+        if (!v) {
+          _display = null;
+        } else {
+          final m = _currentMode() ?? (modes.isEmpty ? const DisplayMode(1920, 1080, 60) : modes.first);
+          _display = DisplayConfig(width: m.width, height: m.height, hz: m.hz);
+        }
+      }),
+      body: modes.isEmpty && d == null
+          ? const Text('Список режимов монитора недоступен.')
+          : DropdownButtonFormField<DisplayMode>(
+              key: ValueKey('mode-${d?.mode}'),
+              isExpanded: true,
+              initialValue: d?.mode,
+              decoration: const InputDecoration(labelText: 'Режим (только поддерживаемые монитором)'),
+              items: [
+                for (final m in {...modes, ?d?.mode}) DropdownMenuItem(value: m, child: Text('$m')),
+              ],
+              onChanged: d == null
+                  ? null
+                  : (m) {
+                      if (m != null) {
+                        setState(() => _display =
+                            DisplayConfig(device: d.device, width: m.width, height: m.height, hz: m.hz));
+                      }
+                    },
+            ),
+    );
+  }
+
+  // ---------- питание ----------
+
+  Widget _powerCard() {
+    List<PowerScheme> schemes;
+    String? active;
+    try {
+      schemes = pl.power.schemes();
+      active = pl.power.activeScheme();
+    } catch (_) {
+      schemes = const [];
+    }
+    final g = _power?.guid;
+    String name(String guid) => schemes.where((s) => s.guid == guid).firstOrNull?.name ?? guid;
+    return _card(
+      id: 'power',
+      icon: '⚡',
+      title: 'Схема питания',
+      value: g == null ? 'Выключено' : name(g),
+      on: g != null,
+      onToggle: (v) => setState(() {
+        if (!v) {
+          _power = null;
+        } else {
+          final pick = schemes.where((s) => s.guid == highPerformanceGuid).firstOrNull?.guid ??
+              active ??
+              schemes.firstOrNull?.guid ??
+              highPerformanceGuid;
+          _power = PowerConfig(guid: pick);
+        }
+      }),
+      body: schemes.isEmpty
+          ? const Text('Схемы питания не найдены.')
+          : DropdownButtonFormField<String>(
+              key: ValueKey('power-$g'),
+              isExpanded: true,
+              initialValue: schemes.any((s) => s.guid == g) ? g : null,
+              decoration: const InputDecoration(labelText: 'Схема'),
+              items: [for (final s in schemes) DropdownMenuItem(value: s.guid, child: Text(s.name))],
+              onChanged: g == null ? null : (v) => setState(() => _power = PowerConfig(guid: v!)),
+            ),
+    );
+  }
+
+  // ---------- закрыть программы ----------
+
+  Future<void> _pickRunning() async {
+    List<ProcInfo> procs;
+    try {
+      procs = await pl.process.list();
+    } catch (_) {
+      procs = const [];
+    }
+    final seen = <String>{};
+    final list = <ProcInfo>[];
+    for (final pr in procs) {
+      final path = pr.path;
+      if (path.isEmpty || path.toLowerCase().contains(r'\windows\')) continue;
+      if (seen.add(path.toLowerCase())) list.add(pr);
+    }
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (!mounted) return;
+    final chosen = await showDialog<ProcInfo>(
+      context: context,
+      builder: (dc) => AlertDialog(
+        title: const Text('Запущенные программы'),
+        content: SizedBox(
+          width: 480,
+          height: 400,
+          child: list.isEmpty
+              ? const Text('Ничего не найдено. Выбери файл вручную.')
+              : ListView(children: [
+                  for (final pr in list)
+                    ListTile(
+                      dense: true,
+                      title: Text(pr.name),
+                      subtitle: Text(pr.path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () => Navigator.pop(dc, pr),
+                    ),
+                ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(dc), child: const Text('Отмена'))],
+      ),
+    );
+    if (chosen != null) _addApp(chosen.path);
+  }
+
+  Future<void> _pickAppFile() async {
+    final path = await c.files?.pickFile(label: 'Программа', extensions: const ['exe']);
+    if (path != null) _addApp(path);
+  }
+
+  void _addApp(String path) {
+    final cur = _close ?? [];
+    if (cur.any((a) => a.exe.toLowerCase() == path.toLowerCase())) return;
+    setState(() => _close = [...cur, AppEntry(exe: path)]);
+  }
+
+  Widget _closeCard() {
+    final apps = _close;
+    return _card(
+      id: 'close',
+      icon: '🧹',
+      title: 'Закрыть программы',
+      value: apps == null ? 'Выключено' : (apps.isEmpty ? 'Список пуст' : '${apps.length} шт.'),
+      on: apps != null,
+      onToggle: (v) => setState(() => _close = v ? [] : null),
+      body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Программы закрываются мягко, как кнопкой ✕. Несохранённое может потеряться. '
+            'После возврата профиля они запустятся снова.',
+            style: TextStyle(fontSize: 12, color: Colors.white70)),
+        const SizedBox(height: 8),
+        for (var i = 0; i < (apps?.length ?? 0); i++) _appRow(i, apps![i]),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          OutlinedButton(onPressed: _pickRunning, child: const Text('Выбрать из запущенных')),
+          OutlinedButton(onPressed: _pickAppFile, child: const Text('Выбрать файл…')),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _appRow(int i, AppEntry a) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: Tooltip(
+            message: a.exe,
+            child: Text(p.windows.basename(a.exe), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Убрать из списка',
+          icon: const Icon(Icons.close),
+          onPressed: () => setState(() => _close = [..._close!]..removeAt(i)),
+        ),
+      ]),
+      CheckboxListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text('Принудительно, если не закроется'),
+        subtitle: a.force
+            ? const Text('Внимание: всё несохранённое в этой программе пропадёт.',
+                style: TextStyle(color: errorColor))
+            : null,
+        value: a.force,
+        onChanged: (v) => setState(
+            () => _close = [..._close!]..[i] = AppEntry(exe: a.exe, args: a.args, force: v ?? false)),
+      ),
+    ]);
+  }
+
+  // ---------- приоритет ----------
+
+  Widget _priorityCard() => _card(
+        id: 'priority',
+        icon: '🚀',
+        title: 'Приоритет игры «Высокий»',
+        value: _priority ? 'Включено' : 'Выключено',
+        on: _priority,
+        onToggle: (v) => setState(() => _priority = v),
+        body: const Text(
+            'Игра получает больше процессорного времени. Выключено по умолчанию: '
+            'некоторые античиты не любят чужие изменения процесса. Если доступ закрыт, '
+            'программа просто пропустит этот шаг. Нужен процесс игры (exe или Steam).',
+            style: TextStyle(fontSize: 12, color: Colors.white70)),
+      );
+
+  // ---------- звук ----------
+
+  Widget _audioCard() {
+    List<AudioDevice> devs;
+    try {
+      devs = pl.audio.devices();
+    } catch (_) {
+      devs = const [];
+    }
+    final a = _audio;
+    return _card(
+      id: 'audio',
+      icon: '🔊',
+      title: 'Звук',
+      value: a == null
+          ? 'Выключено'
+          : [
+              if (a.deviceId.isNotEmpty) devs.where((d) => d.id == a.deviceId).firstOrNull?.name ?? 'устройство',
+              if (a.volume != null) 'громкость ${a.volume}%',
+            ].join(' · ').ifEmpty('Ничего не меняется'),
+      on: a != null,
+      onToggle: (v) => setState(() => _audio = v ? const AudioConfig(volume: 50) : null),
+      body: a == null
+          ? const SizedBox.shrink()
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              DropdownButtonFormField<String>(
+                key: ValueKey('dev-${a.deviceId}'),
+                isExpanded: true,
+                initialValue: devs.any((d) => d.id == a.deviceId) ? a.deviceId : '',
+                decoration: const InputDecoration(labelText: 'Устройство вывода'),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('Не менять')),
+                  for (final d in devs) DropdownMenuItem(value: d.id, child: Text(d.name)),
+                ],
+                onChanged: (v) =>
+                    setState(() => _audio = AudioConfig(deviceId: v ?? '', volume: a.volume, mute: a.mute)),
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('Менять громкость'),
+                value: a.volume != null,
+                onChanged: (v) => setState(
+                    () => _audio = AudioConfig(deviceId: a.deviceId, volume: v == true ? 50 : null, mute: a.mute)),
+              ),
+              if (a.volume != null)
+                Row(children: [
+                  Expanded(
+                    child: Slider(
+                      value: a.volume!.toDouble(),
+                      min: 0,
+                      max: 100,
+                      divisions: 100,
+                      label: '${a.volume}%',
+                      onChanged: (v) => setState(
+                          () => _audio = AudioConfig(deviceId: a.deviceId, volume: v.round(), mute: a.mute)),
+                    ),
+                  ),
+                  SizedBox(width: 48, child: Text('${a.volume}%')),
+                ]),
+            ]),
+    );
+  }
+
+  // ---------- «Не беспокоить» ----------
+
+  Widget _dndCard() => _card(
+        id: 'dnd',
+        icon: '🔕',
+        title: 'Не беспокоить',
+        value: _dnd ? 'Подсказка включена' : 'Выключено',
+        on: _dnd,
+        onToggle: (v) => setState(() => _dnd = v),
+        body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text(
+              'Windows не даёт программам включать «Не беспокоить» и «Режим игры». '
+              'Настрой правило «Во время игры» один раз в настройках Windows, дальше она сама.',
+              style: TextStyle(fontSize: 12, color: Colors.white70)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton(
+                onPressed: () => c.openSettingsPage('ms-settings:notifications'),
+                child: const Text('Уведомления (Windows 11)')),
+            OutlinedButton(
+                onPressed: () => c.openSettingsPage('ms-settings:quiethours'),
+                child: const Text('Фокусировка (Windows 10)')),
+            OutlinedButton(
+                onPressed: () => c.openSettingsPage('ms-settings:gaming-gamemode'),
+                child: const Text('Режим игры')),
+          ]),
+        ]),
+      );
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
+}

@@ -83,6 +83,22 @@ abstract class AutostartApi {
   void setEnabled(bool enabled, String exePath);
 }
 
+/// Глобальные горячие клавиши (работают при окне в трее).
+abstract class HotkeyApi {
+  /// id нажатого сочетания.
+  Stream<int> get presses;
+
+  /// Заменяет все сочетания (id -> «Ctrl+Alt+1»). Возвращает id, которые не удалось занять.
+  Future<Set<int>> setAll(Map<int, String> bindings);
+
+  Future<void> dispose();
+}
+
+/// Выбор файла в диалоге (null = отмена).
+abstract class FilePickerApi {
+  Future<String?> pickFile({required String label, required List<String> extensions});
+}
+
 class Platforms {
   const Platforms({
     required this.display,
