@@ -49,6 +49,8 @@ void main() {
     await t.tap(find.text('Звук'));
     await t.pump();
     await t.scrollUntilVisible(find.text('Открыть программы'), 200, scrollable: scroll);
+    await t.ensureVisible(find.text('Открыть программы'));
+    await t.pump();
     await t.tap(find.text('Открыть программы'));
     await t.pump();
     await t.scrollUntilVisible(find.textContaining('Сайты откроются отдельным окном браузера'), 100, scrollable: scroll);

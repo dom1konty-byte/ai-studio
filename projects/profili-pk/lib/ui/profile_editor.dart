@@ -930,6 +930,12 @@ class _ProfileEditorState extends State<ProfileEditor> {
     } catch (_) {
       devs = const [];
     }
+    List<AudioDevice> mics;
+    try {
+      mics = pl.audio.captureDevices();
+    } catch (_) {
+      mics = const [];
+    }
     final a = _audio;
     return _card(
       id: 'audio',
@@ -940,6 +946,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
           : [
               if (a.deviceId.isNotEmpty) devs.where((d) => d.id == a.deviceId).firstOrNull?.name ?? 'устройство',
               if (a.volume != null) 'громкость ${a.volume}%',
+              if (a.micId.isNotEmpty) 'микрофон: ${mics.where((d) => d.id == a.micId).firstOrNull?.name ?? 'устройство'}',
             ].join(' · ').ifEmpty('Ничего не меняется'),
       on: a != null,
       onToggle: (v) => setState(() => _audio = v ? const AudioConfig(volume: 50) : null),
@@ -952,6 +959,15 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 _deviceButton('', 'Не менять', a),
                 for (final d in devs) _deviceButton(d.id, d.name, a),
               ]),
+              if (mics.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text('Микрофон (устройство записи)', style: TextStyle(fontSize: 12, color: Colors.white70)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  _micButton('', 'Не менять', a),
+                  for (final d in mics) _micButton(d.id, 'Микрофон: ${d.name}', a),
+                ]),
+              ],
               const SizedBox(height: 8),
               CheckboxListTile(
                 dense: true,
@@ -960,7 +976,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                 title: const Text('Менять громкость'),
                 value: a.volume != null,
                 onChanged: (v) => setState(
-                    () => _audio = AudioConfig(deviceId: a.deviceId, volume: v == true ? 50 : null, mute: a.mute)),
+                    () => _audio = AudioConfig(deviceId: a.deviceId, volume: v == true ? 50 : null, mute: a.mute, micId: a.micId)),
               ),
               if (a.volume != null)
                 Row(children: [
@@ -972,7 +988,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                       divisions: 100,
                       label: '${a.volume}%',
                       onChanged: (v) => setState(
-                          () => _audio = AudioConfig(deviceId: a.deviceId, volume: v.round(), mute: a.mute)),
+                          () => _audio = AudioConfig(deviceId: a.deviceId, volume: v.round(), mute: a.mute, micId: a.micId)),
                     ),
                   ),
                   SizedBox(width: 48, child: Text('${a.volume}%')),
@@ -981,9 +997,29 @@ class _ProfileEditorState extends State<ProfileEditor> {
     );
   }
 
+  Widget _micButton(String id, String label, AudioConfig a) {
+    final sel = a.micId == id;
+    void pick() => setState(() => _audio = AudioConfig(deviceId: a.deviceId, volume: a.volume, mute: a.mute, micId: id));
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(120, 48)),
+      textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 15)),
+    );
+    final child = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(id.isEmpty ? Icons.block : Icons.mic, size: 20),
+      const SizedBox(width: 8),
+      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+    ]);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: sel
+          ? FilledButton(key: ValueKey('mic-btn-$id'), style: style, onPressed: pick, child: child)
+          : OutlinedButton(key: ValueKey('mic-btn-$id'), style: style, onPressed: pick, child: child),
+    );
+  }
+
   Widget _deviceButton(String id, String label, AudioConfig a) {
     final sel = a.deviceId == id;
-    void pick() => setState(() => _audio = AudioConfig(deviceId: id, volume: a.volume, mute: a.mute));
+    void pick() => setState(() => _audio = AudioConfig(deviceId: id, volume: a.volume, mute: a.mute, micId: a.micId));
     final style = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(120, 48)),
       textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 15)),

@@ -7,7 +7,7 @@ import '../state/app_controller.dart';
 import 'found_games_dialog.dart';
 import 'heavy_dialog.dart';
 import 'profile_editor.dart';
-import 'profile_tile.dart';
+import 'hero_panel.dart';
 import 'quick_sound.dart';
 import 'settings_screen.dart';
 import 'update_ui.dart';
@@ -25,12 +25,15 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _scroll = ScrollController();
+  final _hover = ValueNotifier<String?>(null);
+  String? _selectedId;
 
   AppController get c => widget.controller;
 
   @override
   void dispose() {
     _scroll.dispose();
+    _hover.dispose();
     super.dispose();
   }
 
@@ -62,6 +65,17 @@ class _HomeScreenState extends State<HomeScreen> {
   void _settings() => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(controller: c)));
 
+  /// Профиль в герое: под курсором, иначе выбранный, иначе активный (если он в этой вкладке), иначе первый.
+  Profile? _shown(List<Profile> list) {
+    Profile? find(String? id) => id == null ? null : list.where((p) => p.id == id).firstOrNull;
+    return find(_hover.value) ?? find(_selectedId) ?? find(c.activeId) ?? list.firstOrNull;
+  }
+
+  // Уже включённый профиль: activate() сам поднимет окно сайтов.
+  void _play(Profile p) => c.activate(p);
+
+  String? _lastActive;
+
   @override
   Widget build(BuildContext context) {
     return CallbackShortcuts(
@@ -76,31 +90,25 @@ class _HomeScreenState extends State<HomeScreen> {
             listenable: c,
             builder: (context, _) {
               _maybeOffer();
+              // Включился (в т.ч. сам) другой профиль — показываем его.
+              if (c.activeId != _lastActive) {
+                _lastActive = c.activeId;
+                if (_lastActive != null) _selectedId = _lastActive;
+              }
               return Column(children: [
-              UpdateBanner(controller: c),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
-                child: Row(children: [
-                  const Expanded(
-                    child: Text('Библиотека профилей',
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _settings,
-                    icon: const Icon(Icons.settings, size: 20),
-                    label: const Text('Настройки'),
-                  ),
-                ]),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  child: _library(),
+                UpdateBanner(controller: c),
+                Expanded(
+                  child: Row(children: [
+                    _sidebar(),
+                    Expanded(
+                      child: Column(children: [
+                        Expanded(child: _main()),
+                        _statusBar(),
+                      ]),
+                    ),
+                  ]),
                 ),
-              ),
-              const SizedBox(height: 16),
-              _statusBar(),
-            ]);
+              ]);
             },
           ),
         ),
@@ -108,23 +116,53 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _tabs() {
+  Widget _sidebar() {
     final cur = c.currentGroup;
     final activeGroup = c.activeId == null ? null : c.byId(c.activeId!);
     final activeGroupId = activeGroup == null ? null : c.groupOf(activeGroup).id;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(children: [
-        for (final g in c.groups)
-          _TabChip(
-            key: ValueKey('tab-${g.id}'),
-            group: g,
-            selected: g.id == cur.id,
-            dot: activeGroupId == g.id && g.id != cur.id,
-            onTap: () => c.selectGroup(g.id),
-            onMenu: (pos) => _tabMenu(g, pos),
+    return Container(
+      width: 184,
+      color: const Color(0xFF0B0B0F),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 12, 12),
+          child: Text('Профили ПК',
+              key: Key('app-title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.white60)),
+        ),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.symmetric(horizontal: 8), children: [
+            for (final g in c.groups)
+              _TabChip(
+                key: ValueKey('tab-${g.id}'),
+                group: g,
+                selected: g.id == cur.id,
+                dot: activeGroupId == g.id && g.id != cur.id,
+                onTap: () => c.selectGroup(g.id),
+                onMenu: (pos) => _tabMenu(g, pos),
+              ),
+            _TabChip(key: const Key('tab-add'), label: '+ Группа', onTap: _newGroup),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+          child: InkWell(
+            key: const Key('open-settings'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: _settings,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: const Row(children: [
+                Icon(Icons.settings, size: 20, color: Colors.white70),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text('Настройки',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: Colors.white70)),
+                ),
+              ]),
+            ),
           ),
-        _TabChip(key: const Key('tab-add'), label: '+', onTap: _newGroup),
+        ),
       ]),
     );
   }
@@ -272,64 +310,107 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => ProfileEditor(controller: c, defaultsOf: g),
       ));
 
-  Widget _library() {
+  Widget _main() {
     final g = c.currentGroup;
     final list = c.profilesIn(g.id);
     final games = isGamesGroup(g);
     final n = list.length;
     final count = games ? '$n ${plural(n, 'игра', 'игры', 'игр')}' : '$n ${plural(n, 'профиль', 'профиля', 'профилей')}';
-    final tiles = <Widget>[
-      for (final p in list)
-        Padding(
-          padding: const EdgeInsets.only(right: 16),
-          child: ProfileTile(
-            key: ValueKey(p.id),
-            profile: p,
-            summary: profileSummary(p, c.platforms),
-            active: c.activeId == p.id,
-            busy: c.busyId == p.id,
-            disabled: c.busy,
-            problem: c.problems[p.id],
-            coverFile: c.coverFile(p),
-            coverRev: c.coverRev,
-            onTap: () => c.activate(p),
-            onEdit: () => _edit(p),
-          ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(
+        child: ValueListenableBuilder<String?>(
+          valueListenable: _hover,
+          builder: (context, _, __) {
+            final p = _shown(list);
+            return HeroPanel(
+              key: const Key('hero'),
+              profile: p,
+              emptyText: games ? 'Здесь пока пусто. Добавь первую игру ниже.' : 'Здесь пока пусто. Добавь первый профиль ниже.',
+              summary: p == null ? '' : profileSummary(p, c.platforms),
+              active: p != null && c.activeId == p.id,
+              busy: p != null && c.busyId == p.id,
+              disabled: c.busy,
+              problem: p == null ? null : c.problems[p.id],
+              heroFile: p == null ? null : c.heroFile(p),
+              logoFile: p == null ? null : c.logoFile(p),
+              coverFile: p == null ? null : c.coverFile(p),
+              rev: c.coverRev,
+              onPlay: () => p == null ? null : c.activate(p),
+              onRevert: c.revert,
+              onEdit: () => _edit(p),
+              onHeavy: c.busy ? null : () => showHeavyManual(context, c),
+            );
+          },
         ),
-      NewProfileTile(
-        key: const Key('add-tile'),
-        label: games ? 'Добавить игру' : 'Добавить',
-        onTap: games ? _addGame : () => _edit(null),
       ),
-    ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _tabs(),
       Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.fromLTRB(32, 0, 24, 4),
         child: Row(children: [
           Expanded(
             child: Text('Вкладка «${g.name}»: $count',
                 key: const Key('group-count'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16, color: Colors.white70)),
+                style: const TextStyle(fontSize: 14, color: Colors.white60)),
           ),
           const SizedBox(width: 12),
-          OutlinedButton.icon(
+          TextButton.icon(
             key: const Key('group-defaults'),
             onPressed: () => _groupDefaults(g),
-            icon: const Icon(Icons.settings, size: 18),
+            icon: const Icon(Icons.settings, size: 16),
             label: Text('Общие для «${g.name}»', maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
         ]),
       ),
-      Expanded(
+      SizedBox(
+        height: LibraryCard.height + 28,
         child: Scrollbar(
           controller: _scroll,
           thumbVisibility: true,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: ListView(controller: _scroll, scrollDirection: Axis.horizontal, children: tiles),
+          child: ListView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(32, 0, 16, 16),
+            children: [
+              for (final p in list)
+                Padding(
+                  padding: const EdgeInsets.only(right: 14),
+                  child: LibraryCard(
+                    key: ValueKey('card-${p.id}'),
+                    profile: p,
+                    summary: profileSummary(p, c.platforms),
+                    selected: _shown(list)?.id == p.id,
+                    active: c.activeId == p.id,
+                    hasProblem: c.problems[p.id] != null,
+                    coverFile: c.coverFile(p),
+                    rev: c.coverRev,
+                    onHover: (inside) {
+                      if (inside) {
+                        _hover.value = p.id;
+                      } else if (_hover.value == p.id) {
+                        _hover.value = null;
+                      }
+                    },
+                    onSelect: () {
+                      if (_selectedId != p.id) setState(() => _selectedId = p.id);
+                    },
+                    onActivate: () {
+                      if (_selectedId != p.id) setState(() => _selectedId = p.id);
+                      if (c.problems[p.id] != null) {
+                        _edit(p);
+                      } else {
+                        _play(p);
+                      }
+                    },
+                    onEdit: () => _edit(p),
+                  ),
+                ),
+              AddCard(
+                key: const Key('add-tile'),
+                label: games ? 'Добавить игру' : 'Добавить',
+                onTap: games ? _addGame : () => _edit(null),
+              ),
+            ],
           ),
         ),
       ),
@@ -341,7 +422,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       height: 72,
       color: barColor,
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Row(children: [
         if (c.isActive) ...[
           Container(
@@ -349,7 +430,7 @@ class _HomeScreenState extends State<HomeScreen> {
             height: 10,
             decoration: const BoxDecoration(color: okColor, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
             child: Text.rich(
               TextSpan(children: [
@@ -359,7 +440,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ]),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16),
+              style: const TextStyle(fontSize: 14),
             ),
           ),
         ] else if (c.scanning)
@@ -367,32 +448,33 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(children: [
               SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
               SizedBox(width: 12),
-              Text('Ищу программы…', style: TextStyle(fontSize: 16)),
+              Text('Ищу программы…', style: TextStyle(fontSize: 14)),
             ]),
           )
         else
-          const Spacer(),
-        QuickSound(controller: c),
-        IconButton(
-          key: const Key('home-heavy'),
-          tooltip: 'Что съедает компьютер',
-          onPressed: c.busy ? null : () => showHeavyManual(context, c),
-          icon: const Text('📊', style: TextStyle(fontSize: 20)),
+          const Expanded(child: Text('Профиль не включён', style: TextStyle(fontSize: 14, color: Colors.white54))),
+        const SizedBox(width: 8),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: QuickSound(controller: c),
+          ),
         ),
         if (c.isActive) ...[
-          const SizedBox(width: 16),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
-          onPressed: c.busy ? null : c.revert,
-          child: const Text('Вернуть как было', style: TextStyle(fontWeight: FontWeight.w700)),
-        ),
+          const SizedBox(width: 12),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+            onPressed: c.busy ? null : c.revert,
+            child: const Text('Вернуть как было', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
         ],
       ]),
     );
   }
 }
 
-/// Вкладка: эмодзи + имя; правый клик или долгое нажатие открывает меню.
+/// Вкладка слева: эмодзи + имя; правый клик или долгое нажатие открывает меню.
 class _TabChip extends StatelessWidget {
   const _TabChip({super.key, this.group, this.label, this.selected = false, this.dot = false, required this.onTap, this.onMenu});
   final Group? group;
@@ -416,18 +498,24 @@ class _TabChip extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: selected ? col : Colors.transparent, width: 3)),
+            color: selected ? const Color(0xFF1B2233) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border(left: BorderSide(color: selected ? col : Colors.transparent, width: 4)),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+          child: Row(children: [
             if (group != null) ...[Text(group!.icon, style: const TextStyle(fontSize: 18)), const SizedBox(width: 8)],
-            Text(group?.name ?? label ?? '',
-                style: TextStyle(
-                  fontSize: label != null ? 22 : 16,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? Colors.white : Colors.white70,
-                )),
+            Expanded(
+              child: Text(group?.name ?? label ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? Colors.white : Colors.white70,
+                  )),
+            ),
             if (dot) ...[
               const SizedBox(width: 8),
               Container(

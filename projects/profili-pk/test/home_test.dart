@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui';
+
+import 'package:material_ui/material_ui.dart' show Text, Key, ValueKey, Image;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import 'package:flutter/widgets.dart' show Scrollable;
 
@@ -33,6 +38,19 @@ List<Profile> _many() => [
     ];
 
 /// Ждём условие: даём асинхронным операциям (запись файлов) закончиться и перерисовываем.
+final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+
+List<Profile> _trio() => [
+      for (final (i, n) in ['Альфа', 'Бета', 'Гамма'].indexed)
+        Profile(
+          id: 'p$i',
+          name: n,
+          icon: '🎮',
+          color: 0xFF3D7BFF,
+          actions: const [PowerConfig(guid: highPower)],
+        ),
+    ];
+
 Future<void> _until(WidgetTester t, bool Function() cond) async {
   for (var i = 0; i < 400 && !cond(); i++) {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
@@ -55,24 +73,136 @@ Future<Rig> _pump(WidgetTester t, Size size, List<Profile> profiles) async {
 
 void main() {
   for (final size in const [Size(900, 600), Size(1280, 800)]) {
-    testWidgets('главная ${size.width.toInt()}x${size.height.toInt()}: плитки без переполнения', (t) async {
+    testWidgets('главная ${size.width.toInt()}x${size.height.toInt()}: герой, карусель и вкладки слева без переполнения', (t) async {
       await _pump(t, size, _many());
-      expect(find.text('Библиотека профилей'), findsOneWidget);
+      expect(find.byKey(const Key('hero')), findsOneWidget);
+      expect(find.byKey(const Key('hero-title')), findsOneWidget);
+      expect(find.byKey(const Key('hero-play')), findsOneWidget);
+      expect(find.text('▶ Включить'), findsOneWidget);
       expect(find.textContaining('Cyberpunk'), findsWidgets);
-      expect(find.text('Ctrl+Alt+0'), findsOneWidget);
-      // Плиток много: до «Новый профиль» доезжаем горизонтальной прокруткой.
+      expect(find.text('Ctrl+Alt+0'), findsOneWidget); // кейкап героя
+      // Карточек много: до «Добавить игру» доезжаем горизонтальной прокруткой карусели.
       await t.scrollUntilVisible(find.text('Добавить игру'), 300, scrollable: find.byType(Scrollable).last);
       expect(find.text('Добавить игру'), findsOneWidget);
-      expect(find.text('Игры'), findsOneWidget);
-      expect(find.text('Работа'), findsOneWidget);
+      // Вкладки вертикально слева, «+ Группа» и «Настройки» внизу.
+      final tabsX = t.getTopLeft(find.text('Игры')).dx;
+      expect(tabsX, lessThan(200));
+      expect(t.getTopLeft(find.text('Работа')).dy, greaterThan(t.getTopLeft(find.text('Игры')).dy));
       expect(find.text('Кино'), findsOneWidget);
-      expect(find.text('+'), findsOneWidget);
+      expect(find.text('+ Группа'), findsOneWidget);
       expect(find.text('Вкладка «Игры»: 5 игр'), findsOneWidget);
       expect(find.text('Общие для «Игры»'), findsOneWidget);
       expect(find.text('Настройки'), findsOneWidget);
+      expect(find.byKey(const Key('home-heavy')), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('900x600: активный профиль с логотипом, длинным названием и тремя устройствами звука', (t) async {
+    final rig = await _pump(t, const Size(900, 600), _many());
+    rig.w.audio.mics = const [];
+    rig.c.covers.dir.createSync(recursive: true);
+    File('${rig.c.covers.dir.path}/p0.logo.png').writeAsBytesSync(_png);
+    File('${rig.c.covers.dir.path}/p0.hero.jpg').writeAsBytesSync(_png);
+    rig.c.coverRev++;
+    rig.c.notifyListeners();
+    await t.pump();
+    await t.runAsync(() => rig.c.activate(rig.c.profiles.first));
+    await _until(t, () => rig.c.isActive && !rig.c.busy);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const Key('hero-revert')), findsOneWidget);
+    expect(find.text('АКТИВЕН'), findsOneWidget);
+    expect(find.byKey(const Key('card-active')), findsOneWidget);
+    await t.pump();
+  });
+
+  testWidgets('герой меняется при наведении на карточку и возвращается при уходе курсора', (t) async {
+    await _pump(t, const Size(1280, 800), _trio());
+    String title() => t.widget<Text>(find.byKey(const Key('hero-title'))).data!;
+    expect(title(), 'Альфа');
+    final g = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await g.addPointer(location: Offset.zero);
+    addTearDown(g.removePointer);
+    await g.moveTo(t.getCenter(find.byKey(const ValueKey('card-p2'))));
+    await t.pump();
+    expect(title(), 'Гамма');
+    await g.moveTo(t.getCenter(find.byKey(const ValueKey('card-p1'))));
+    await t.pump();
+    expect(title(), 'Бета');
+    await g.moveTo(const Offset(5, 5));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(title(), 'Альфа');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('клик выбирает карточку (герой остаётся), двойной клик включает профиль', (t) async {
+    final rig = await _pump(t, const Size(1280, 800), _trio());
+    String title() => t.widget<Text>(find.byKey(const Key('hero-title'))).data!;
+    await t.tap(find.byKey(const ValueKey('card-p1')));
+    await t.pump();
+    expect(title(), 'Бета');
+    expect(rig.c.isActive, isFalse);
+    await t.tap(find.byKey(const ValueKey('card-p2')));
+    await t.tap(find.byKey(const ValueKey('card-p2')));
+    await _until(t, () => rig.c.activeId == 'p2' && !rig.c.busy);
+    expect(title(), 'Гамма');
+    expect(find.text('АКТИВЕН'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Enter на выбранной карточке включает профиль', (t) async {
+    final rig = await _pump(t, const Size(1280, 800), _trio());
+    await t.tap(find.byKey(const ValueKey('card-p1')));
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _until(t, () => rig.c.activeId == 'p1' && !rig.c.busy);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('кнопка героя: «Играть» для игры, «Включить» для профиля, «Вернуть как было» для активного', (t) async {
+    final rig = await _pump(t, const Size(1280, 800), [gameProfile(), powerProfile()]);
+    expect(find.text('▶ Играть'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('card-p1')));
+    await t.pump();
+    expect(find.text('▶ Включить'), findsOneWidget);
+    await t.tap(find.byKey(const Key('hero-play')));
+    await _until(t, () => rig.c.activeId == 'p1' && !rig.c.busy);
+    expect(find.text('■ Вернуть как было'), findsOneWidget);
+    expect(find.text('Вернуть как было'), findsOneWidget); // нижняя полоса
+    await t.tap(find.byKey(const Key('hero-revert')));
+    await _until(t, () => !rig.c.isActive && find.byKey(const Key('hero-play')).evaluate().isNotEmpty);
+    expect(find.text('▶ Включить'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('фон героя: hero.jpg, иначе размытая обложка, иначе градиент с эмодзи', (t) async {
+    final rig = await _pump(t, const Size(1280, 800), _trio());
+    final dir = rig.c.covers.dir..createSync(recursive: true);
+    expect(find.byWidgetPredicate((w) => w is Image && w.key.toString().contains('hero-img')), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is Image && w.key.toString().contains('hero-cover')), findsNothing);
+    // Только обложка.
+    File('${dir.path}/p0.jpg').writeAsBytesSync(_png);
+    rig.c.profiles = [rig.c.profiles.first.copyWith(cover: 'p0.jpg'), ...rig.c.profiles.skip(1)];
+    rig.c.coverRev++;
+    rig.c.notifyListeners();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 200));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byWidgetPredicate((w) => w is Image && w.key.toString().contains('hero-cover')), findsOneWidget);
+    // Появился фон и логотип.
+    File('${dir.path}/p0.hero.jpg').writeAsBytesSync(_png);
+    File('${dir.path}/p0.logo.png').writeAsBytesSync(_png);
+    rig.c.coverRev++;
+    rig.c.notifyListeners();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 200));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byWidgetPredicate((w) => w is Image && w.key.toString().contains('hero-img')), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Image && w.key.toString().contains('hero-cover')), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is Image && w.key.toString().contains('hero-logo')), findsOneWidget);
+    expect(find.byKey(const Key('hero-title')), findsNothing); // вместо текста — логотип
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('полоса статуса появляется при активном профиле и исчезает после возврата', (t) async {
     final rig = await _pump(t, const Size(900, 600), [powerProfile()]);
@@ -105,7 +235,8 @@ void main() {
     rig.c.problems = {'g1': 'Не найден exe игры'};
     rig.c.notifyListeners();
     await t.pump();
-    expect(find.text('Не найден exe игры'), findsOneWidget);
+    expect(find.text('Не найден exe игры'), findsOneWidget); // в герое
+    expect(find.text('Исправить'), findsOneWidget);
   });
 
   testWidgets('запрос восстановления показывает диалог', (t) async {

@@ -182,7 +182,7 @@ class PriorityConfig extends ActionConfig {
 }
 
 class AudioConfig extends ActionConfig {
-  const AudioConfig({this.deviceId = '', this.volume, this.mute});
+  const AudioConfig({this.deviceId = '', this.volume, this.mute, this.micId = ''});
 
   /// Пусто = не менять устройство.
   final String deviceId;
@@ -191,6 +191,9 @@ class AudioConfig extends ActionConfig {
   final int? volume;
   final bool? mute;
 
+  /// Устройство записи (микрофон); пусто = не менять.
+  final String micId;
+
   @override
   String get type => 'audio';
 
@@ -198,10 +201,11 @@ class AudioConfig extends ActionConfig {
         deviceId: (j['deviceId'] as String?) ?? '',
         volume: (j['volume'] as int?)?.clamp(0, 100),
         mute: j['mute'] as bool?,
+        micId: (j['micId'] as String?) ?? '',
       );
 
   @override
-  Map<String, dynamic> toJson() => {'type': type, 'deviceId': deviceId, 'volume': volume, 'mute': mute};
+  Map<String, dynamic> toJson() => {'type': type, 'deviceId': deviceId, 'volume': volume, 'mute': mute, 'micId': micId};
 }
 
 /// Подсказка «Не беспокоить»: ничего не переключает, только открывает настройки Windows.

@@ -190,12 +190,12 @@ void main() {
         const Profile(id: 'w2', name: 'Почта', groupId: workGroupId, actions: [PowerConfig(guid: highPower)]),
       ];
     });
-    expect(find.text('Doom'), findsOneWidget);
-    expect(find.text('Офис'), findsNothing);
+    expect(find.byKey(const ValueKey('card-g1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('card-w1')), findsNothing);
     await t.tap(find.byKey(const ValueKey('tab-$workGroupId')));
     await t.pump();
-    expect(find.text('Doom'), findsNothing);
-    expect(find.text('Офис'), findsOneWidget);
+    expect(find.byKey(const ValueKey('card-g1')), findsNothing);
+    expect(find.byKey(const ValueKey('card-w1')), findsOneWidget);
     expect(find.text('Вкладка «Работа»: 2 профиля'), findsOneWidget);
     expect(find.text('Добавить'), findsOneWidget);
     expect(rig.c.currentGroup.id, workGroupId);
@@ -218,7 +218,7 @@ void main() {
     final rig = await pump(t, const Size(1280, 800), setup: (r) {
       r.c.profiles = [powerProfile(id: 'w1', name: 'Офис').copyWith(groupId: workGroupId)];
     });
-    await t.tap(find.text('+'));
+    await t.tap(find.byKey(const Key('tab-add')));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const Key('group-name')), 'Учёба');
     await t.pump();
@@ -274,10 +274,10 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Применить к 2 профилям вкладки?'), findsOneWidget);
     await t.runAsync(() => t.tap(find.text('Да')));
-    await settleIo(t, () => find.text('Библиотека профилей').evaluate().isNotEmpty);
+    await settleIo(t, () => find.byKey(const Key('hero')).evaluate().isNotEmpty);
     await t.pumpAndSettle();
     expect(rig.c.byId('g2')!.actions.whereType<PowerConfig>().single.guid, highPower);
-    expect(find.text('Библиотека профилей'), findsOneWidget);
+    expect(find.byKey(const Key('hero')), findsOneWidget);
   });
 
   testWidgets('новый профиль во вкладке получает копию общих действий', (t) async {
@@ -289,7 +289,7 @@ void main() {
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, 'Новая');
     await t.runAsync(() => t.tap(find.text('Сохранить')));
-    await settleIo(t, () => find.text('Библиотека профилей').evaluate().isNotEmpty);
+    await settleIo(t, () => find.byKey(const Key('hero')).evaluate().isNotEmpty);
     await t.pumpAndSettle();
     final p = rig.c.profiles.firstWhere((e) => e.name == 'Новая');
     expect(p.groupId, gamesGroupId);

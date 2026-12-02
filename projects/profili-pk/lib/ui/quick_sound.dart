@@ -1,15 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/audio_kind.dart';
 import '../platform/apis.dart';
 import '../state/app_controller.dart';
 
 /// Значок по имени устройства: наушники -> 🎧, остальное -> 🔊.
-String audioIcon(String name) {
-  final n = name.toLowerCase();
-  return (n.contains('науш') || n.contains('headphone') || n.contains('headset') || n.contains('гарнитур'))
-      ? '🎧'
-      : '🔊';
-}
+String audioIcon(String name) => isHeadphoneName(name) ? '🎧' : '🔊';
 
 /// Быстрый звук: устройство вывода и громкость. Работает без профиля.
 class QuickSound extends StatefulWidget {
@@ -58,34 +54,76 @@ class _QuickSoundState extends State<QuickSound> {
   @override
   Widget build(BuildContext context) {
     if (_devs.isEmpty) return const SizedBox.shrink();
+    if (_devs.length <= 3) return _row(_segments());
     final value = _devs.any((d) => d.id == _cur) ? _cur : null;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      SizedBox(
-        width: 210,
-        child: DropdownButton<String>(
-          key: const Key('quick-device'),
-          isExpanded: true,
-          isDense: true,
-          value: value,
-          hint: const Text('Звук'),
-          underline: const SizedBox.shrink(),
-          onTap: () => setState(() => _read(refresh: true)),
-          items: [
-            for (final d in _devs)
-              DropdownMenuItem(
-                value: d.id,
-                child: Text('${audioIcon(d.name)} ${d.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: (id) {
-            if (id == null) return;
-            c.switchAudioDevice(id);
-            setState(() => _read(refresh: true));
-          },
-        ),
+    return _row(SizedBox(
+      width: 210,
+      child: DropdownButton<String>(
+        key: const Key('quick-device'),
+        isExpanded: true,
+        isDense: true,
+        value: value,
+        hint: const Text('Звук'),
+        underline: const SizedBox.shrink(),
+        onTap: () => setState(() => _read(refresh: true)),
+        items: [
+          for (final d in _devs)
+            DropdownMenuItem(
+              value: d.id,
+              child: Text('${audioIcon(d.name)} ${d.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (id) {
+          if (id == null) return;
+          c.switchAudioDevice(id);
+          setState(() => _read(refresh: true));
+        },
       ),
+    ));
+  }
+
+  /// До трёх устройств: переключатель-сегменты «🔊 Колонки | 🎧 Наушники».
+  Widget _segments() {
+    return Container(
+      key: const Key('quick-device'),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: const Color(0xFF22222B), borderRadius: BorderRadius.circular(22)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final d in _devs)
+          InkWell(
+            key: ValueKey('quick-dev-${d.id}'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: () {
+              c.switchAudioDevice(d.id);
+              setState(() => _read(refresh: true));
+            },
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 128, minHeight: 36),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: d.id == _cur ? const Color(0xFF6EA8FF) : Colors.transparent,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Text('${audioIcon(d.name)} ${d.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: d.id == _cur ? FontWeight.w700 : FontWeight.w500,
+                    color: d.id == _cur ? Colors.black : Colors.white,
+                  )),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget _row(Widget device) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      device,
       SizedBox(
-        width: 140,
+        width: 120,
         child: Slider(
           key: const Key('quick-volume'),
           value: _vol.clamp(0, 100),

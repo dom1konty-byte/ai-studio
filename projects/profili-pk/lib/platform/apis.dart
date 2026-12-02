@@ -103,6 +103,13 @@ abstract class AudioApi {
   String? defaultDeviceId();
   void setDefault(String id);
 
+  /// Устройства записи (микрофоны).
+  List<AudioDevice> captureDevices();
+  String? defaultCaptureId();
+
+  /// Микрофон по умолчанию для всех ролей.
+  void setDefaultCapture(String id);
+
   /// Пустой id = устройство по умолчанию. Громкость 0..100.
   int getVolume(String id);
   void setVolume(String id, int percent);

@@ -90,9 +90,10 @@ class ProfileRunner {
   /// Журнал, оставшийся после сбоя (при старте программы).
   Future<Session?> pendingSession() async => _session ?? await journal.load();
 
+  /// [skipLaunch] — игра уже запущена самим пользователем: запуск пропускается.
   /// [extraClose] — программы, которые пользователь выбрал в окне «Что съедает компьютер»:
   /// закрываются мягко и перезапускаются после игры (через общий список в журнале сессии).
-  Future<RunReport> activate(Profile profile, {List<AppEntry> extraClose = const []}) => _locked(() async {
+  Future<RunReport> activate(Profile profile, {List<AppEntry> extraClose = const [], bool skipLaunch = false}) => _locked(() async {
         final report = RunReport();
         if (_session != null || await journal.file.exists()) {
           final old = RunReport();
@@ -112,7 +113,7 @@ class ProfileRunner {
 
         final close = effectiveClose(profile, snapshot: session.sharedClose);
         final configs = <ActionConfig>[
-          ...profile.actions.where((c) => c is! CloseAppsConfig && actionOrder(c) != null),
+          ...profile.actions.where((c) => c is! CloseAppsConfig && !(skipLaunch && c is LaunchConfig) && actionOrder(c) != null),
           ?close,
         ]..sort((a, b) => actionOrder(a)!.compareTo(actionOrder(b)!));
         for (final cfg in configs) {

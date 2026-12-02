@@ -39,6 +39,20 @@ List<Uri> coverUrls(String appid) {
   ];
 }
 
+/// Широкий фон игры 1920×620 (два хоста).
+List<Uri> heroUrls(String appid) => _artUrls(appid, 'library_hero.jpg');
+
+/// Прозрачный логотип игры (два хоста).
+List<Uri> logoUrls(String appid) => _artUrls(appid, 'logo.png');
+
+List<Uri> _artUrls(String appid, String file) {
+  if (!isValidAppId(appid)) return const [];
+  return [
+    Uri.parse('https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/$appid/$file'),
+    Uri.parse('https://cdn.cloudflare.steamstatic.com/steam/apps/$appid/$file'),
+  ];
+}
+
 Uri searchUrl(String name) => Uri.https('store.steampowered.com', '/api/storesearch/', {
       'term': name,
       'l': 'russian',
@@ -229,6 +243,53 @@ class CoverStore {
     return name;
   }
 
+  static const heroSuffix = 'hero.jpg';
+  static const logoSuffix = 'logo.png';
+
+  File? _art(String profileId, String suffix) =>
+      _idRe.hasMatch(profileId) ? File('${dir.path}${Platform.pathSeparator}$profileId.$suffix') : null;
+
+  /// Файл фона `id.hero.jpg` или null, если его нет.
+  File? heroFile(String profileId) {
+    final f = _art(profileId, heroSuffix);
+    return f != null && f.existsSync() ? f : null;
+  }
+
+  /// Файл логотипа `id.logo.png` или null, если его нет.
+  File? logoFile(String profileId) {
+    final f = _art(profileId, logoSuffix);
+    return f != null && f.existsSync() ? f : null;
+  }
+
+  /// Фон (только JPEG) или логотип (только PNG): проверка сигнатуры и размера, запись атомарно.
+  Future<void> saveArt(String profileId, Uint8List bytes, {required bool logo}) async {
+    final dest = _art(profileId, logo ? logoSuffix : heroSuffix);
+    if (dest == null) throw CoverException('Неверный профиль');
+    if (bytes.isEmpty || bytes.length > maxCoverBytes) throw CoverException('Неверный размер картинки');
+    if (detectImageExt(bytes) != (logo ? 'png' : 'jpg')) throw CoverException('Неверный тип картинки');
+    await dir.create(recursive: true);
+    final tmp = File('${dest.path}.$pid.tmp');
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(dest.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  /// Удаляет фон и логотип профиля (только свои файлы).
+  Future<void> deleteArt(String profileId) async {
+    for (final s in const [heroSuffix, logoSuffix]) {
+      final f = _art(profileId, s);
+      try {
+        if (f != null && await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
+
   /// Временная обложка -> постоянная `id.ext`; файлы профиля с другим расширением удаляются.
   Future<String> commit(String profileId, String tempName) async {
     if (!owns(profileId, tempName) || !isTempCoverName(tempName)) throw CoverException('Неверная обложка');
@@ -303,6 +364,24 @@ class CoverService {
     }
     return null;
   }
+}
+
+extension ArtFetch on CoverService {
+  Future<Uint8List?> _first(List<Uri> urls, String ext) async {
+    for (final u in urls) {
+      try {
+        final b = await net.getBytes(u, maxCoverBytes);
+        if (detectImageExt(b) == ext) return b;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// library_hero.jpg или null.
+  Future<Uint8List?> fetchSteamHero(String appid) => _first(heroUrls(appid), 'jpg');
+
+  /// logo.png или null.
+  Future<Uint8List?> fetchSteamLogo(String appid) => _first(logoUrls(appid), 'png');
 }
 
 String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9а-яё]'), '');

@@ -154,6 +154,8 @@ Future<void> _run(List<String> args, void Function() markShown) async {
   }
   controller.startQuitWatch();
   controller.startUpdateChecks();
+  controller.startAutoWatch();
+  unawaited(controller.ensureArtAll());
   if (win) {
     try {
       final tray = TrayService(controller);

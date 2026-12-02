@@ -27,9 +27,16 @@ import '../platform/open_whitelist.dart';
 import '../platform/safe_paths.dart';
 import '../platform/steam_parser.dart' show isSafeSteamId;
 import '../core/update.dart';
+import '../models/audio_kind.dart';
 import 'cover_service.dart';
 import 'update_network.dart';
 import 'package:flutter/painting.dart' show FileImage;
+
+/// Сколько раз пробуем скачать фон и логотип игры.
+const artMaxTries = 3;
+
+/// Опрос процессов для автоматического включения профиля.
+const autoPollInterval = Duration(seconds: 3);
 
 /// Запросы к интерфейсу: диалоги и сообщения. UI слушает [AppController.requests].
 sealed class UiRequest {}
@@ -90,7 +97,23 @@ class AppSettings {
     this.workMigrated = false,
     this.closeMigrated = false,
     this.workMigrateTries = 0,
+    this.autoProfile = true,
+    this.micLink = false,
+    this.micSpeakers = '',
+    this.micHeadset = '',
+    this.artTries = const {},
   });
+
+  /// Включать профиль игры, если игру запустили сами (Steam, ярлык).
+  final bool autoProfile;
+
+  /// Быстрый звук переключает и микрофон: колонки -> [micSpeakers], наушники -> [micHeadset].
+  final bool micLink;
+  final String micSpeakers;
+  final String micHeadset;
+
+  /// Сколько раз пробовали скачать фон и логотип игры (профиль -> попытки, максимум [artMaxTries]).
+  final Map<String, int> artTries;
 
   /// Последняя открытая вкладка.
   final String lastGroupId;
@@ -133,6 +156,11 @@ class AppSettings {
     bool? workMigrated,
     bool? closeMigrated,
     int? workMigrateTries,
+    bool? autoProfile,
+    bool? micLink,
+    String? micSpeakers,
+    String? micHeadset,
+    Map<String, int>? artTries,
   }) =>
       AppSettings(
         lastGroupId: lastGroupId ?? this.lastGroupId,
@@ -145,6 +173,11 @@ class AppSettings {
         workMigrated: workMigrated ?? this.workMigrated,
         closeMigrated: closeMigrated ?? this.closeMigrated,
         workMigrateTries: workMigrateTries ?? this.workMigrateTries,
+        autoProfile: autoProfile ?? this.autoProfile,
+        micLink: micLink ?? this.micLink,
+        micSpeakers: micSpeakers ?? this.micSpeakers,
+        micHeadset: micHeadset ?? this.micHeadset,
+        artTries: artTries ?? this.artTries,
       );
 }
 
@@ -482,6 +515,15 @@ class AppController extends ChangeNotifier {
           workMigrated: (j['workMigrated'] as bool?) ?? false,
           closeMigrated: (j['closeMigrated'] as bool?) ?? false,
           workMigrateTries: (j['workMigrateTries'] as int?) ?? 0,
+          autoProfile: (j['autoProfile'] as bool?) ?? true,
+          micLink: (j['micLink'] as bool?) ?? false,
+          micSpeakers: (j['micSpeakers'] as String?) ?? '',
+          micHeadset: (j['micHeadset'] as String?) ?? '',
+          artTries: {
+            if (j['artTries'] is Map)
+              for (final e in (j['artTries'] as Map).entries)
+                if (e.key is String && e.value is int) e.key as String: e.value as int,
+          },
         );
       }
     } catch (_) {}
@@ -500,6 +542,11 @@ class AppController extends ChangeNotifier {
         'workMigrated': settings.workMigrated,
         'closeMigrated': settings.closeMigrated,
         'workMigrateTries': settings.workMigrateTries,
+        'autoProfile': settings.autoProfile,
+        'micLink': settings.micLink,
+        'micSpeakers': settings.micSpeakers,
+        'micHeadset': settings.micHeadset,
+        'artTries': settings.artTries,
       }));
 
   /// Общий список закрытия из файла: битые и небезопасные записи пропускаются.
@@ -562,6 +609,7 @@ class AppController extends ChangeNotifier {
     profiles = profiles.where((p) => p.id != id).toList();
     await _saveLibrary();
     if (cov.isNotEmpty) await removeCoverFile(id, cov);
+    await covers.deleteArt(id);
     _refreshProblems();
     notifyListeners();
     await _applyHotkeys();
@@ -647,6 +695,79 @@ class AppController extends ChangeNotifier {
       return id;
     } catch (_) {
       return null; // сеть недоступна: в следующий раз попробуем снова
+    }
+  }
+
+  /// Фон и логотип игры Steam (для главного экрана). Файлы рядом с обложкой.
+  File? heroFile(Profile p) => covers.heroFile(p.id);
+  File? logoFile(Profile p) => covers.logoFile(p.id);
+
+  /// Steam-профиль без фона/логотипа: скачать в фоне (до [artMaxTries] попыток, потом не трогаем).
+  /// Возвращает true, если что-то скачано. Ошибки сети игнорируются.
+  Future<bool> ensureArt(Profile p) async {
+    final l = p.launch;
+    if (l == null || l.kind != LaunchKind.steam || !isValidAppId(l.target)) return false;
+    final needHero = covers.heroFile(p.id) == null;
+    final needLogo = covers.logoFile(p.id) == null;
+    if (!needHero && !needLogo) return false;
+    final tries = settings.artTries[p.id] ?? 0;
+    if (tries >= artMaxTries) return false;
+    var got = false;
+    var failed = false;
+    try {
+      if (needHero) {
+        final b = await coverService.fetchSteamHero(l.target);
+        if (b != null && byId(p.id) != null) {
+          await covers.saveArt(p.id, b, logo: false);
+          got = true;
+        } else {
+          failed = true;
+        }
+      }
+      if (needLogo) {
+        final b = await coverService.fetchSteamLogo(l.target);
+        if (b != null && byId(p.id) != null) {
+          await covers.saveArt(p.id, b, logo: true);
+          got = true;
+        } else {
+          failed = true;
+        }
+      }
+    } catch (_) {
+      failed = true;
+    }
+    if (byId(p.id) == null) {
+      await covers.deleteArt(p.id);
+      return false;
+    }
+    // Всё скачано — больше не пробуем; иначе считаем попытку.
+    final n = failed ? tries + 1 : artMaxTries;
+    settings = settings.copyWith(artTries: {...settings.artTries, p.id: n});
+    try {
+      await _saveSettings();
+    } catch (_) {}
+    if (got) {
+      coverRev++;
+      _evictArt(p.id);
+      notifyListeners();
+    }
+    return got;
+  }
+
+  void _evictArt(String id) {
+    for (final f in [covers.heroFile(id), covers.logoFile(id)]) {
+      if (f == null) continue;
+      try {
+        FileImage(f).evict();
+      } catch (_) {}
+    }
+  }
+
+  /// Фон и логотипы для уже существующих Steam-профилей (в фоне, по одному).
+  Future<void> ensureArtAll() async {
+    for (final p in List.of(profiles)) {
+      if (_disposed) return;
+      await ensureArt(p);
     }
   }
 
@@ -736,6 +857,8 @@ class AppController extends ChangeNotifier {
     for (final p in list) {
       if (_disposed) return;
       await ensureCover(p);
+      if (_disposed) return;
+      await ensureArt(p);
     }
   }
 
@@ -870,6 +993,20 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> _setSettings(AppSettings s) async {
+    settings = s;
+    notifyListeners();
+    try {
+      await _saveSettings();
+    } catch (_) {}
+  }
+
+  Future<void> setAutoProfile(bool on) => _setSettings(settings.copyWith(autoProfile: on));
+
+  /// Связка микрофона с быстрым звуком. Пустая строка = не менять микрофон для этого вида.
+  Future<void> setMicLink({bool? on, String? speakers, String? headset}) =>
+      _setSettings(settings.copyWith(micLink: on, micSpeakers: speakers, micHeadset: headset));
+
   Future<void> setMinimizeToTray(bool on) async {
     settings = settings.copyWith(minimizeToTray: on);
     notifyListeners();
@@ -979,7 +1116,7 @@ class AppController extends ChangeNotifier {
           if (a is OpenAppsConfig && a.apps.isEmpty)
             OpenAppsConfig(apps: entries, closeAfter: a.closeAfter)
           else if (a is AudioConfig && a.deviceId.isEmpty)
-            AudioConfig(deviceId: cur, volume: a.volume, mute: a.mute)
+            AudioConfig(deviceId: cur, volume: a.volume, mute: a.mute, micId: a.micId)
           else
             a,
       ];
@@ -1034,16 +1171,51 @@ class AppController extends ChangeNotifier {
   /// Громкость 0..100 или null, если прочитать не удалось.
   int? audioVolume() => audioState().volume;
 
-  /// Сделать устройство основным (работает и без профиля).
+  /// Микрофоны (пусто, если недоступно).
+  List<AudioDevice> micDevices() {
+    try {
+      return platforms.audio.captureDevices();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  String? micCurrentId() {
+    try {
+      return platforms.audio.defaultCaptureId();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Сделать устройство основным (работает и без профиля). При включённой связке — и микрофон.
   void switchAudioDevice(String id) {
     try {
-      if (!audioState(refresh: true).devices.any((d) => d.id == id)) throw StateError('устройство не найдено');
+      final devs = audioState(refresh: true).devices;
+      final dev = devs.where((d) => d.id == id).firstOrNull;
+      if (dev == null) throw StateError('устройство не найдено');
       platforms.audio.setDefault(id);
+      _switchLinkedMic(dev);
     } catch (e) {
       showInfo('Не удалось переключить звук: $e');
     }
     audioState(refresh: true);
     notifyListeners();
+  }
+
+  void _switchLinkedMic(AudioDevice dev) {
+    if (!settings.micLink) return;
+    final mic = isHeadphoneName(dev.name) ? settings.micHeadset : settings.micSpeakers;
+    if (mic.isEmpty) return;
+    try {
+      if (!platforms.audio.captureDevices().any((d) => d.id == mic)) {
+        showInfo('Микрофон из связки не подключён');
+        return;
+      }
+      if (platforms.audio.defaultCaptureId() != mic) platforms.audio.setDefaultCapture(mic);
+    } catch (e) {
+      showInfo('Не удалось переключить микрофон: $e');
+    }
   }
 
   /// true = громкость выставлена. [quiet] — не показывать ошибку (ползунок: одно сообщение в конце).
@@ -1081,7 +1253,9 @@ class AppController extends ChangeNotifier {
     if (!r.ok) _emit(ErrorsRequest(title, r.errors));
   }
 
-  Future<void> activate(Profile p) async {
+  /// [auto] — игру запустили сами: профиль применяется без запуска игры, без окна «Что съедает»
+  /// и без сворачивания в трей.
+  Future<void> activate(Profile p, {bool auto = false}) async {
     if (busy || _disposed) return;
     if (runner.isActive && runner.activeId == p.id) {
       // Уже включён: ничего заново не открываем, только окно сайтов вперёд.
@@ -1094,12 +1268,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       _stopWatcher();
-      final extra = _wantsHeavy(p) ? await _askHeavy(p) : const <AppEntry>[];
-      final report = await runner.activate(p, extraClose: extra);
+      final extra = !auto && _wantsHeavy(p) ? await _askHeavy(p) : const <AppEntry>[];
+      final report = await runner.activate(p, extraClose: extra, skipLaunch: auto);
       _showReport('«${p.name}»: что не получилось', report);
       _checkCorruptJournal();
       _startWatcher();
-      if (report.ok && settings.minimizeToTray && !_revertAfterActivate && !_disposed) {
+      if (report.ok && !auto && settings.minimizeToTray && !_revertAfterActivate && !_disposed) {
         try {
           await hideWindow?.call();
         } catch (_) {}
@@ -1195,6 +1369,89 @@ class AppController extends ChangeNotifier {
         raw: raw, currentMode: cur, modes: modes, powerGuid: guid, powerName: name, now: _clock());
   }
 
+  // ---------- профиль включается сам ----------
+
+  Timer? _autoTimer;
+  var _autoBusy = false;
+
+  /// Профиль, который вернули (вручную или после выхода): пока его игра не закроется, заново не включаем.
+  String? _autoSuppressed;
+  final _autoNotified = <String>{};
+  final _autoTargets = <String, ({String sig, GameTarget target, DateTime at})>{};
+
+  /// Запустить фоновый опрос (раз в [autoPollInterval]). Вызывает main.
+  void startAutoWatch() {
+    _autoTimer?.cancel();
+    _autoTimer = (periodic ?? ((d, f) => Timer.periodic(d, (_) => f())))(autoPollInterval, () => unawaited(pollAuto()));
+  }
+
+  GameTarget? _autoTargetOf(Profile p) {
+    final l = p.launch;
+    if (l == null || !l.hasGame) return null;
+    final sig = '${l.kind.name}|${l.target}|${l.gameExe}|${l.gameFolder}';
+    final now = _clock();
+    final hit = _autoTargets[p.id];
+    if (hit != null && hit.sig == sig && (!hit.target.isEmpty || now.difference(hit.at) < const Duration(seconds: 60))) {
+      return hit.target.isEmpty ? null : hit.target;
+    }
+    GameTarget t;
+    try {
+      t = GameTarget.fromLaunch(l, platforms.steam);
+    } catch (_) {
+      t = const GameTarget();
+    }
+    _autoTargets[p.id] = (sig: sig, target: t, at: now);
+    return t.isEmpty ? null : t;
+  }
+
+  /// Один опрос: нашёлся процесс игры профиля, активного профиля нет -> включить его без запуска игры.
+  /// Другой профиль активен — не трогаем, только сообщаем. Вызывается таймером; в тестах — напрямую.
+  Future<void> pollAuto() async {
+    if (_autoBusy || _disposed || !loaded || !settings.autoProfile || busy) return;
+    _autoBusy = true;
+    try {
+      final cands = <Profile, GameTarget>{};
+      for (final p in profiles) {
+        final t = _autoTargetOf(p);
+        if (t != null) cands[p] = t;
+      }
+      _autoTargets.removeWhere((id, _) => !profiles.any((p) => p.id == id));
+      if (cands.isEmpty) {
+        _autoSuppressed = null;
+        _autoNotified.clear();
+        return;
+      }
+      List<ProcInfo> procs;
+      try {
+        procs = await platforms.process.list();
+      } catch (_) {
+        return;
+      }
+      if (_disposed || busy) return;
+      final running = [for (final e in cands.entries) if (procs.any(e.value.matches)) e.key];
+      final ids = {for (final p in running) p.id};
+      if (_autoSuppressed != null && !ids.contains(_autoSuppressed)) _autoSuppressed = null;
+      _autoNotified.removeWhere((id) => !ids.contains(id));
+      if (running.isEmpty) return;
+      final act = activeId;
+      if (act != null) {
+        for (final p in running) {
+          if (p.id != act && _autoNotified.add(p.id)) {
+            showInfo('Запущена ${p.name} — профиль не включён, активен ${activeName ?? ''}');
+          }
+        }
+        return;
+      }
+      final next = running.where((p) => p.id != _autoSuppressed).firstOrNull;
+      if (next == null) return;
+      await activate(next, auto: true);
+    } catch (_) {
+      // фоновый опрос не должен ронять программу
+    } finally {
+      _autoBusy = false;
+    }
+  }
+
   void _stopWatcher() {
     _watchGen++;
     watcher?.stop();
@@ -1254,6 +1511,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     if (_revertBusy || !runner.isActive) return;
+    _autoSuppressed = activeId;
     _stopWatcher();
     _revertBusy = true;
     notifyListeners();
@@ -1474,6 +1732,7 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     _quitTimer?.cancel();
     _updateTimer?.cancel();
+    _autoTimer?.cancel();
     _stopWatcher();
     _hkSub?.cancel();
     if (!_hotkeysClosed) {
