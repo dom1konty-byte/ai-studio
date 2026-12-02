@@ -76,44 +76,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ]);
   }
 
-  Widget _micLink() {
-    final mics = c.micDevices();
-    final on = c.settings.micLink;
-    Widget pick(Key key, String label, String value, void Function(String) set) {
-      final cur = value.isEmpty || mics.any((d) => d.id == value) ? value : '';
-      return Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: DropdownButtonFormField<String>(
-          key: key,
-          isExpanded: true,
-          initialValue: cur,
-          decoration: InputDecoration(labelText: label),
-          items: [
-            const DropdownMenuItem(value: '', child: Text('Не менять')),
-            for (final d in mics) DropdownMenuItem(value: d.id, child: Text(d.name, overflow: TextOverflow.ellipsis)),
-          ],
-          onChanged: (v) => set(v ?? ''),
-        ),
-      );
-    }
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SwitchListTile(
-        key: const Key('mic-link'),
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Переключать микрофон вместе с выводом'),
-        subtitle: const Text('Быстрый звук: колонки — один микрофон, наушники — другой'),
-        value: on,
-        onChanged: (v) => c.setMicLink(on: v),
-      ),
-      if (on && mics.isEmpty) const Text('Микрофоны не найдены', style: TextStyle(color: Colors.white54)),
-      if (on && mics.isNotEmpty) ...[
-        pick(const Key('mic-speakers'), 'Колонки → микрофон', c.settings.micSpeakers, (v) => c.setMicLink(speakers: v)),
-        pick(const Key('mic-headset'), 'Наушники → микрофон', c.settings.micHeadset, (v) => c.setMicLink(headset: v)),
-      ],
-    ]);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -138,15 +100,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: c.settings.minimizeToTray,
                 onChanged: c.setMinimizeToTray,
               ),
-              SwitchListTile(
-                key: const Key('auto-profile'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Включать профиль игры, если я запустил игру сам (через Steam/ярлык)'),
-                subtitle: const Text('Профиль включается без запуска игры и откатывается после выхода из неё'),
-                value: c.settings.autoProfile,
-                onChanged: c.setAutoProfile,
-              ),
-              _micLink(),
               const SizedBox(height: 24),
               HotkeyField(
                 label: 'Горячая клавиша «Вернуть как было»',

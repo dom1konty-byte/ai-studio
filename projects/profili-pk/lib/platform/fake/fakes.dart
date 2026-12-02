@@ -201,19 +201,6 @@ class FakeAudio implements AudioApi {
   final volume = <String, int>{'speakers': 70, 'headset': 30};
   final mute = <String, bool>{'speakers': false, 'headset': false};
   var failVolume = false;
-  String? defaultMic = 'mic';
-  var mics = const [AudioDevice('mic', 'Микрофон'), AudioDevice('headmic', 'Гарнитура')];
-
-  @override
-  List<AudioDevice> captureDevices() => mics;
-  @override
-  String? defaultCaptureId() => defaultMic;
-  @override
-  void setDefaultCapture(String id) {
-    w.hit('audio.mic');
-    if (!mics.any((d) => d.id == id)) throw StateError('нет микрофона $id');
-    defaultMic = id;
-  }
 
   @override
   List<AudioDevice> devices() => const [AudioDevice('speakers', 'Колонки'), AudioDevice('headset', 'Наушники')];

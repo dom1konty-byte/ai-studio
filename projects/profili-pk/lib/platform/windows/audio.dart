@@ -59,7 +59,6 @@ const _pkeyFriendlyName = 'a45c254e-df1c-4efd-8020-67d146a850e0'; // pid 14
 
 const _clsctxAll = 23;
 const _eRender = 0;
-const _eCapture = 1;
 const _eConsole = 0;
 const _eMultimedia = 1;
 const _eCommunications = 2;
@@ -169,17 +168,12 @@ class WinAudio implements AudioApi {
   }
 
   @override
-  List<AudioDevice> devices() => _list(_eRender);
-
-  @override
-  List<AudioDevice> captureDevices() => _list(_eCapture);
-
-  List<AudioDevice> _list(int flow) {
+  List<AudioDevice> devices() {
     return _using(_enumerator(), (en) {
       final coll = calloc<Pointer<Void>>();
       final count = calloc<Uint32>();
       try {
-        _check(_slot<_IIOutN>(en, 3).asFunction<_IIOutD>()(en, flow, _stateActive, coll), 'EnumAudioEndpoints');
+        _check(_slot<_IIOutN>(en, 3).asFunction<_IIOutD>()(en, _eRender, _stateActive, coll), 'EnumAudioEndpoints');
         return _using(coll.value, (c) {
           _check(_slot<_CountN>(c, 3).asFunction<_CountD>()(c, count), 'GetCount');
           final res = <AudioDevice>[];
@@ -206,16 +200,11 @@ class WinAudio implements AudioApi {
   }
 
   @override
-  String? defaultDeviceId() => _defaultId(_eRender);
-
-  @override
-  String? defaultCaptureId() => _defaultId(_eCapture);
-
-  String? _defaultId(int flow) {
+  String? defaultDeviceId() {
     return _using(_enumerator(), (en) {
       final out = calloc<Pointer<Void>>();
       try {
-        final hr = _slot<_IIOutN>(en, 4).asFunction<_IIOutD>()(en, flow, _eConsole, out);
+        final hr = _slot<_IIOutN>(en, 4).asFunction<_IIOutD>()(en, _eRender, _eConsole, out);
         if (hr < 0) return null; // нет устройств вывода
         return _using(out.value, _deviceId);
       } finally {
@@ -225,13 +214,7 @@ class WinAudio implements AudioApi {
   }
 
   @override
-  void setDefault(String id) => _setDefaultAll(id);
-
-  /// Для устройства записи SetDefaultEndpoint тот же: роли применяются к его потоку (eCapture).
-  @override
-  void setDefaultCapture(String id) => _setDefaultAll(id);
-
-  void _setDefaultAll(String id) {
+  void setDefault(String id) {
     final pc = _create(_clsidPolicyConfig, _iidPolicyConfig);
     _using(pc, (p) {
       final s = id.toNativeUtf16();

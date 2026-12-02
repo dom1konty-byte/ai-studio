@@ -100,7 +100,6 @@ void main() {
 
   testWidgets('900x600: активный профиль с логотипом, длинным названием и тремя устройствами звука', (t) async {
     final rig = await _pump(t, const Size(900, 600), _many());
-    rig.w.audio.mics = const [];
     rig.c.covers.dir.createSync(recursive: true);
     File('${rig.c.covers.dir.path}/p0.logo.png').writeAsBytesSync(_png);
     File('${rig.c.covers.dir.path}/p0.hero.jpg').writeAsBytesSync(_png);

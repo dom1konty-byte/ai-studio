@@ -24,7 +24,6 @@ String profileSummary(Profile p, Platforms pl) {
       case AudioConfig():
         final name = a.deviceId.isEmpty ? 'Звук' : _deviceName(a.deviceId, pl);
         parts.add(a.volume == null ? name : '$name ${a.volume}%');
-        if (a.micId.isNotEmpty) parts.add('Микрофон');
       case OpenAppsConfig():
         if (a.apps.isNotEmpty) parts.add('Открыть: ${a.apps.length}');
       case DndHintConfig():

@@ -11,14 +11,7 @@ class AudioAction implements ProfileAction {
   Future<Snapshot> capture() async {
     final def = api.defaultDeviceId() ?? '';
     final target = cfg.deviceId.isNotEmpty ? cfg.deviceId : def;
-    String mic = '';
-    if (cfg.micId.isNotEmpty) {
-      try {
-        mic = api.defaultCaptureId() ?? '';
-      } catch (_) {}
-    }
     return {
-      'micDefaultId': mic,
       'defaultId': def,
       'targetId': target,
       'volume': target.isEmpty ? null : api.getVolume(target),
@@ -32,7 +25,6 @@ class AudioAction implements ProfileAction {
     if (cfg.deviceId.isNotEmpty && cfg.deviceId != before['defaultId']) api.setDefault(cfg.deviceId);
     if (cfg.volume != null) api.setVolume(target, cfg.volume!);
     if (cfg.mute != null) api.setMute(target, cfg.mute!);
-    if (cfg.micId.isNotEmpty && cfg.micId != before['micDefaultId']) api.setDefaultCapture(cfg.micId);
   }
 
   @override
@@ -61,18 +53,6 @@ class AudioAction implements ProfileAction {
       }
     } catch (e) {
       errors.add('устройство: $e');
-    }
-    try {
-      final mic = (before['micDefaultId'] as String?) ?? '';
-      if (cfg.micId.isNotEmpty && mic.isNotEmpty && api.defaultCaptureId() != mic) {
-        if (!api.captureDevices().any((d) => d.id == mic)) {
-          errors.add('прежний микрофон не подключён');
-        } else {
-          api.setDefaultCapture(mic);
-        }
-      }
-    } catch (e) {
-      errors.add('микрофон: $e');
     }
     if (errors.isNotEmpty) throw StateError(errors.join('; '));
   }

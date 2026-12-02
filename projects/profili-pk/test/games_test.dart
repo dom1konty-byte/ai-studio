@@ -634,11 +634,9 @@ void _uiTests() {
     ]);
     await t.pumpWidget(MaterialApp(home: SettingsScreen(controller: rig.c)));
     await t.pump();
-    expect(find.text('Сворачивать окно в трей при запуске профиля'), findsOneWidget);
-    expect(find.byKey(const Key('auto-profile')), findsOneWidget);
-    expect(t.widget<Switch>(find.descendant(of: find.byKey(const Key('minimize-tray')), matching: find.byType(Switch))).value, isTrue);
-    await t.scrollUntilVisible(find.text('Закрывать при запуске любого профиля'), 200);
     expect(find.text('Закрывать при запуске любого профиля'), findsOneWidget);
+    expect(find.text('Сворачивать окно в трей при запуске профиля'), findsOneWidget);
+    expect(t.widget<Switch>(find.descendant(of: find.byKey(const Key('minimize-tray')), matching: find.byType(Switch))).value, isTrue);
     await t.scrollUntilVisible(find.byKey(const Key('close-all-add')), 200);
     expect(find.text('program_with_long_name_5.exe'), findsOneWidget);
     expect(t.takeException(), isNull);
