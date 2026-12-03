@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// Версия программы (совпадает с version в pubspec.yaml; проверяется тестом).
-const appVersion = '1.6.0';
+const appVersion = '1.7.0';
 
 /// Префикс тега релиза Профили ПК в общем репозитории студии.
 const releaseTagPrefix = 'profili-pk-v';

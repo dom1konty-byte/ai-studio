@@ -19,6 +19,7 @@ import 'package:profili_pk/state/cover_service.dart';
 import 'package:profili_pk/ui/app.dart';
 import 'package:profili_pk/ui/backgrounds.dart';
 import 'package:profili_pk/ui/mini_panel.dart';
+import 'package:profili_pk/ui/home_stage.dart' show ProfileSquare;
 
 import 'support.dart';
 
@@ -66,6 +67,15 @@ class FakeCompact implements CompactWindowApi {
   Future<void> showFull() async => calls.add('full');
   @override
   Future<void> hide() async => calls.add('hide');
+}
+
+Future<void> _openBgDialog(WidgetTester t) async {
+  await t.tap(find.byKey(const Key('hero-more')));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
+  await t.tap(find.text('🖼 Сменить фон'));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
 }
 
 Future<Rig> _pump(WidgetTester t, Size size, List<Profile> profiles, {WindowMode? mode}) async {
@@ -238,9 +248,7 @@ void main() {
 
     testWidgets('диалог «Сменить фон»: встроенный, «Отмена», «Своё фото…», без переполнения 900×600', (t) async {
       final r = await _pump(t, const Size(900, 600), [_pr('a', 'Игра')]);
-      await t.tap(find.byKey(const Key('home-bg')));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 300));
+      await _openBgDialog(t);
       expect(find.text('Фон профиля'), findsOneWidget);
       for (final n in builtinBackgrounds.values) {
         expect(find.text(n), findsOneWidget);
@@ -250,8 +258,7 @@ void main() {
       await t.tap(find.byKey(const Key('bg-cancel')));
       await t.pump(const Duration(milliseconds: 300));
       expect(r.c.byId('a')!.background, '');
-      await t.tap(find.byKey(const Key('home-bg')));
-      await t.pump(const Duration(milliseconds: 300));
+      await _openBgDialog(t);
       await t.tap(find.byKey(const Key('bg-city-neon')));
       await t.tap(find.byKey(const Key('bg-done')));
       await _until(t, () => r.c.byId('a')!.background == 'builtin:city-neon');
@@ -260,8 +267,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       // Своё фото.
       r.files.next = await _writeFile(r.dir, 'photo.jpg', fakeJpeg());
-      await t.tap(find.byKey(const Key('home-bg')));
-      await t.pump(const Duration(milliseconds: 300));
+      await _openBgDialog(t);
       await t.tap(find.byKey(const Key('bg-own')));
       await t.pump();
       await t.tap(find.byKey(const Key('bg-done')));
@@ -356,7 +362,7 @@ void main() {
       final g = await t.startGesture(from, kind: PointerDeviceKind.mouse);
       await g.moveBy(const Offset(20, 0));
       await t.pump();
-      await g.moveTo(target + const Offset(50, 0)); // правая половина «Гаммы»
+      await g.moveTo(target + const Offset(25, 0)); // правая половина «Гаммы»
       await t.pump();
       expect(find.byKey(const Key('insert-bar')), findsOneWidget);
       await g.up();
@@ -393,27 +399,18 @@ void main() {
       expect(j['smoothTransitions'], isFalse);
     });
 
-    testWidgets('наведение: карточка растёт до 1.06; подсказка показывается не больше 3 раз', (t) async {
+    testWidgets('наведение: иконка растёт и получает подпись; подсказки про перетаскивание больше нет', (t) async {
       final r = await _pump(t, const Size(1280, 800), [_pr('a', 'Альфа'), _pr('b', 'Бета')]);
       final g = await t.createGesture(kind: PointerDeviceKind.mouse);
       await g.addPointer(location: Offset.zero);
-      await g.moveTo(t.getCenter(find.byKey(const ValueKey('card-a'))));
+      await g.moveTo(t.getCenter(find.byKey(const ValueKey('card-b'))));
       await t.pump();
       await t.pump(const Duration(milliseconds: 200));
-      final sc = t.widget<AnimatedScale>(find.descendant(of: find.byKey(const ValueKey('card-a')), matching: find.byKey(const Key('card-scale'))));
-      expect(sc.scale, 1.06);
-      expect(t.widget<AnimatedOpacity>(find.ancestor(of: find.byKey(const Key('drag-hint')), matching: find.byType(AnimatedOpacity))).opacity, 1);
-      expect(find.text('Двойной клик — играть · перетащи, чтобы поменять место'), findsOneWidget);
-      expect(r.c.settings.hintShown, 1);
-      await t.pumpWidget(const SizedBox()); // убрали экран (таймер подсказки отменяется)
-      // Счётчик: всего 3.
-      await t.runAsync(() async {
-        await r.c.markHintShown();
-        await r.c.markHintShown();
-        expect(r.c.hintDue, isFalse);
-        await r.c.markHintShown();
-      });
-      expect(r.c.settings.hintShown, 3);
+      final sc = t.widget<AnimatedScale>(find.descendant(of: find.byKey(const ValueKey('card-b')), matching: find.byKey(const Key('card-scale'))));
+      expect(sc.scale, ProfileSquare.bigScale);
+      expect(t.widget<Text>(find.byKey(const Key('tile-name'))).data, 'Бета');
+      expect(find.byKey(const Key('drag-hint')), findsNothing);
+      expect(r.c.settings.hintShown, 0);
     });
   });
 
@@ -549,7 +546,7 @@ void main() {
           _pr('c', 'Ещё', bg: 'builtin:city-neon'),
           for (var i = 0; i < 6; i++) _pr('x$i', 'Игра $i'),
         ]);
-        expect(find.byKey(const Key('home-bg')), findsOneWidget);
+        expect(find.byKey(const Key('hero-more')), findsOneWidget);
         expect(find.byKey(const Key('hero-glow')), findsOneWidget);
         final g = await t.createGesture(kind: PointerDeviceKind.mouse);
         await g.addPointer(location: Offset.zero);

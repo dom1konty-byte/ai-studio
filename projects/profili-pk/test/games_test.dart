@@ -612,7 +612,7 @@ void main() {
       addTearDown(rig.close);
       await t.pumpWidget(ProfiliApp(controller: rig.c));
       await t.pump();
-      await t.tap(find.text('Добавить игру'));
+      await t.tap(find.byKey(const Key('add-tile')));
       for (var i = 0; i < 4; i++) {
         await t.pump(const Duration(milliseconds: 50));
       }

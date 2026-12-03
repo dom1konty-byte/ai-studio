@@ -2,16 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
-import 'package:material_ui/material_ui.dart' show Text, Key, ValueKey, Image;
+import 'package:material_ui/material_ui.dart' show Text, Key, ValueKey, Image, AnimatedScale, KeyedSubtree, IconButton, OutlinedButton, FilledButton;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
-
-import 'package:flutter/widgets.dart' show Scrollable;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:profili_pk/models/action_config.dart';
 import 'package:profili_pk/models/profile.dart';
 import 'package:profili_pk/state/app_controller.dart';
 import 'package:profili_pk/ui/app.dart';
+import 'package:profili_pk/ui/profile_editor.dart';
 
 import 'support.dart';
 
@@ -80,20 +79,22 @@ void main() {
       expect(find.byKey(const Key('hero-play')), findsOneWidget);
       expect(find.text('▶ Включить'), findsOneWidget);
       expect(find.textContaining('Cyberpunk'), findsWidgets);
-      expect(find.text('Ctrl+Alt+0'), findsOneWidget); // кейкап героя
-      // Карточек много: до «Добавить игру» доезжаем горизонтальной прокруткой карусели.
-      await t.scrollUntilVisible(find.text('Добавить игру'), 300, scrollable: find.byType(Scrollable).last);
-      expect(find.text('Добавить игру'), findsOneWidget);
-      // Вкладки вертикально слева, «+ Группа» и «Настройки» внизу.
-      final tabsX = t.getTopLeft(find.text('Игры')).dx;
-      expect(tabsX, lessThan(200));
-      expect(t.getTopLeft(find.text('Работа')).dy, greaterThan(t.getTopLeft(find.text('Игры')).dy));
+      expect(find.text('Ctrl+Alt+0'), findsOneWidget); // кейкап
+      expect(find.byKey(const Key('add-tile')), findsOneWidget);
+      // Группы текстом сверху слева, ряд иконок под ними.
+      expect(t.getTopLeft(find.text('Игры')).dx, lessThan(200));
+      expect(t.getTopLeft(find.text('Работа')).dx, greaterThan(t.getTopLeft(find.text('Игры')).dx));
+      expect(t.getTopLeft(find.text('Работа')).dy, t.getTopLeft(find.text('Игры')).dy);
       expect(find.text('Кино'), findsOneWidget);
-      expect(find.text('+ Группа'), findsOneWidget);
-      expect(find.text('Вкладка «Игры»: 5 игр'), findsOneWidget);
-      expect(find.text('Общие для «Игры»'), findsOneWidget);
-      expect(find.text('Настройки'), findsOneWidget);
+      expect(find.byKey(const Key('tab-add')), findsOneWidget);
+      expect(t.getTopLeft(find.byKey(const ValueKey('card-p0'))).dy, greaterThan(t.getBottomLeft(find.text('Игры')).dy));
+      // Фон на весь экран окна.
+      expect(t.getSize(find.byKey(const Key('hero'))).width, size.width);
+      expect(t.getSize(find.byKey(const Key('hero'))).height, size.height);
       expect(find.byKey(const Key('home-heavy')), findsOneWidget);
+      expect(find.byKey(const Key('open-settings')), findsOneWidget);
+      expect(find.byKey(const Key('home-revert')), findsOneWidget); // видна всегда, но неактивна
+      expect(find.byWidgetPredicate((w) => w is OutlinedButton && w.key == const Key('home-revert') && w.onPressed == null).evaluate().length + find.byWidgetPredicate((w) => w is IconButton && w.key == const Key('home-revert') && w.onPressed == null).evaluate().length, 1);
       expect(t.takeException(), isNull);
     });
   }
@@ -178,6 +179,95 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('стрелки ←/→ переключают выбор: подпись под иконкой и название меняются; на краях стоп', (t) async {
+    final rig = await _pump(t, const Size(1280, 800), _trio());
+    String title() => t.widget<Text>(find.byKey(const Key('hero-title'))).data!;
+    String label() => t.widget<Text>(find.byKey(const Key('tile-name'))).data!;
+    expect(label(), 'Альфа');
+    expect(find.byKey(const Key('tile-name')), findsOneWidget); // подпись только у выбранной
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(title(), 'Бета');
+    expect(label(), 'Бета');
+    expect(t.widget<AnimatedScale>(find.descendant(of: find.byKey(const ValueKey('card-p1')), matching: find.byKey(const Key('card-scale')))).scale, greaterThan(1));
+    expect(t.widget<AnimatedScale>(find.descendant(of: find.byKey(const ValueKey('card-p0')), matching: find.byKey(const Key('card-scale')))).scale, 1);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(title(), 'Гамма');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(title(), 'Бета');
+    expect(rig.c.isActive, isFalse);
+    // Enter включает выбранный стрелками.
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _until(t, () => rig.c.activeId == 'p1' && !rig.c.busy);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('выбор меняет фон героя: у каждого профиля свой ключ фона', (t) async {
+    await _pump(t, const Size(1280, 800), _trio());
+    Key? bgKey() => t.widget<KeyedSubtree>(find.descendant(of: find.byKey(const Key('hero')), matching: find.byType(KeyedSubtree)).first).key;
+    final first = bgKey();
+    await t.tap(find.byKey(const ValueKey('card-p2')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(bgKey(), isNot(first));
+    expect(bgKey().toString(), contains('p2'));
+  });
+
+  testWidgets('«…»: Изменить, Сменить фон, Закрепить/Открепить, Удалить', (t) async {
+    final rig = await _pump(t, const Size(1280, 800), _trio());
+    Future<void> open() async {
+      await t.tap(find.byKey(const Key('hero-more')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    await open();
+    for (final x in ['Изменить', '🖼 Сменить фон', '📌 Закрепить первой', 'Удалить']) {
+      expect(find.text(x), findsOneWidget);
+    }
+    // Сменить фон.
+    await t.tap(find.text('🖼 Сменить фон'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Фон профиля'), findsOneWidget);
+    await t.tap(find.byKey(const Key('bg-cancel')));
+    await t.pump(const Duration(milliseconds: 300));
+    // Закрепить -> Открепить.
+    await t.tap(find.byKey(const ValueKey('card-p2')));
+    await t.pump();
+    await open();
+    await t.tap(find.text('📌 Закрепить первой'));
+    await _until(t, () => rig.c.byId('p2')!.pinned && find.byKey(const Key('card-pin')).evaluate().isNotEmpty);
+    expect(find.byKey(const Key('card-pin')), findsOneWidget);
+    await open();
+    expect(find.text('📌 Открепить'), findsOneWidget);
+    await t.tap(find.text('📌 Открепить'));
+    await _until(t, () => !rig.c.byId('p2')!.pinned && find.byKey(const Key('card-pin')).evaluate().isEmpty);
+    await t.pump(const Duration(milliseconds: 400));
+    // Изменить открывает редактор.
+    await open();
+    await t.tap(find.text('Изменить'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ProfileEditor), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(find.byType(ProfileEditor), findsNothing);
+    // Удалить: подтверждение.
+    await open();
+    await t.tap(find.text('Удалить'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Удалить профиль?'), findsOneWidget);
+    await t.runAsync(() => t.tap(find.widgetWithText(FilledButton, 'Удалить')));
+    await _until(t, () => rig.c.byId('p2') == null);
+    expect(rig.c.profiles.length, 2);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('кнопка героя: «Играть» для игры, «Включить» для профиля, «Вернуть как было» для активного', (t) async {
     final rig = await _pump(t, const Size(1280, 800), [gameProfile(), powerProfile()]);
     expect(find.text('▶ Играть'), findsOneWidget);
@@ -187,7 +277,7 @@ void main() {
     await t.tap(find.byKey(const Key('hero-play')));
     await _until(t, () => rig.c.activeId == 'p1' && !rig.c.busy);
     expect(find.text('■ Вернуть как было'), findsOneWidget);
-    expect(find.text('Вернуть как было'), findsOneWidget); // нижняя полоса
+    expect(t.widget<OutlinedButton>(find.byKey(const Key('home-revert'))).onPressed, isNotNull);
     await t.tap(find.byKey(const Key('hero-revert')));
     await _until(t, () => !rig.c.isActive && find.byKey(const Key('hero-play')).evaluate().isNotEmpty);
     expect(find.text('▶ Включить'), findsOneWidget);
@@ -223,28 +313,26 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('полоса статуса появляется при активном профиле и исчезает после возврата', (t) async {
+  testWidgets('активный профиль: бейдж, «Вернуть как было» справа сверху оживает и возвращает', (t) async {
     final rig = await _pump(t, const Size(900, 600), [powerProfile()]);
-    expect(find.text('Вернуть как было'), findsNothing);
     expect(find.text('АКТИВЕН'), findsNothing);
+    expect(t.widget<IconButton>(find.byKey(const Key('home-revert'))).onPressed, isNull); // узкое окно: значок
     await t.runAsync(() => rig.c.activate(powerProfile()));
     await _until(t, () => find.text('АКТИВЕН').evaluate().isNotEmpty);
-    expect(find.text('Вернуть как было'), findsOneWidget);
-    expect(find.text('АКТИВЕН'), findsOneWidget);
-    expect(find.textContaining('Активен:'), findsOneWidget);
+    expect(t.widget<IconButton>(find.byKey(const Key('home-revert'))).onPressed, isNotNull);
     expect(t.takeException(), isNull);
     await t.runAsync(() async {
-      await t.tap(find.text('Вернуть как было'));
+      await t.tap(find.byKey(const Key('home-revert')));
       await until(() => !rig.c.isActive);
     });
-    await _until(t, () => find.text('Вернуть как было').evaluate().isEmpty);
-    expect(find.text('Вернуть как было'), findsNothing);
+    await _until(t, () => find.text('АКТИВЕН').evaluate().isEmpty);
+    expect(t.widget<IconButton>(find.byKey(const Key('home-revert'))).onPressed, isNull);
   });
 
-  testWidgets('пустая вкладка «Игры»: только «Добавить игру»', (t) async {
+  testWidgets('пустая группа «Игры»: только плитка «+»', (t) async {
     await _pump(t, const Size(900, 600), []);
-    expect(find.text('Вкладка «Игры»: 0 игр'), findsOneWidget);
-    expect(find.text('Добавить игру'), findsOneWidget);
+    expect(find.byKey(const Key('hero-empty')), findsOneWidget);
+    expect(find.byKey(const Key('add-tile')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
