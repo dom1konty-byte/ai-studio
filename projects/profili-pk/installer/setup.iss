@@ -1,6 +1,6 @@
-; Inno Setup 6. Версия: iscc /DMyAppVersion=1.5.1 installer\setup.iss
+; Inno Setup 6. Версия: iscc /DMyAppVersion=1.6.0 installer\setup.iss
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.1"
+  #define MyAppVersion "1.6.0"
 #endif
 
 [Setup]

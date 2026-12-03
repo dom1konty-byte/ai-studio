@@ -202,6 +202,9 @@ class _ProfileEditorState extends State<ProfileEditor> {
       hotkey: _hotkey,
       actions: actions,
       closeShared: _closeShared,
+      background: widget.profile?.background ?? '',
+      accent: widget.profile?.accent ?? 0,
+      pinned: widget.profile?.pinned ?? false,
     );
     _saved = true;
     var cover = _cover;

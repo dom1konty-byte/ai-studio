@@ -10,7 +10,9 @@ import 'engine/crash_log.dart';
 import 'engine/quit_command.dart';
 import 'platform/fake/fakes.dart';
 import 'platform/tray_service.dart';
+import 'platform/window_mode.dart';
 import 'platform/window_presenter.dart';
+import 'platform/windows/compact_window.dart';
 import 'platform/windows/autostart.dart';
 import 'platform/windows/file_picker.dart';
 import 'platform/windows/hotkeys.dart';
@@ -145,7 +147,8 @@ Future<void> _run(List<String> args, void Function() markShown) async {
       }
     });
   }
-  runApp(ProfiliApp(controller: controller, window: win ? WindowManagerPresenter() : null));
+  final mode = win ? WindowMode(WindowManagerCompact()) : null;
+  runApp(ProfiliApp(controller: controller, window: win ? WindowManagerPresenter() : null, mode: mode));
   markShown();
   try {
     await controller.init();
@@ -157,7 +160,7 @@ Future<void> _run(List<String> args, void Function() markShown) async {
   unawaited(controller.ensureArtAll());
   if (win) {
     try {
-      final tray = TrayService(controller);
+      final tray = TrayService(controller, mode!);
       // onExit задаём до tray.init(): выход (в т.ч. --quit) должен работать, даже если трей не поднялся.
       controller.onExit = () async {
         try {
@@ -167,7 +170,7 @@ Future<void> _run(List<String> args, void Function() markShown) async {
       };
       await tray.init();
       // Прятать окно можно, только когда значок в трее поднялся.
-      controller.hideWindow = () => windowManager.hide();
+      controller.hideWindow = mode.hide;
     } catch (_) {
       // Нет значка в трее — окно остаётся обычным.
       if (trayOnly) await windowManager.show();

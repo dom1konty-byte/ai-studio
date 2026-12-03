@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/accent.dart';
 import '../models/audio_kind.dart';
 import '../platform/apis.dart';
 import '../state/app_controller.dart';
@@ -9,8 +10,11 @@ String audioIcon(String name) => isHeadphoneName(name) ? '🎧' : '🔊';
 
 /// Быстрый звук: устройство вывода и громкость. Работает без профиля.
 class QuickSound extends StatefulWidget {
-  const QuickSound({super.key, required this.controller});
+  const QuickSound({super.key, required this.controller, this.accent = const Color(0xFF6EA8FF)});
   final AppController controller;
+
+  /// Акцент выбранного профиля: выбранный сегмент и ползунок.
+  final Color accent;
 
   @override
   State<QuickSound> createState() => _QuickSoundState();
@@ -102,7 +106,7 @@ class _QuickSoundState extends State<QuickSound> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: d.id == _cur ? const Color(0xFF6EA8FF) : Colors.transparent,
+                color: d.id == _cur ? widget.accent : Colors.transparent,
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Text('${audioIcon(d.name)} ${d.name}',
@@ -111,7 +115,7 @@ class _QuickSoundState extends State<QuickSound> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: d.id == _cur ? FontWeight.w700 : FontWeight.w500,
-                    color: d.id == _cur ? Colors.black : Colors.white,
+                    color: d.id == _cur ? Color(onAccent(widget.accent.toARGB32())) : Colors.white,
                   )),
             ),
           ),
@@ -126,6 +130,7 @@ class _QuickSoundState extends State<QuickSound> {
         width: 120,
         child: Slider(
           key: const Key('quick-volume'),
+          activeColor: widget.accent,
           value: _vol.clamp(0, 100),
           min: 0,
           max: 100,

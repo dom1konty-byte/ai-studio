@@ -100,6 +100,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: c.settings.minimizeToTray,
                 onChanged: c.setMinimizeToTray,
               ),
+              SwitchListTile(
+                key: const Key('smooth-transitions'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Плавные переходы'),
+                subtitle: const Text('Смена фона и наведение на карточку без рывков. Выключи, если хочется без анимаций.'),
+                value: c.settings.smoothTransitions,
+                onChanged: c.setSmoothTransitions,
+              ),
               const SizedBox(height: 24),
               HotkeyField(
                 label: 'Горячая клавиша «Вернуть как было»',

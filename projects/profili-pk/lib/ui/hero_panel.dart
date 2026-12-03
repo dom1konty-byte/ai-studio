@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/accent.dart';
 import '../models/profile.dart';
 import 'keycap.dart';
 import 'theme.dart';
@@ -23,6 +24,11 @@ class HeroPanel extends StatelessWidget {
     this.logoFile,
     this.coverFile,
     this.rev = 0,
+    this.background,
+    this.backgroundKey = '',
+    this.accent = const Color(0xFF6EA8FF),
+    this.fade = const Duration(milliseconds: 140),
+    this.onBackground,
     required this.onPlay,
     required this.onRevert,
     required this.onEdit,
@@ -41,12 +47,23 @@ class HeroPanel extends StatelessWidget {
   final File? logoFile;
   final File? coverFile;
   final int rev;
+
+  /// Свой или встроенный фон (главнее фона Steam и обложки); null = нет.
+  final Widget? background;
+
+  /// Меняется вместе с фоном: нужен для кросс-фейда.
+  final String backgroundKey;
+
+  /// Акцент выбранного профиля: «Играть», свечение.
+  final Color accent;
+
+  /// Длительность кросс-фейда фона; Duration.zero = без анимации.
+  final Duration fade;
+  final VoidCallback? onBackground;
   final VoidCallback onPlay;
   final VoidCallback onRevert;
   final VoidCallback onEdit;
   final VoidCallback? onHeavy;
-
-  static const fade = Duration(milliseconds: 120);
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +74,7 @@ class HeroPanel extends StatelessWidget {
           duration: fade,
           layoutBuilder: (cur, prev) => Stack(fit: StackFit.expand, children: [...prev, ?cur]),
           child: KeyedSubtree(
-            key: ValueKey('hero-bg-${p?.id}-$rev-${heroFile != null}-${coverFile != null}'),
+            key: ValueKey('hero-bg-${p?.id}-$rev-${heroFile != null}-${coverFile != null}-$backgroundKey'),
             child: _background(p),
           ),
         ),
@@ -85,17 +102,33 @@ class HeroPanel extends StatelessWidget {
         Positioned(
           right: 16,
           top: 16,
-          child: FilledButton.tonalIcon(
-            key: const Key('home-heavy'),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xAA16161C),
-              foregroundColor: Colors.white,
-              minimumSize: const Size(64, 40),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (p != null) ...[
+              FilledButton.tonalIcon(
+                key: const Key('home-bg'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xAA16161C),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(64, 40),
+                ),
+                onPressed: onBackground,
+                icon: const Text('🖼', style: TextStyle(fontSize: 16)),
+                label: const Text('Сменить фон'),
+              ),
+              const SizedBox(width: 8),
+            ],
+            FilledButton.tonalIcon(
+              key: const Key('home-heavy'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xAA16161C),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(64, 40),
+              ),
+              onPressed: onHeavy,
+              icon: const Text('📊', style: TextStyle(fontSize: 16)),
+              label: const Text('Что съедает компьютер'),
             ),
-            onPressed: onHeavy,
-            icon: const Text('📊', style: TextStyle(fontSize: 16)),
-            label: const Text('Что съедает компьютер'),
-          ),
+          ]),
         ),
         Positioned.fill(
           child: Padding(
@@ -122,6 +155,7 @@ class HeroPanel extends StatelessWidget {
 
   Widget _background(Profile? p) {
     final color = Color(p?.color ?? 0xFF3D7BFF);
+    if (background != null) return background!;
     Widget gradient() => Stack(fit: StackFit.expand, children: [
           DecoratedBox(
             decoration: BoxDecoration(
@@ -228,20 +262,29 @@ class HeroPanel extends StatelessWidget {
       ),
       const SizedBox(height: 16),
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 14, runSpacing: 8, children: [
-        FilledButton(
-          key: Key(active ? 'hero-revert' : 'hero-play'),
-          style: FilledButton.styleFrom(
-            backgroundColor: active ? const Color(0xFF2A2A33) : Colors.white,
-            foregroundColor: active ? Colors.white : Colors.black,
-            minimumSize: const Size(180, 56),
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            shape: const StadiumBorder(),
-            textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+        DecoratedBox(
+          key: const Key('hero-glow'),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(32),
+            boxShadow: active || action == null
+                ? null
+                : [BoxShadow(color: accent.withValues(alpha: 0.55), blurRadius: 22, spreadRadius: 1)],
           ),
-          onPressed: action,
-          child: busy
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3))
-              : Text(label),
+          child: FilledButton(
+            key: Key(active ? 'hero-revert' : 'hero-play'),
+            style: FilledButton.styleFrom(
+              backgroundColor: active ? const Color(0xFF2A2A33) : accent,
+              foregroundColor: active ? Colors.white : Color(onAccent(accent.toARGB32())),
+              minimumSize: const Size(180, 56),
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              shape: StadiumBorder(side: BorderSide(color: active ? Colors.white24 : Colors.white.withValues(alpha: 0.85), width: 2)),
+              textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            onPressed: action,
+            child: busy
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3))
+                : Text(label),
+          ),
         ),
         if (p.hotkey.isNotEmpty) Keycap(p.hotkey),
         IconButton(
@@ -271,6 +314,11 @@ class LibraryCard extends StatefulWidget {
     required this.onSelect,
     required this.onActivate,
     required this.onEdit,
+    this.onMenu,
+    this.accent = const Color(0xFF6EA8FF),
+    this.background,
+    this.smooth = true,
+    this.lifted = false,
   });
 
   final Profile profile;
@@ -285,6 +333,21 @@ class LibraryCard extends StatefulWidget {
   final VoidCallback onActivate;
   final VoidCallback onEdit;
 
+  /// Правый клик: меню карточки (позиция на экране). Нет — сразу «Изменить».
+  final void Function(Offset)? onMenu;
+
+  /// Акцент профиля: рамка выбранной карточки.
+  final Color accent;
+
+  /// Свой или встроенный фон карточки (главнее обложки).
+  final Widget? background;
+
+  /// false = без анимаций наведения.
+  final bool smooth;
+
+  /// Карточку «подняли» (перетаскивание): увеличена, с тенью.
+  final bool lifted;
+
   static const width = 156.0;
   static const height = 136.0;
 
@@ -294,6 +357,7 @@ class LibraryCard extends StatefulWidget {
 
 class _LibraryCardState extends State<LibraryCard> {
   final _focus = FocusNode();
+  bool _hover = false;
   DateTime _lastTap = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
@@ -318,8 +382,10 @@ class _LibraryCardState extends State<LibraryCard> {
     final border = widget.hasProblem
         ? errorColor
         : widget.selected
-            ? const Color(0xFF6EA8FF)
+            ? widget.accent
             : Colors.transparent;
+    final up = _hover || widget.lifted;
+    final dur = widget.smooth ? const Duration(milliseconds: 110) : Duration.zero;
     return Focus(
       focusNode: _focus,
       onFocusChange: (f) {
@@ -341,17 +407,29 @@ class _LibraryCardState extends State<LibraryCard> {
         label: p.name,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          onEnter: (_) => widget.onHover(true),
-          onExit: (_) => widget.onHover(false),
+          onEnter: (_) {
+            setState(() => _hover = true);
+            widget.onHover(true);
+          },
+          onExit: (_) {
+            setState(() => _hover = false);
+            widget.onHover(false);
+          },
           child: GestureDetector(
             onTap: _tap,
-            onSecondaryTap: widget.onEdit,
-            child: Container(
+            onSecondaryTapUp: (d) => widget.onMenu != null ? widget.onMenu!(d.globalPosition) : widget.onEdit(),
+            child: AnimatedScale(
+              key: const Key('card-scale'),
+              scale: up ? 1.06 : 1.0,
+              duration: dur,
+              child: AnimatedContainer(
+              duration: dur,
               width: LibraryCard.width,
               height: LibraryCard.height,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: border, width: 3),
+                boxShadow: up ? [const BoxShadow(color: Color(0x99000000), blurRadius: 18, offset: Offset(0, 8))] : const [],
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -361,7 +439,9 @@ class _LibraryCardState extends State<LibraryCard> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(9),
                 child: Stack(fit: StackFit.expand, children: [
-                  if (widget.coverFile != null)
+                  if (widget.background != null)
+                    widget.background!
+                  else if (widget.coverFile != null)
                     Image.file(
                       widget.coverFile!,
                       key: ValueKey('card-cover-${widget.rev}'),
@@ -369,7 +449,7 @@ class _LibraryCardState extends State<LibraryCard> {
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                     ),
-                  if (widget.coverFile == null)
+                  if (widget.coverFile == null || widget.background != null)
                     Align(
                       alignment: const Alignment(0, -0.5),
                       child: Text(p.icon, style: const TextStyle(fontSize: 44, color: Colors.white)),
@@ -412,8 +492,16 @@ class _LibraryCardState extends State<LibraryCard> {
                     ),
                   if (widget.hasProblem)
                     const Positioned(right: 8, top: 8, child: Icon(Icons.warning_amber, size: 18, color: errorColor)),
+                  if (p.pinned)
+                    Positioned(
+                      key: const Key('card-pin'),
+                      right: 8,
+                      top: widget.hasProblem ? 30 : 8,
+                      child: const Text('📌', style: TextStyle(fontSize: 14)),
+                    ),
                 ]),
               ),
+            ),
             ),
           ),
         ),

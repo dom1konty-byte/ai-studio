@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Color;
 
 import '../actions/action.dart';
 import '../engine/atomic_file.dart';
@@ -26,7 +27,9 @@ import '../platform/heavy_apps.dart';
 import '../platform/open_whitelist.dart';
 import '../platform/safe_paths.dart';
 import '../platform/steam_parser.dart' show isSafeSteamId;
+import '../core/accent.dart';
 import '../core/update.dart';
+import 'accent_decoder.dart';
 import 'cover_service.dart';
 import 'update_network.dart';
 import 'package:flutter/painting.dart' show FileImage, ImageProvider, ResizeImage;
@@ -95,6 +98,9 @@ class AppSettings {
     this.workMigrateTries = 0,
     this.artTries = const {},
     this.artVersion = '',
+    this.smoothTransitions = true,
+    this.bgMigrated = false,
+    this.hintShown = 0,
   });
 
   /// Сколько раз пробовали скачать фон и логотип игры (профиль -> попытки, максимум [artMaxTries]).
@@ -102,6 +108,15 @@ class AppSettings {
 
   /// Версия программы, при которой считались попытки (при смене счётчик сбрасывается).
   final String artVersion;
+
+  /// Плавные переходы (кросс-фейд фона, наведение на карточку); выкл = без анимаций.
+  final bool smoothTransitions;
+
+  /// Одноразовое назначение встроенных фонов существующим «Работа»/«Кино» выполнено.
+  final bool bgMigrated;
+
+  /// Сколько раз показана подсказка про двойной клик и перетаскивание (максимум 3).
+  final int hintShown;
 
   /// Последняя открытая вкладка.
   final String lastGroupId;
@@ -146,6 +161,9 @@ class AppSettings {
     int? workMigrateTries,
     Map<String, int>? artTries,
     String? artVersion,
+    bool? smoothTransitions,
+    bool? bgMigrated,
+    int? hintShown,
   }) =>
       AppSettings(
         lastGroupId: lastGroupId ?? this.lastGroupId,
@@ -160,6 +178,9 @@ class AppSettings {
         workMigrateTries: workMigrateTries ?? this.workMigrateTries,
         artTries: artTries ?? this.artTries,
         artVersion: artVersion ?? this.artVersion,
+        smoothTransitions: smoothTransitions ?? this.smoothTransitions,
+        bgMigrated: bgMigrated ?? this.bgMigrated,
+        hintShown: hintShown ?? this.hintShown,
       );
 }
 
@@ -351,6 +372,7 @@ class AppController extends ChangeNotifier {
       _emit(InfoRequest('Повреждённых профилей пропущено: ${store.skipped}. Копия файла сохранена рядом (.bad).'));
     }
     await _loadSettings();
+    await _migrateBackgrounds();
     loaded = true;
     _refreshProblems();
     try {
@@ -363,6 +385,36 @@ class AppController extends ChangeNotifier {
     _checkCorruptJournal();
     if (pending != null) unawaited(_recoverDialog(pending));
     migration = _migrateClose().then((_) => _migrateWork());
+    unawaited(_refreshAllAccents());
+  }
+
+  /// 1.6.0: существующим «Работа» и «Кино» без фона дать встроенный фон. Один раз.
+  Future<void> _migrateBackgrounds() async {
+    if (settings.bgMigrated) return;
+    var changed = false;
+    profiles = [
+      for (final p in profiles)
+        if (p.background.isEmpty && _templateBackground(p.name) != '')
+          () {
+            changed = true;
+            final bg = _templateBackground(p.name);
+            return p.copyWith(background: bg, accent: builtinAccentOf(bg));
+          }()
+        else
+          p,
+    ];
+    settings = settings.copyWith(bgMigrated: true);
+    try {
+      if (changed) await _saveLibrary();
+      await _saveSettings();
+    } catch (_) {}
+  }
+
+  static String _templateBackground(String name) {
+    final n = name.trim().toLowerCase();
+    if (n == 'работа') return 'builtin:desk-night';
+    if (n == 'кино') return 'builtin:cinema';
+    return '';
   }
 
   /// Одноразовая миграция 1.3.0 (в фоне); тесты ждут её завершения.
@@ -503,6 +555,9 @@ class AppController extends ChangeNotifier {
                 if (e.key is String && e.value is int) e.key as String: e.value as int,
           },
           artVersion: (j['artVersion'] as String?) ?? '',
+          smoothTransitions: (j['smoothTransitions'] as bool?) ?? true,
+          bgMigrated: (j['bgMigrated'] as bool?) ?? false,
+          hintShown: (j['hintShown'] as int?) ?? 0,
         );
       }
     } catch (_) {}
@@ -523,6 +578,9 @@ class AppController extends ChangeNotifier {
         'workMigrateTries': settings.workMigrateTries,
         'artTries': settings.artTries,
         'artVersion': settings.artVersion,
+        'smoothTransitions': settings.smoothTransitions,
+        'bgMigrated': settings.bgMigrated,
+        'hintShown': settings.hintShown,
       }));
 
   /// Общий список закрытия из файла: битые и небезопасные записи пропускаются.
@@ -576,6 +634,7 @@ class AppController extends ChangeNotifier {
     await _saveLibrary();
     _refreshProblems();
     notifyListeners();
+    unawaited(refreshAccent(p.id));
     await _applyHotkeys(announce: p);
   }
 
@@ -586,6 +645,9 @@ class AppController extends ChangeNotifier {
     await _saveLibrary();
     if (cov.isNotEmpty) await removeCoverFile(id, cov);
     await covers.deleteArt(id);
+    for (final e in const ['jpg', 'png', 'webp']) {
+      await covers.deleteBackground(id, '$id.bg.$e');
+    }
     _artBusy.remove(id);
     if (settings.artTries.containsKey(id)) {
       settings = settings.copyWith(artTries: {...settings.artTries}..remove(id));
@@ -608,6 +670,8 @@ class AppController extends ChangeNotifier {
     if (f == null) return;
     _evictFile(f);
     coverRev++;
+    final dot = name.indexOf('.');
+    if (dot > 0) unawaited(refreshAccent(name.substring(0, dot)));
   }
 
   /// Выбросить картинку из кэша Flutter во всех размерах, в которых она показывается.
@@ -777,6 +841,7 @@ class AppController extends ChangeNotifier {
       coverRev++;
       _evictArt(p.id);
       notifyListeners();
+      unawaited(refreshAccent(p.id));
     }
     return got;
   }
@@ -1039,7 +1104,11 @@ class AppController extends ChangeNotifier {
   /// Вкладка профиля (неизвестная или пустая = первая).
   Group groupOf(Profile p) => groups.where((g) => g.id == p.groupId).firstOrNull ?? groups.first;
 
-  List<Profile> profilesIn(String groupId) => [for (final p in profiles) if (groupOf(p).id == groupId) p];
+  /// Профили вкладки: закреплённые первыми, остальные в порядке списка.
+  List<Profile> profilesIn(String groupId) {
+    final l = [for (final p in profiles) if (groupOf(p).id == groupId) p];
+    return [...l.where((p) => p.pinned), ...l.where((p) => !p.pinned)];
+  }
 
   Group? groupById(String id) => groups.where((g) => g.id == id).firstOrNull;
 
@@ -1138,7 +1207,182 @@ class AppController extends ChangeNotifier {
         color: tpl.color,
         hotkey: '',
         actions: actions,
+        background: tpl.background,
+        accent: builtinAccentOf(tpl.background),
         groupId: groupById(tpl.groupId)?.id ?? currentGroup.id));
+  }
+
+  // ---------- акцент, фон, порядок, настройки вида (1.6.0) ----------
+
+  /// Как вычислять акцент по файлу (в тестах подменяется).
+  AccentDecoder accentDecoder = decodeForAccent;
+  final _accentGen = <String, int>{};
+
+  /// Акцент профиля: по картинке, иначе цвет профиля.
+  Color accentOf(Profile p) => Color(p.accent != 0 ? p.accent : p.color);
+
+  /// Файл своего фона профиля или null (встроенный фон файла не имеет).
+  File? backgroundFile(Profile p) => p.background.isEmpty ? null : covers.bgFileOf(p.background);
+
+  /// Id встроенного фона профиля или null.
+  String? builtinBackgroundId(Profile p) {
+    if (!p.background.startsWith('builtin:')) return null;
+    final id = p.background.substring(8);
+    return builtinBackgrounds.containsKey(id) ? id : null;
+  }
+
+  Future<int> _computeAccent(Profile p) async {
+    final b = builtinAccentOf(p.background);
+    if (b != 0) return b;
+    final files = [backgroundFile(p), heroFile(p), coverFile(p)];
+    for (final f in files) {
+      if (f == null || !f.existsSync()) continue;
+      final img = await accentDecoder(f);
+      if (img == null) continue;
+      final a = dominantAccent(img.rgba, img.width, img.height);
+      if (a != null) return a;
+    }
+    return 0;
+  }
+
+  /// Пересчитать акцент профиля по его картинке и сохранить (в фоне). Нет картинки — 0 (цвет профиля).
+  Future<void> refreshAccent(String id) async {
+    final gen = (_accentGen[id] ?? 0) + 1;
+    _accentGen[id] = gen;
+    try {
+      final p = byId(id);
+      if (p == null || _disposed) return;
+      final acc = await _computeAccent(p);
+      if (_disposed || _accentGen[id] != gen) return;
+      final cur = byId(id);
+      if (cur == null || cur.accent == acc) return;
+      profiles = [for (final e in profiles) e.id == id ? e.copyWith(accent: acc) : e];
+      notifyListeners();
+      await _saveLibrary();
+    } catch (_) {}
+  }
+
+  Future<void> _refreshAllAccents() async {
+    for (final p in [...profiles]) {
+      if (_disposed) return;
+      if (p.accent != 0) continue;
+      if (p.background.isEmpty && coverFile(p) == null && heroFile(p) == null) continue;
+      await refreshAccent(p.id);
+    }
+  }
+
+  Future<void> _setBackground(Profile p, String bg) async {
+    final old = p.background;
+    final accent = builtinAccentOf(bg);
+    profiles = [for (final e in profiles) e.id == p.id ? e.copyWith(background: bg, accent: accent) : e];
+    await _saveLibrary();
+    if (old.isNotEmpty && old != bg && !old.startsWith('builtin:')) {
+      await covers.deleteBackground(p.id, old);
+      _evict(old);
+    }
+    coverRev++;
+    notifyListeners();
+    // Встроенный фон задаёт акцент сам; «нет фона» и свой файл — пересчёт по картинке.
+    if (accent == 0) unawaited(refreshAccent(p.id));
+  }
+
+  /// Встроенный фон (`builtin:<id>`); неизвестный id — ошибка.
+  Future<void> setBuiltinBackground(String profileId, String id) async {
+    final p = byId(profileId);
+    if (p == null) return;
+    if (!builtinBackgrounds.containsKey(id)) throw CoverException('Нет такого фона');
+    await _setBackground(p, 'builtin:$id');
+  }
+
+  /// Свой фон из выбранного файла (JPEG/PNG/WEBP, до 10 МБ и 4096 px). Ошибка — CoverException.
+  Future<void> setBackgroundFromFile(String profileId, String path) async {
+    final p = byId(profileId);
+    if (p == null) return;
+    final f = File(path);
+    int len;
+    try {
+      len = await f.length();
+    } on FileSystemException {
+      throw CoverException('Не удалось открыть файл');
+    }
+    if (len <= 0 || len > maxUserCoverBytes) throw CoverException('Файл больше 10 МБ');
+    final name = await covers.saveBackground(profileId, await f.readAsBytes());
+    _evict(name);
+    await _setBackground(p, name);
+  }
+
+  /// Убрать свой/встроенный фон профиля.
+  Future<void> clearBackground(String profileId) async {
+    final p = byId(profileId);
+    if (p == null || p.background.isEmpty) return;
+    await _setBackground(p, '');
+  }
+
+  /// Закрепить первой / открепить.
+  Future<void> togglePin(String id) async {
+    final p = byId(id);
+    if (p == null) return;
+    final pin = !p.pinned;
+    final g = groupOf(p).id;
+    final list = profilesIn(g);
+    final first = pin ? [p.copyWith(pinned: true), ...list.where((e) => e.id != id)] : null;
+    if (first != null) {
+      _applyGroupOrder(g, first);
+    } else {
+      profiles = [for (final e in profiles) e.id == id ? e.copyWith(pinned: false) : e];
+    }
+    await _saveLibrary();
+    notifyListeners();
+  }
+
+  /// Перенести профиль на место вставки [insertAt] (индекс в показанном списке до переноса).
+  /// Закреплённые остаются в начале, обычные не заходят в закреплённые.
+  Future<void> moveProfile(String id, int insertAt) async {
+    final p = byId(id);
+    if (p == null) return;
+    final g = groupOf(p).id;
+    final shown = profilesIn(g);
+    final from = shown.indexWhere((e) => e.id == id);
+    if (from < 0) return;
+    final pins = shown.where((e) => e.pinned).length;
+    var to = insertAt.clamp(p.pinned ? 0 : pins, p.pinned ? pins : shown.length);
+    if (to > from) to--;
+    if (to == from) return;
+    final l = [...shown]
+      ..removeAt(from)
+      ..insert(to, shown[from]);
+    _applyGroupOrder(g, l);
+    await _saveLibrary();
+    notifyListeners();
+  }
+
+  /// Порядок профилей вкладки = [ordered]; остальные профили остаются на своих местах.
+  void _applyGroupOrder(String groupId, List<Profile> ordered) {
+    final fresh = {for (final e in ordered) e.id: e};
+    var k = 0;
+    profiles = [
+      for (final e in profiles)
+        if (groupOf(e).id == groupId) fresh[ordered[k++].id]! else e,
+    ];
+  }
+
+  Future<void> setSmoothTransitions(bool on) async {
+    settings = settings.copyWith(smoothTransitions: on);
+    notifyListeners();
+    try {
+      await _saveSettings();
+    } catch (_) {}
+  }
+
+  /// Подсказка про двойной клик и перетаскивание: показана ещё раз (всего 3).
+  static const hintMax = 3;
+  bool get hintDue => settings.hintShown < hintMax;
+  Future<void> markHintShown() async {
+    if (!hintDue) return;
+    settings = settings.copyWith(hintShown: settings.hintShown + 1);
+    try {
+      await _saveSettings();
+    } catch (_) {}
   }
 
   // ---------- быстрый звук ----------

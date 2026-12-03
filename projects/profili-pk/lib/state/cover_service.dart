@@ -301,6 +301,53 @@ class CoverStore {
     }
   }
 
+  /// Файл своего фона `id.bg.ext` по имени или null, если имя не годится.
+  File? bgFileOf(String name) {
+    final n = safeBackground(name);
+    if (n.isEmpty || n.startsWith('builtin:')) return null;
+    return File('${dir.path}${Platform.pathSeparator}$n');
+  }
+
+  /// Свой фон: сигнатура JPEG/PNG/WEBP, не больше 10 МБ и 4096 px, запись атомарно.
+  /// Старые файлы фона этого профиля с другим расширением удаляются. Возвращает имя файла.
+  Future<String> saveBackground(String profileId, Uint8List bytes) async {
+    if (!_idRe.hasMatch(profileId)) throw CoverException('Неверный профиль');
+    if (bytes.isEmpty || bytes.length > maxUserCoverBytes) throw CoverException('Файл больше 10 МБ');
+    final ext = detectImageExt(bytes);
+    if (ext == null) throw CoverException('Это не JPEG, PNG или WEBP');
+    final size = imageSize(bytes);
+    if (size != null && (size.w <= 0 || size.h <= 0 || size.w > maxCoverSide || size.h > maxCoverSide)) {
+      throw CoverException('Картинка больше $maxCoverSide×$maxCoverSide пикселей');
+    }
+    await dir.create(recursive: true);
+    final name = '$profileId.bg.$ext';
+    final dest = File('${dir.path}${Platform.pathSeparator}$name');
+    final tmp = File('${dest.path}.$pid.tmp');
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(dest.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+    for (final e in const ['jpg', 'png', 'webp']) {
+      if (e == ext) continue;
+      await deleteBackground(profileId, '$profileId.bg.$e');
+    }
+    return name;
+  }
+
+  /// Удаляет файл фона, только если он принадлежит профилю.
+  Future<void> deleteBackground(String profileId, String name) async {
+    if (!name.startsWith('$profileId.bg.')) return;
+    final f = bgFileOf(name);
+    try {
+      if (f != null && await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
   /// Временная обложка -> постоянная `id.ext`; файлы профиля с другим расширением удаляются.
   Future<String> commit(String profileId, String tempName) async {
     if (!owns(profileId, tempName) || !isTempCoverName(tempName)) throw CoverException('Неверная обложка');

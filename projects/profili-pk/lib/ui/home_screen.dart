@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/profile.dart';
 import '../models/group.dart';
 import '../state/app_controller.dart';
+import 'backgrounds.dart';
 import 'found_games_dialog.dart';
 import 'heavy_dialog.dart';
 import 'profile_editor.dart';
@@ -26,15 +29,69 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _scroll = ScrollController();
   final _hover = ValueNotifier<String?>(null);
+  final _insert = ValueNotifier<int?>(null);
+  final _carouselKey = GlobalKey();
   String? _selectedId;
+  Timer? _hintTimer;
+  bool _hintOn = false;
+  bool _hintSession = false;
 
   AppController get c => widget.controller;
 
+  bool get _smooth => c.settings.smoothTransitions;
+
   @override
   void dispose() {
+    _hintTimer?.cancel();
     _scroll.dispose();
     _hover.dispose();
+    _insert.dispose();
     super.dispose();
+  }
+
+  /// Подсказка при первом наведении на карточку: всего 3 раза за всё время.
+  void _maybeHint() {
+    if (_hintSession || !c.hintDue) return;
+    _hintSession = true;
+    c.markHintShown();
+    setState(() => _hintOn = true);
+    _hintTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _hintOn = false);
+    });
+  }
+
+  Future<void> _cardMenu(Profile p, Offset pos) async {
+    final r = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        PopupMenuItem(value: 'pin', child: Text(p.pinned ? '📌 Открепить' : '📌 Закрепить первой')),
+        const PopupMenuItem(value: 'bg', child: Text('🖼 Сменить фон')),
+        const PopupMenuItem(value: 'edit', child: Text('Изменить')),
+      ],
+    );
+    if (!mounted) return;
+    switch (r) {
+      case 'pin':
+        await c.togglePin(p.id);
+      case 'bg':
+        await showBackgroundDialog(context, c, p);
+      case 'edit':
+        _edit(p);
+    }
+  }
+
+  /// Перетаскивание у края карусели прокручивает её.
+  void _autoScroll(Offset global) {
+    final box = _carouselKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !_scroll.hasClients) return;
+    final x = box.globalToLocal(global).dx;
+    final pos = _scroll.position;
+    if (x < 56) {
+      _scroll.jumpTo((pos.pixels - 16).clamp(0, pos.maxScrollExtent));
+    } else if (x > box.size.width - 56) {
+      _scroll.jumpTo((pos.pixels + 16).clamp(0, pos.maxScrollExtent));
+    }
   }
 
   void _edit(Profile? p) => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -99,7 +156,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 UpdateBanner(controller: c),
                 Expanded(
                   child: Row(children: [
-                    _sidebar(),
+                    ValueListenableBuilder<String?>(
+                      valueListenable: _hover,
+                      builder: (_, __, ___) => _sidebar(),
+                    ),
                     Expanded(
                       child: Column(children: [
                         Expanded(child: _main()),
@@ -120,6 +180,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final cur = c.currentGroup;
     final activeGroup = c.activeId == null ? null : c.byId(c.activeId!);
     final activeGroupId = activeGroup == null ? null : c.groupOf(activeGroup).id;
+    final shown = _shown(c.profilesIn(cur.id));
+    final accent = shown == null ? null : c.accentOf(shown);
     return Container(
       width: 184,
       color: const Color(0xFF0B0B0F),
@@ -136,6 +198,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 key: ValueKey('tab-${g.id}'),
                 group: g,
                 selected: g.id == cur.id,
+                accent: g.id == cur.id ? accent : null,
+                smooth: _smooth,
                 dot: activeGroupId == g.id && g.id != cur.id,
                 onTap: () => c.selectGroup(g.id),
                 onMenu: (pos) => _tabMenu(g, pos),
@@ -335,6 +399,11 @@ class _HomeScreenState extends State<HomeScreen> {
               logoFile: p == null ? null : c.logoFile(p),
               coverFile: p == null ? null : c.coverFile(p),
               rev: c.coverRev,
+              background: p == null ? null : profileBackground(c, p),
+              backgroundKey: p?.background ?? '',
+              accent: p == null ? const Color(0xFF6EA8FF) : c.accentOf(p),
+              fade: _smooth ? const Duration(milliseconds: 140) : Duration.zero,
+              onBackground: p == null ? null : () => showBackgroundDialog(context, c, p),
               onPlay: () => p == null ? null : c.activate(p),
               onRevert: c.revert,
               onEdit: () => _edit(p),
@@ -367,55 +436,158 @@ class _HomeScreenState extends State<HomeScreen> {
         child: MouseRegion(
           key: const Key('carousel-region'),
           onExit: (_) => _hover.value = null,
-          child: Scrollbar(
-          controller: _scroll,
-          thumbVisibility: true,
-          child: ListView(
-            controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(32, 0, 16, 16),
-            children: [
-              for (final p in list)
-                Padding(
-                  padding: const EdgeInsets.only(right: 14),
-                  child: LibraryCard(
-                    key: ValueKey('card-${p.id}'),
-                    profile: p,
-                    summary: profileSummary(p, c.platforms),
-                    selected: _shown(list)?.id == p.id,
-                    active: c.activeId == p.id,
-                    hasProblem: c.problems[p.id] != null,
-                    coverFile: c.coverFile(p),
-                    rev: c.coverRev,
-                    onHover: (inside) {
-                      // Выход с карточки не сбрасываем: в зазорах фон не мерцает.
-                      if (inside) _hover.value = p.id;
-                    },
-                    onSelect: () {
-                      if (_selectedId != p.id) setState(() => _selectedId = p.id);
-                    },
-                    onActivate: () {
-                      if (_selectedId != p.id) setState(() => _selectedId = p.id);
-                      if (c.problems[p.id] != null) {
-                        _edit(p);
-                      } else {
-                        _play(p);
-                      }
-                    },
-                    onEdit: () => _edit(p),
+          child: Stack(clipBehavior: Clip.none, children: [
+            Scrollbar(
+              controller: _scroll,
+              thumbVisibility: true,
+              child: ListView(
+                key: _carouselKey,
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                padding: const EdgeInsets.fromLTRB(32, 0, 16, 16),
+                children: [
+                  for (final (i, p) in list.indexed) _slot(i, p, list),
+                  AddCard(
+                    key: const Key('add-tile'),
+                    label: games ? 'Добавить игру' : 'Добавить',
+                    onTap: games ? _addGame : () => _edit(null),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              right: 16,
+              top: -30,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  duration: _smooth ? const Duration(milliseconds: 150) : Duration.zero,
+                  opacity: _hintOn ? 1 : 0,
+                  child: Container(
+                    key: const Key('drag-hint'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: const Color(0xE61A1D26), borderRadius: BorderRadius.circular(16)),
+                    child: const Text('Двойной клик — играть · перетащи, чтобы поменять место',
+                        style: TextStyle(fontSize: 12, color: Colors.white70)),
                   ),
                 ),
-              AddCard(
-                key: const Key('add-tile'),
-                label: games ? 'Добавить игру' : 'Добавить',
-                onTap: games ? _addGame : () => _edit(null),
               ),
-            ],
-          ),
-        ),
+            ),
+          ]),
         ),
       ),
     ]);
+  }
+
+  Widget _card(Profile p, List<Profile> list, {bool lifted = false}) => LibraryCard(
+        key: lifted ? null : ValueKey('card-${p.id}'),
+        profile: p,
+        summary: profileSummary(p, c.platforms),
+        selected: _shown(list)?.id == p.id,
+        active: c.activeId == p.id,
+        hasProblem: c.problems[p.id] != null,
+        coverFile: c.coverFile(p),
+        rev: c.coverRev,
+        accent: c.accentOf(p),
+        background: profileBackground(c, p, cacheWidth: 400),
+        smooth: _smooth,
+        lifted: lifted,
+        onHover: (inside) {
+          // Выход с карточки не сбрасываем: в зазорах фон не мерцает.
+          if (inside && !lifted) {
+            _hover.value = p.id;
+            _maybeHint();
+          }
+        },
+        onSelect: () {
+          if (_selectedId != p.id) setState(() => _selectedId = p.id);
+        },
+        onActivate: () {
+          if (_selectedId != p.id) setState(() => _selectedId = p.id);
+          if (c.problems[p.id] != null) {
+            _edit(p);
+          } else {
+            _play(p);
+          }
+        },
+        onEdit: () => _edit(p),
+        onMenu: (pos) => _cardMenu(p, pos),
+      );
+
+  /// Карточка в карусели: перетаскивается, а на месте вставки светится полоса.
+  Widget _slot(int i, Profile p, List<Profile> list) {
+    final accent = c.accentOf(p);
+    Widget bar() => Container(
+          key: const Key('insert-bar'),
+          width: 4,
+          height: LibraryCard.height,
+          decoration: BoxDecoration(
+            color: accent,
+            borderRadius: BorderRadius.circular(2),
+            boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.8), blurRadius: 10, spreadRadius: 1)],
+          ),
+        );
+    return Padding(
+      key: _slotKeys.putIfAbsent(p.id, GlobalKey.new),
+      padding: const EdgeInsets.only(right: 14),
+      child: DragTarget<String>(
+        onWillAcceptWithDetails: (d) => true,
+        onMove: (d) {
+          _autoScroll(d.offset);
+          // Поверх карточки: левая половина — вставка перед ней, правая — после.
+          final slotBox = _slotBox(p.id);
+          if (slotBox == null) return;
+          final local = slotBox.globalToLocal(d.offset);
+          _insert.value = local.dx < LibraryCard.width / 2 ? i : i + 1;
+        },
+        onAcceptWithDetails: (d) {
+          final at = _insert.value ?? i;
+          _insert.value = null;
+          c.moveProfile(d.data, at);
+        },
+        builder: (context, _, __) => Stack(clipBehavior: Clip.none, children: [
+          Draggable<String>(
+            data: p.id,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            maxSimultaneousDrags: 1,
+            onDragStarted: () => _insert.value = null,
+            onDragEnd: (_) => _insert.value = null,
+            feedback: Transform.translate(
+              offset: const Offset(-LibraryCard.width / 2, -LibraryCard.height / 2),
+              child: Material(
+                color: Colors.transparent,
+                child: Opacity(opacity: 0.95, child: _card(p, list, lifted: true)),
+              ),
+            ),
+            childWhenDragging: Opacity(opacity: 0.3, child: _card(p, list)),
+            child: _card(p, list),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ValueListenableBuilder<int?>(
+                valueListenable: _insert,
+                builder: (_, at, __) => Stack(clipBehavior: Clip.none, children: [
+                  if (at == i) Positioned(left: -9, top: 0, child: bar()),
+                  if (at == i + 1 && i == list.length - 1) Positioned(right: -9, top: 0, child: bar()),
+                ]),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  RenderBox? _slotBox(String id) {
+    final ctx = _slotKeys[id]?.currentContext;
+    return ctx?.findRenderObject() as RenderBox?;
+  }
+
+  final _slotKeys = <String, GlobalKey>{};
+
+  Color _statusAccent() {
+    final sh = _shown(c.profilesIn(c.currentGroup.id));
+    return sh == null ? const Color(0xFF6EA8FF) : c.accentOf(sh);
   }
 
   Widget _statusBar() {
@@ -459,7 +631,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerRight,
-            child: QuickSound(controller: c),
+            child: QuickSound(controller: c, accent: _statusAccent()),
           ),
         ),
         if (c.isActive) ...[
@@ -477,10 +649,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
 /// Вкладка слева: эмодзи + имя; правый клик или долгое нажатие открывает меню.
 class _TabChip extends StatelessWidget {
-  const _TabChip({super.key, this.group, this.label, this.selected = false, this.dot = false, required this.onTap, this.onMenu});
+  const _TabChip(
+      {super.key, this.group, this.label, this.selected = false, this.dot = false, this.accent, this.smooth = true, required this.onTap, this.onMenu});
   final Group? group;
   final String? label;
   final bool selected;
+
+  /// Акцент выбранного профиля (полоса слева у активной вкладки).
+  final Color? accent;
+  final bool smooth;
 
   /// Точка: активный профиль лежит в этой вкладке.
   final bool dot;
@@ -489,7 +666,7 @@ class _TabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final col = group == null ? Colors.white54 : Color(group!.color);
+    final col = accent ?? (group == null ? Colors.white54 : Color(group!.color));
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onSecondaryTapUp: onMenu == null ? null : (d) => onMenu!(d.globalPosition),
@@ -497,7 +674,8 @@ class _TabChip extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        child: Container(
+        child: AnimatedContainer(
+          duration: smooth ? const Duration(milliseconds: 140) : Duration.zero,
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
