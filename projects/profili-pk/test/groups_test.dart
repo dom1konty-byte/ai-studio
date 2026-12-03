@@ -196,9 +196,15 @@ void main() {
     await t.pump();
     expect(find.byKey(const ValueKey('card-g1')), findsNothing);
     expect(find.byKey(const ValueKey('card-w1')), findsOneWidget);
-    expect(find.text('Вкладка «Работа»: 2 профиля'), findsOneWidget);
-    expect(find.text('Добавить'), findsOneWidget);
+    expect(find.byKey(const ValueKey('card-w2')), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('hero-title'))).data, 'Офис');
+    expect(find.byKey(const Key('add-tile')), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('tile-name'))).data, 'Офис');
     expect(rig.c.currentGroup.id, workGroupId);
+    // Вернулись в «Игры»: выбран Doom.
+    await t.tap(find.byKey(const ValueKey('tab-$gamesGroupId')));
+    await t.pump();
+    expect(t.widget<Text>(find.byKey(const Key('hero-title'))).data, 'Doom');
     expect(t.takeException(), isNull);
   });
 
@@ -226,7 +232,8 @@ void main() {
     await settleIo(t, () => rig.c.groups.length == 4 && rig.c.currentGroup.name == 'Учёба');
     await t.pumpAndSettle();
     expect(rig.c.currentGroup.name, 'Учёба');
-    expect(find.text('Вкладка «Учёба»: 0 профилей'), findsOneWidget);
+    expect(find.byKey(const Key('hero-empty')), findsOneWidget);
+    expect(find.text('Учёба'), findsOneWidget);
     // Правый клик -> «Переименовать».
     await t.tap(find.text('Учёба').first, buttons: kSecondaryButton);
     await t.pumpAndSettle();
@@ -235,7 +242,9 @@ void main() {
     await t.enterText(find.byKey(const Key('group-name')), 'ВУЗ');
     await t.pump();
     await t.runAsync(() => t.tap(find.text('Сохранить')));
-    await settleIo(t, () => find.text('Вкладка «ВУЗ»: 0 профилей').evaluate().isNotEmpty);
+    await settleIo(t, () => rig.c.currentGroup.name == 'ВУЗ');
+    await t.pumpAndSettle();
+    await settleIo(t, () => find.text('ВУЗ').evaluate().isNotEmpty);
     await t.pumpAndSettle();
     // Пустую вкладку удаляем сразу.
     await t.tap(find.text('ВУЗ').first, buttons: kSecondaryButton);
@@ -266,7 +275,9 @@ void main() {
         const Profile(id: 'g2', name: 'B', groupId: gamesGroupId, actions: [PowerConfig(guid: 'old')]),
       ];
     });
-    await t.tap(find.byKey(const Key('group-defaults')));
+    await t.tap(find.text('Игры').first, buttons: kSecondaryButton);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Общие для «Игры»'));
     await t.pumpAndSettle();
     expect(find.text('Общие для «Игры»'), findsWidgets);
     expect(find.text('Запуск'), findsNothing);
@@ -282,7 +293,7 @@ void main() {
 
   testWidgets('новый профиль во вкладке получает копию общих действий', (t) async {
     final rig = await pump(t, const Size(1280, 2400));
-    await t.tap(find.text('Добавить игру'));
+    await t.tap(find.byKey(const Key('add-tile')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
     await t.tap(find.text('Нет в списке? Указать вручную')); // старый путь

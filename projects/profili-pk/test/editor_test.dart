@@ -35,6 +35,7 @@ Future<Rig> _pump(WidgetTester t, {String? editId, Size size = const Size(1000, 
 }
 
 void main() {
+  launcherTests();
   testWidgets('редактор 900x600: прокрутка до «Открыть программы» и звука без overflow', (t) async {
     const p = Profile(id: 'e', name: 'Ред', actions: [
       AudioConfig(volume: 30),
@@ -147,5 +148,28 @@ void main() {
     expect(rig.c.byId('p1')!.cover, 'p1.png');
     expect(File('${rig.c.covers.dir.path}/p1.png').existsSync(), isTrue);
     expect(File('${rig.c.covers.dir.path}/p1.new.png').existsSync(), isFalse);
+  });
+}
+
+void launcherTests() {
+  testWidgets('галочка «Закрыть Steam/Epic» по умолчанию включена и сохраняется', (t) async {
+    const p = Profile(id: 's', name: 'Стим', actions: [
+      LaunchConfig(kind: LaunchKind.steam, target: '730'),
+    ]);
+    final rig = await _pump(t, editId: 's', profiles: [p]);
+    final box = find.text('Закрыть Steam/Epic после игры, если он открылся ради неё');
+    final scroll = find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first;
+    await t.tap(find.text('Запуск игры или программы'));
+    await t.pump();
+    await t.scrollUntilVisible(box, 200, scrollable: scroll);
+    expect(box, findsOneWidget);
+    await t.tap(box);
+    await t.pump();
+    await t.tap(find.text('Сохранить'));
+    for (var i = 0; i < 20; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump();
+    }
+    expect((rig.c.byId('s')!.launch!).closeLauncher, isFalse);
   });
 }

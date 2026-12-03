@@ -5,11 +5,13 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../state/app_controller.dart';
+import 'window_mode.dart';
 
 /// Значок у часов, меню профилей и «крестик сворачивает в трей».
 class TrayService with TrayListener, WindowListener {
-  TrayService(this.controller);
+  TrayService(this.controller, this.mode);
   final AppController controller;
+  final WindowMode mode;
 
   static const _open = 'open';
   static const _revert = 'revert';
@@ -73,13 +75,7 @@ class TrayService with TrayListener, WindowListener {
     ]));
   }
 
-  Future<void> showWindow() async {
-    try {
-      if (await windowManager.isMinimized()) await windowManager.restore();
-    } catch (_) {}
-    await windowManager.show();
-    await windowManager.focus();
-  }
+  Future<void> showWindow() => mode.openFull();
 
   /// Выход: сначала откат профиля, потом закрытие окна и значка.
   Future<void> destroy() async {
@@ -95,7 +91,20 @@ class TrayService with TrayListener, WindowListener {
   void onWindowClose() => windowManager.hide();
 
   @override
-  void onTrayIconMouseDown() => showWindow();
+  void onWindowBlur() => mode.onBlur();
+
+  /// Левый клик: мини-панель у часов; двойной — большое окно. Если большое окно уже открыто
+  /// (там может быть редактор), просто поднимаем его.
+  @override
+  void onTrayIconMouseDown() async {
+    try {
+      if (!mode.compact && await windowManager.isVisible() && !await windowManager.isMinimized()) {
+        await mode.openFull();
+        return;
+      }
+    } catch (_) {}
+    await mode.onTrayClick();
+  }
 
   @override
   void onTrayIconRightMouseDown() async {

@@ -25,6 +25,8 @@ List<Profile> profileTemplates() => const [
         icon: '💼',
         color: 0xFF00897B,
         groupId: workGroupId,
+        background: 'builtin:desk-night',
+        accent: 0xFF4C8DFF,
         actions: [AudioConfig(), OpenAppsConfig(), DndHintConfig()],
       ),
       Profile(
@@ -33,6 +35,8 @@ List<Profile> profileTemplates() => const [
         icon: '🎬',
         color: 0xFF8E24AA,
         groupId: movieGroupId,
+        background: 'builtin:cinema',
+        accent: 0xFFE0463C,
         actions: [AudioConfig(volume: 40), DndHintConfig()],
       ),
     ];

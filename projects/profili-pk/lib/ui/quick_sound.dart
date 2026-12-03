@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/accent.dart';
 import '../models/audio_kind.dart';
 import '../platform/apis.dart';
 import '../state/app_controller.dart';
@@ -9,8 +10,14 @@ String audioIcon(String name) => isHeadphoneName(name) ? '🎧' : '🔊';
 
 /// Быстрый звук: устройство вывода и громкость. Работает без профиля.
 class QuickSound extends StatefulWidget {
-  const QuickSound({super.key, required this.controller});
+  const QuickSound({super.key, required this.controller, this.accent = const Color(0xFF6EA8FF), this.compact = false});
   final AppController controller;
+
+  /// Узкое окно: короткий ползунок.
+  final bool compact;
+
+  /// Акцент выбранного профиля: выбранный сегмент и ползунок.
+  final Color accent;
 
   @override
   State<QuickSound> createState() => _QuickSoundState();
@@ -57,7 +64,7 @@ class _QuickSoundState extends State<QuickSound> {
     if (_devs.length <= 3) return _row(_segments());
     final value = _devs.any((d) => d.id == _cur) ? _cur : null;
     return _row(SizedBox(
-      width: 210,
+      width: widget.compact ? 130 : 210,
       child: DropdownButton<String>(
         key: const Key('quick-device'),
         isExpanded: true,
@@ -87,7 +94,7 @@ class _QuickSoundState extends State<QuickSound> {
     return Container(
       key: const Key('quick-device'),
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: const Color(0xFF22222B), borderRadius: BorderRadius.circular(22)),
+      decoration: BoxDecoration(color: const Color(0xCC0A0A0E), borderRadius: BorderRadius.circular(22)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         for (final d in _devs)
           InkWell(
@@ -102,17 +109,20 @@ class _QuickSoundState extends State<QuickSound> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: d.id == _cur ? const Color(0xFF6EA8FF) : Colors.transparent,
+                color: d.id == _cur ? widget.accent : Colors.transparent,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: Text('${audioIcon(d.name)} ${d.name}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: d.id == _cur ? FontWeight.w700 : FontWeight.w500,
-                    color: d.id == _cur ? Colors.black : Colors.white,
-                  )),
+              child: Tooltip(
+                message: d.name,
+                child: Text('${audioIcon(d.name)} ${d.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: d.id == _cur ? FontWeight.w700 : FontWeight.w500,
+                      color: d.id == _cur ? Color(onAccent(widget.accent.toARGB32())) : Colors.white,
+                    )),
+              ),
             ),
           ),
       ]),
@@ -123,9 +133,10 @@ class _QuickSoundState extends State<QuickSound> {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       device,
       SizedBox(
-        width: 120,
+        width: widget.compact ? 90 : 120,
         child: Slider(
           key: const Key('quick-volume'),
+          activeColor: widget.accent,
           value: _vol.clamp(0, 100),
           min: 0,
           max: 100,
@@ -148,7 +159,7 @@ class _QuickSoundState extends State<QuickSound> {
           },
         ),
       ),
-      SizedBox(width: 44, child: Text(_hasVol ? '${_vol.round()}%' : '—', textAlign: TextAlign.end)),
+      SizedBox(width: widget.compact ? 40 : 44, child: Text(_hasVol ? '${_vol.round()}%' : '—', textAlign: TextAlign.end)),
     ]);
   }
 }

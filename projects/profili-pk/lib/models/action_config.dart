@@ -75,6 +75,7 @@ class LaunchConfig extends ActionConfig {
     this.gameExe = '',
     this.gameFolder = '',
     this.waitExit = true,
+    this.closeLauncher = true,
   });
 
   final LaunchKind kind;
@@ -91,6 +92,12 @@ class LaunchConfig extends ActionConfig {
   /// «Вернуть всё после выхода из этой программы/игры». У старых файлов поля нет -> true.
   final bool waitExit;
 
+  /// Закрыть Steam/Epic после игры, если он открылся ради неё. У старых файлов поля нет -> true.
+  final bool closeLauncher;
+
+  /// Лаунчер, который можно закрыть после игры (только Steam и Epic при слежении за игрой).
+  bool get canCloseLauncher => hasGame && (kind == LaunchKind.steam || kind == LaunchKind.epic);
+
   @override
   String get type => 'launch';
 
@@ -104,11 +111,12 @@ class LaunchConfig extends ActionConfig {
         gameExe: (j['gameExe'] as String?) ?? '',
         gameFolder: (j['gameFolder'] as String?) ?? '',
         waitExit: (j['waitExit'] as bool?) ?? true,
+        closeLauncher: (j['closeLauncher'] as bool?) ?? true,
       );
 
   @override
   Map<String, dynamic> toJson() =>
-      {'type': type, 'kind': kind.name, 'target': target, 'gameExe': gameExe, 'gameFolder': gameFolder, 'waitExit': waitExit};
+      {'type': type, 'kind': kind.name, 'target': target, 'gameExe': gameExe, 'gameFolder': gameFolder, 'waitExit': waitExit, 'closeLauncher': closeLauncher};
 }
 
 class DisplayConfig extends ActionConfig {
@@ -229,25 +237,45 @@ class HeavyCloseConfig extends ActionConfig {
 
 /// Одна запись «Открыть программы»: exe — путь, store — AUMID, url — https-адрес.
 class OpenEntry {
-  const OpenEntry({required this.name, required this.kind, required this.target});
+  const OpenEntry({required this.name, required this.kind, required this.target, this.args = '', this.match = ''});
   final String name;
   final OpenKind kind;
   final String target;
+
+  /// Параметры запуска exe (только безопасный вид «--processStart Имя.exe», см. [openEntryError]).
+  final String args;
+
+  /// Имя exe реального процесса, если запускающий файл другой (Discord: Update.exe -> Discord.exe).
+  /// Такая программа остаётся в трее после мягкого закрытия, это не ошибка.
+  final String match;
 
   factory OpenEntry.fromJson(Map<String, dynamic> j) => OpenEntry(
         name: (j['name'] as String?) ?? '',
         kind: OpenKind.values.firstWhere((k) => k.name == j['kind'], orElse: () => OpenKind.exe),
         target: (j['target'] as String?) ?? '',
+        args: (j['args'] as String?) ?? '',
+        match: (j['match'] as String?) ?? '',
       );
 
-  Map<String, dynamic> toJson() => {'name': name, 'kind': kind.name, 'target': target};
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'kind': kind.name,
+        'target': target,
+        if (args.isNotEmpty) 'args': args,
+        if (match.isNotEmpty) 'match': match,
+      };
 
   @override
   bool operator ==(Object other) =>
-      other is OpenEntry && other.name == name && other.kind == kind && other.target == target;
+      other is OpenEntry &&
+      other.name == name &&
+      other.kind == kind &&
+      other.target == target &&
+      other.args == args &&
+      other.match == match;
 
   @override
-  int get hashCode => Object.hash(name, kind, target);
+  int get hashCode => Object.hash(name, kind, target, args, match);
 }
 
 /// «Открыть программы»: по очереди открывает записи. [closeAfter] — при «Вернуть как было»

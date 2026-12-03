@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,8 @@ class _FoundGamesDialogState extends State<FoundGamesDialog> {
   @override
   void initState() {
     super.initState();
+    // Заранее ищем установленные программы: новым играм добавляется Discord.
+    unawaited(c.installedApps());
     _load();
   }
 

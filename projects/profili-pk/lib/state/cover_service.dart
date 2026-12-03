@@ -80,8 +80,27 @@ String? detectImageExt(List<int> b) {
   return null;
 }
 
-/// Размеры (ширина, высота) из заголовка PNG/JPEG или null, если не удалось.
+/// Размеры WEBP из заголовка (VP8 / VP8L / VP8X) или null, если не прочиталось.
+({int w, int h})? webpSize(List<int> b) {
+  if (detectImageExt(b) != 'webp' || b.length < 30) return null;
+  final tag = String.fromCharCodes(b.sublist(12, 16));
+  if (tag == 'VP8X') {
+    return (w: 1 + (b[24] | b[25] << 8 | b[26] << 16), h: 1 + (b[27] | b[28] << 8 | b[29] << 16));
+  }
+  if (tag == 'VP8L') {
+    if (b[20] != 0x2F) return null;
+    return (w: 1 + (b[21] | (b[22] & 0x3F) << 8), h: 1 + ((b[22] >> 6) | b[23] << 2 | (b[24] & 0x0F) << 10));
+  }
+  if (tag == 'VP8 ') {
+    if (b[23] != 0x9D || b[24] != 0x01 || b[25] != 0x2A) return null;
+    return (w: (b[26] | b[27] << 8) & 0x3FFF, h: (b[28] | b[29] << 8) & 0x3FFF);
+  }
+  return null;
+}
+
+/// Размеры (ширина, высота) из заголовка PNG/JPEG/WEBP или null, если не удалось.
 ({int w, int h})? imageSize(List<int> b) {
+  if (b.length >= 12 && detectImageExt(b) == 'webp') return webpSize(b);
   if (b.length >= 24 && detectImageExt(b) == 'png') {
     int u32(int i) => (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
     return (w: u32(16), h: u32(20));
@@ -299,6 +318,58 @@ class CoverStore {
         if (f != null && await f.exists()) await f.delete();
       } catch (_) {}
     }
+  }
+
+  /// Файл своего фона `id.bg.ext` по имени или null, если имя не годится.
+  File? bgFileOf(String name) {
+    final n = safeBackground(name);
+    if (n.isEmpty || n.startsWith('builtin:')) return null;
+    return File('${dir.path}${Platform.pathSeparator}$n');
+  }
+
+  /// Свой фон: сигнатура JPEG/PNG/WEBP, не больше 10 МБ и 4096 px, запись атомарно.
+  /// Старые файлы с другим расширением удаляет [deleteOtherBackgrounds] после сохранения библиотеки. Возвращает имя файла.
+  Future<String> saveBackground(String profileId, Uint8List bytes) async {
+    if (!_idRe.hasMatch(profileId)) throw CoverException('Неверный профиль');
+    if (bytes.isEmpty || bytes.length > maxUserCoverBytes) throw CoverException('Файл больше 10 МБ');
+    final ext = detectImageExt(bytes);
+    if (ext == null) throw CoverException('Это не JPEG, PNG или WEBP');
+    final size = imageSize(bytes);
+    if (ext == 'webp' && size == null) throw CoverException('Не удалось прочитать размер WEBP');
+    if (size != null && (size.w <= 0 || size.h <= 0 || size.w > maxCoverSide || size.h > maxCoverSide)) {
+      throw CoverException('Картинка больше $maxCoverSide×$maxCoverSide пикселей');
+    }
+    await dir.create(recursive: true);
+    final name = '$profileId.bg.$ext';
+    final dest = File('${dir.path}${Platform.pathSeparator}$name');
+    final tmp = File('${dest.path}.$pid.tmp');
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(dest.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+    return name;
+  }
+
+  /// Удаляет файлы фона профиля, кроме [keep] (вызывать после сохранения библиотеки).
+  Future<void> deleteOtherBackgrounds(String profileId, String keep) async {
+    for (final e in const ['jpg', 'png', 'webp']) {
+      final n = '$profileId.bg.$e';
+      if (n != keep) await deleteBackground(profileId, n);
+    }
+  }
+
+  /// Удаляет файл фона, только если он принадлежит профилю.
+  Future<void> deleteBackground(String profileId, String name) async {
+    if (!name.startsWith('$profileId.bg.')) return;
+    final f = bgFileOf(name);
+    try {
+      if (f != null && await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   /// Временная обложка -> постоянная `id.ext`; файлы профиля с другим расширением удаляются.

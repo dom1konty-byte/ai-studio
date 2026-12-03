@@ -360,14 +360,15 @@ void main() {
     testWidgets('главная: быстрый звук всегда виден, без overflow', (t) async {
       final rig = await pumpApp(t);
       expect(find.byKey(const Key('quick-device')), findsOneWidget);
-      expect(find.text('Вернуть как было'), findsNothing);
+      expect(find.byKey(const Key('home-revert')), findsOneWidget);
+      expect(t.widget<IconButton>(find.byKey(const Key('home-revert'))).onPressed, isNull);
       expect(find.text('🔊 Колонки'), findsOneWidget);
       expect(t.takeException(), isNull);
       // с активным профилем: и звук, и кнопка
       await t.runAsync(() => rig.c.activate(rig.c.profiles.first));
       await t.runAsync(() => rig.settle());
       await t.pump();
-      expect(find.text('Вернуть как было'), findsOneWidget);
+      expect(t.widget<IconButton>(find.byKey(const Key('home-revert'))).onPressed, isNotNull);
       expect(find.byKey(const Key('quick-volume')), findsOneWidget);
       expect(t.takeException(), isNull);
       // переключение через список

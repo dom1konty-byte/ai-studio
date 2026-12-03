@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../platform/window_mode.dart';
 import '../state/app_controller.dart';
 import 'heavy_dialog.dart';
 import 'home_screen.dart';
+import 'mini_panel.dart';
 import 'theme.dart';
 
 /// Показ окна перед диалогом (окно может быть спрятано в трее). В тестах подменяется.
@@ -14,9 +16,12 @@ abstract class WindowPresenter {
 
 /// Корень приложения: тема, главная и показ диалогов по запросам контроллера.
 class ProfiliApp extends StatefulWidget {
-  const ProfiliApp({super.key, required this.controller, this.window});
+  const ProfiliApp({super.key, required this.controller, this.window, this.mode});
   final AppController controller;
   final WindowPresenter? window;
+
+  /// Режим окна (мини-панель у часов); null — мини-панели нет.
+  final WindowMode? mode;
 
   @override
   State<ProfiliApp> createState() => _ProfiliAppState();
@@ -86,6 +91,8 @@ class _ProfiliAppState extends State<ProfiliApp> {
     // Окно может быть спрятано в трее: показываем только для диалогов (не для коротких сообщений).
     if (r is! InfoRequest) {
       try {
+        // Диалог не помещается в мини-панель: сначала обычное окно.
+        await widget.mode?.ensureFull();
         await widget.window?.bringToFront();
       } catch (_) {}
     }
@@ -196,6 +203,43 @@ class _ProfiliAppState extends State<ProfiliApp> {
         _ => kind,
       };
 
+  /// Компактный режим: обычный экран остаётся в дереве (не теряет состояние), поверх — мини-панель.
+  Widget _withCompact(Widget child) {
+    final mode = widget.mode!;
+    return ListenableBuilder(
+      listenable: mode,
+      builder: (context, _) => Stack(fit: StackFit.expand, children: [
+        // Обычный экран не выбрасываем (редактор и выбор не теряются). В компактном режиме он
+        // скрыт и считается на размере обычного окна, чтобы маленькое окно его не ломало.
+        Offstage(
+          offstage: mode.compact,
+          child: TickerMode(
+            enabled: !mode.compact,
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              minWidth: mode.compact ? 900 : null,
+              maxWidth: mode.compact ? 900 : null,
+              minHeight: mode.compact ? 600 : null,
+              maxHeight: mode.compact ? 600 : null,
+              child: child,
+            ),
+          ),
+        ),
+        if (mode.compact)
+          Positioned.fill(
+            child: HeroControllerScope.none(
+              child: Navigator(
+                key: const Key('compact-nav'),
+                onGenerateRoute: (_) => PageRouteBuilder<void>(
+                  pageBuilder: (_, __, ___) => MiniPanel(controller: widget.controller, mode: mode),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -204,6 +248,7 @@ class _ProfiliAppState extends State<ProfiliApp> {
       navigatorKey: _nav,
       scaffoldMessengerKey: _messenger,
       theme: buildTheme(),
+      builder: widget.mode == null ? null : (context, child) => _withCompact(child ?? const SizedBox.shrink()),
       home: HomeScreen(controller: widget.controller),
     );
   }

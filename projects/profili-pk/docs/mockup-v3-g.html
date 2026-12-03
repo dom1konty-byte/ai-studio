@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v3 G — Как Netflix</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#141414;color:#fff;position:relative}
+.nav{position:absolute;top:0;left:0;right:0;height:64px;display:flex;align-items:center;gap:24px;padding:0 48px;z-index:3;background:linear-gradient(#000c,transparent);font-size:15px}
+.logo{font-size:22px;font-weight:800;color:#e50914;margin-right:16px}
+.nav span.on{font-weight:700}.nav span{color:#e5e5e5}
+.nav .grow{flex:1}
+.seg{display:flex;background:#000a;border:1px solid #fff3;border-radius:4px;height:40px;align-items:center;padding:3px}
+.seg span{height:32px;padding:0 12px;display:flex;align-items:center;border-radius:2px}.seg .on{background:#e50914;font-weight:700}
+.vol{display:flex;align-items:center;gap:8px;width:140px}
+.trk{flex:1;height:4px;background:#ffffff55;position:relative}.trk i{position:absolute;inset:0 65% 0 0;background:#e50914}
+.hero{height:420px;position:relative;background:linear-gradient(110deg,#07123a,#1d4fd8 55%,#ff8a00 140%);overflow:hidden}
+.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#141414f0 0,#14141400 65%),linear-gradient(transparent 60%,#141414)}
+.hero .big{position:absolute;right:96px;top:48px;font-size:320px;opacity:.3;line-height:1}
+.info{position:absolute;left:48px;bottom:56px;z-index:2;width:560px}
+.badge{display:inline-block;background:#46d369;color:#000;font-weight:700;font-size:12px;padding:4px 12px;border-radius:2px;margin-bottom:12px}
+.info h1{font-size:72px;font-weight:800;letter-spacing:-1px;line-height:1}
+.info p{font-size:18px;color:#e5e5e5;margin:12px 0 24px}
+.btns{display:flex;gap:12px}
+.play{height:56px;padding:0 40px;border-radius:4px;background:#fff;color:#000;font-size:20px;font-weight:800;display:flex;align-items:center}
+.more{height:56px;padding:0 28px;border-radius:4px;background:#6d6d6eb3;font-size:18px;font-weight:600;display:flex;align-items:center}
+.rows{padding:0 48px;position:relative;z-index:2;margin-top:-24px}
+.rows h2{font-size:18px;font-weight:700;margin:0 0 8px;color:#e5e5e5}
+.r{display:flex;gap:12px;margin-bottom:12px}
+.c{width:208px;height:112px;border-radius:4px;background:var(--bg);position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:12px;flex:none}
+.c .e{position:absolute;top:8px;right:12px;font-size:44px;opacity:.9}
+.c b{position:relative;font-size:16px}.c small{position:relative;font-size:12px;color:#e5e5e5}
+.c.sel{outline:3px solid #fff;outline-offset:2px}
+.c.new{background:#2a2a2a;border:2px dashed #666;align-items:center;justify-content:center;color:#b3b3b3;font-size:14px}
+.c.new i{font-style:normal;font-size:36px}
+.g1{--bg:linear-gradient(160deg,#ffe600,#ff8a00 60%,#5a2a00)}.g2{--bg:linear-gradient(160deg,#3d7bff,#0a1a4a)}.g3{--bg:linear-gradient(160deg,#ffe600,#b026ff 70%,#1a0033)}
+.w1{--bg:linear-gradient(160deg,#4285f4,#102a5e)}.w2{--bg:linear-gradient(160deg,#d97757,#4a1e0e)}.w3{--bg:linear-gradient(160deg,#10a37f,#07281f)}.w4{--bg:linear-gradient(160deg,#2962ff,#0a1440)}
+.k1{--bg:linear-gradient(160deg,#e50914,#3a0206)}
+.foot{position:absolute;left:0;right:0;bottom:0;height:48px;display:flex;align-items:center;gap:24px;padding:0 48px;background:#000c;font-size:14px;color:#e5e5e5}
+.foot .grow{flex:1}
+</style></head><body>
+<div class="nav"><div class="logo">ПРОФИЛИ</div><span class="on">Главная</span><span>Игры</span><span>Работа</span><span>Кино</span>
+ <div class="grow"></div>
+ <div class="seg"><span>🔊 Колонки</span><span class="on">🎧 Наушники</span></div><div class="vol">🔉<div class="trk"><i></i></div>35%</div><span>↩ Вернуть как было</span></div>
+<div class="hero"><div class="big">🎯</div>
+ <div class="info"><div class="badge">АКТИВЕН</div><h1>CS2</h1><p>1280×960 · 240 Гц · Наушники 35%</p>
+ <div class="btns"><div class="play">▶ Играть</div><div class="more">ⓘ Подробнее</div></div></div></div>
+<div class="rows">
+ <h2>Игры</h2>
+ <div class="r"><div class="c g1"><div class="e">🔫</div><b>PUBG</b><small>1920×1080 · 144 Гц</small></div>
+  <div class="c g2 sel"><div class="e">🎯</div><b>CS2</b><small>Активен</small></div>
+  <div class="c g3"><div class="e">🤖</div><b>Cyberpunk 2077</b><small>2560×1440 · 60 Гц</small></div>
+  <div class="c new"><i>＋</i>Добавить игру</div></div>
+ <h2>Работа</h2>
+ <div class="r"><div class="c w1"><div class="e">🌐</div><b>Chrome</b></div><div class="c w2"><div class="e">✳</div><b>Claude</b></div><div class="c w3"><div class="e">💬</div><b>ChatGPT</b></div><div class="c w4"><div class="e">📈</div><b>TradingView</b></div></div>
+ <h2>Кино</h2>
+ <div class="r"><div class="c k1"><div class="e">🎬</div><b>Кинозал</b><small>Колонки 50%</small></div></div>
+</div>
+<div class="foot">📊 Что съедает компьютер<div class="grow"></div>⚙ Настройки</div>
+</body></html>

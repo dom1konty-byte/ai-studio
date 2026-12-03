@@ -155,7 +155,7 @@ void main() {
       }
     });
 
-    test('браузер в списке «закрыть после» — окно отдельно не закрываем', () async {
+    test('браузер в списке «закрыть после» — окно сайтов всё равно закрываем первым', () async {
       final w = _world();
       final cfg = _sites(
           closeAfter: true, extra: const [OpenEntry(name: 'Chrome', kind: OpenKind.exe, target: chromePath)]);
@@ -167,7 +167,60 @@ void main() {
       };
       w.windows.windows.add(const WinInfo(hwnd: 500, pid: 70, path: chromePath));
       await a.revert(before);
-      expect(w.windows.closed, isEmpty);
+      expect(w.windows.closed, [500]);
+    });
+  });
+
+  group('1.5.1: порядок открытия и закрытия', () {
+    /// Браузер не запущен; каждый запуск chrome.exe создаёт новое окно (500, 501, ...).
+    FakeWorld cold() {
+      final w = _world();
+      w.windows.windows.clear();
+      var n = 500;
+      w.shell.onOpen = (t) {
+        if (t == chromePath) w.windows.windows.add(WinInfo(hwnd: n++, pid: 70, path: chromePath));
+      };
+      return w;
+    }
+
+    const chromeEntry = OpenEntry(name: 'Chrome', kind: OpenKind.exe, target: chromePath);
+
+    test('браузер в списке: сначала браузер, потом сайты; откат: сначала окно сайтов, потом браузер', () async {
+      final w = cold();
+      final a = _act(w, _sites(closeAfter: true, extra: [chromeEntry]));
+      final before = <String, dynamic>{'already': []};
+      w.process.procs.add(const ProcInfo(pid: 70, name: 'chrome.exe', path: chromePath));
+      await a.apply(before);
+      expect(w.shell.opened.first, chromePath);
+      expect(w.shell.opened[1], startsWith('$chromePath --new-window'));
+      expect((before['siteWindow'] as Map)['hwnd'], 501);
+      w.shell.opened.clear();
+      w.log.clear();
+      await a.revert(before);
+      expect(w.log.indexOf('win.close'), lessThan(w.log.indexOf('proc.close')));
+      expect(w.windows.closed, [501]);
+    });
+
+    test('браузер не в списке и не запущен: сначала запуск без адресов', () async {
+      final w = cold();
+      final a = _act(w, _sites());
+      final before = <String, dynamic>{};
+      await a.apply(before);
+      expect(w.shell.opened.first, chromePath);
+      expect(w.shell.opened[1], startsWith('$chromePath --new-window'));
+      expect((before['siteWindow'] as Map)['hwnd'], 501);
+    });
+
+    test('браузер уже запущен: без лишнего запуска', () async {
+      final w = _world();
+      final a = _act(w, _sites());
+      await a.apply(<String, dynamic>{});
+      expect(w.shell.opened, hasLength(1));
+      expect(w.shell.opened.first, contains('--new-window'));
+    });
+
+    test('подсказка про «Продолжить с того же места» есть в редакторе', () {
+      expect(OpenAppsAction.sessionPause, const Duration(milliseconds: 1500));
     });
   });
 

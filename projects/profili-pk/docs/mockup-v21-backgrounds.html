@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v2.1 — встроенные фоны</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#0b0c10;color:#fff}
+.win{width:1280px;height:800px;position:relative;display:flex}
+.side{width:176px;background:#07080b;padding:24px 16px;display:flex;flex-direction:column;gap:8px}
+.side h1{font-size:16px;font-weight:600;color:#9aa3b2;margin-bottom:16px;padding-left:8px}
+.nav{height:48px;border-radius:8px;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:16px;color:#9aa3b2}
+.nav.on{background:#1f2a44;color:#fff;font-weight:700;border-left:4px solid #5aa0ff}
+.nav.plus{color:#6b7280}.sp{flex:1}
+.main{flex:1;display:flex;flex-direction:column}
+.hero{height:456px;position:relative;overflow:hidden}
+.night{position:absolute;inset:0;background:
+radial-gradient(circle at 12% 62%,#ffd16655 0 2px,transparent 3px),
+radial-gradient(circle at 20% 70%,#ff9ad555 0 2px,transparent 3px),
+radial-gradient(circle at 30% 66%,#ffd16666 0 2px,transparent 3px),
+radial-gradient(ellipse 300px 160px at 78% 42%,#4aa3ff55,transparent),
+linear-gradient(180deg,#060a1f 0%,#14204f 55%,#2b2060 100%)}
+.city{position:absolute;left:0;right:0;bottom:90px;height:120px;background:
+repeating-linear-gradient(90deg,#0a0e24 0 40px,#0d1230 40px 52px,#080b1c 52px 100px);opacity:.9;
+-webkit-mask:linear-gradient(transparent,#000 40%);mask:linear-gradient(transparent,#000 40%)}
+.lights{position:absolute;left:0;right:0;bottom:90px;height:120px;background:
+repeating-linear-gradient(90deg,transparent 0 12px,#ffd16688 12px 15px,transparent 15px 31px),
+repeating-linear-gradient(0deg,transparent 0 14px,#0a0e24 14px 22px);opacity:.55}
+.window{position:absolute;right:56px;top:56px;width:340px;height:230px;border:8px solid #05071a;border-radius:6px;background:linear-gradient(180deg,#0e1b4acc,#3a2a7a99);box-shadow:inset 0 0 40px #6aa8ff44,0 0 40px #000a}
+.window:before{content:"";position:absolute;left:50%;top:0;bottom:0;width:8px;background:#05071a}
+.moon{position:absolute;right:120px;top:84px;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff,#cfd8ff 60%,#8a9be0);box-shadow:0 0 40px #aab8ff}
+.mon{position:absolute;right:150px;bottom:40px;width:300px;height:180px;border-radius:10px;background:#0a0c16;border:6px solid #1a1d2c;box-shadow:0 0 60px #4aa3ff55}
+.mon:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,#1d4fd8aa,#0a1a4a 60%),repeating-linear-gradient(0deg,transparent 0 12px,#ffffff14 12px 14px)}
+.mon:after{content:"";position:absolute;left:50%;bottom:-40px;width:80px;height:34px;margin-left:-40px;background:linear-gradient(#1a1d2c,#10121c);clip-path:polygon(35% 0,65% 0,100% 100%,0 100%)}
+.desk{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(#1a1230,#0b0818)}
+.hero:before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(90deg,#0b0c10e6 0%,#0b0c1000 65%),linear-gradient(transparent 55%,#0b0c10)}
+.top{position:absolute;top:24px;right:32px;display:flex;gap:8px;z-index:2}
+.chip{height:48px;padding:0 20px;border-radius:24px;background:#000a;display:flex;align-items:center;font-size:15px;border:1px solid #fff2}
+.info{position:absolute;left:48px;bottom:40px;z-index:2}
+.info h2{font-size:64px;font-weight:800;letter-spacing:-1px}
+.info p{font-size:18px;color:#d0d6e2;margin:4px 0 24px}
+.btn{height:64px;padding:0 48px;border-radius:32px;background:#fff;color:#000;font-size:22px;font-weight:800;display:inline-flex;align-items:center}
+.car{flex:1;padding:16px 32px 0 48px;color:#6b7280;font-size:14px}
+.foot{height:72px;background:#07080b;display:flex;align-items:center;padding:0 32px;gap:16px;font-size:14px}
+.foot .grow{flex:1;color:#9aa3b2}
+.snd{display:flex;background:#1b1e27;border-radius:24px;height:48px;align-items:center;padding:4px;gap:4px}
+.snd span{height:40px;padding:0 16px;border-radius:20px;display:flex;align-items:center}.snd .on{background:#5aa0ff;color:#000;font-weight:700}
+.btn2{height:48px;padding:0 20px;border-radius:8px;background:#1b1e27;display:flex;align-items:center;font-weight:600}
+.dim{position:absolute;inset:0;background:#000000a6;z-index:10}
+.dlg{position:absolute;left:290px;top:90px;width:700px;height:620px;border-radius:16px;background:#171a23;border:1px solid #ffffff2e;box-shadow:0 24px 64px #000;z-index:11;padding:24px;display:flex;flex-direction:column;gap:16px}
+.dlg h3{font-size:22px}
+.dlg p{font-size:14px;color:#9aa3b2;margin-top:-8px}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.th{height:112px;border-radius:12px;position:relative;overflow:hidden;border:2px solid #ffffff1f}
+.th span{position:absolute;left:0;right:0;bottom:0;padding:6px 8px;font-size:13px;background:#000a}
+.th.sel{border:3px solid #5aa0ff;box-shadow:0 0 0 3px #5aa0ff44}
+.th.sel:after{content:"✓";position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:12px;background:#5aa0ff;color:#000;font-weight:800;text-align:center;line-height:24px;font-size:14px}
+.f1{background:linear-gradient(180deg,#060a1f,#2b2060)}
+.f1:before{content:"";position:absolute;left:30%;top:20%;width:40%;height:45%;background:#1d4fd8aa;border:3px solid #0a0c16;border-radius:4px}
+.f2{background:radial-gradient(ellipse at 50% 15%,#ffffff55,transparent 40%),linear-gradient(#2a0a0a,#0d0305)}
+.f2:before{content:"";position:absolute;left:0;right:0;bottom:0;height:40%;background:repeating-linear-gradient(90deg,#5a0f1a 0 14px,#2a0a10 14px 20px)}
+.f3{background:linear-gradient(180deg,#1a0838,#ff2bd6 120%)}
+.f3:before{content:"";position:absolute;left:0;right:0;bottom:0;height:55%;background:repeating-linear-gradient(90deg,#0a0420 0 12px,#12062e 12px 22px,#07021a 22px 40px);box-shadow:0 -4px 16px #00e5ff88}
+.f4{background:linear-gradient(180deg,#2a2f6b,#ff9a5a 70%,#ffd9a0)}
+.f4:before{content:"";position:absolute;left:-10%;right:-10%;bottom:-20%;height:70%;background:#1b2038;clip-path:polygon(0 100%,25% 25%,40% 55%,60% 10%,80% 50%,100% 100%)}
+.f5{background:radial-gradient(circle at 30% 40%,#7c3aed88,transparent 40%),radial-gradient(circle at 75% 65%,#06b6d466,transparent 35%),radial-gradient(circle at 12% 15%,#fff 0 1px,transparent 2px),radial-gradient(circle at 60% 20%,#fff 0 1px,transparent 2px),radial-gradient(circle at 88% 30%,#fff 0 2px,transparent 3px),#04030f}
+.f6{background:linear-gradient(135deg,#1f2937,#374151 55%,#111827)}
+.own{border:2px dashed #ffffff55;background:#ffffff0d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:14px}
+.own i{font-style:normal;font-size:28px}
+.acts{margin-top:auto;display:flex;justify-content:flex-end;gap:16px}
+.acts div{height:48px;padding:0 32px;border-radius:24px;display:flex;align-items:center;font-weight:700;font-size:16px;background:#2a2f3b}
+.acts .ok{background:#5aa0ff;color:#000}
+</style></head><body>
+<div class="win">
+<div class="side"><h1>Профили ПК</h1>
+<div class="nav">🎮 Игры</div><div class="nav on">💼 Работа</div><div class="nav">🎬 Кино</div><div class="nav plus">＋ Группа</div>
+<div class="sp"></div><div class="nav">⚙ Настройки</div></div>
+<div class="main">
+<div class="hero"><div class="night"></div><div class="window"></div><div class="moon"></div><div class="city"></div><div class="lights"></div><div class="mon"></div><div class="desk"></div>
+<div class="top"><div class="chip">🖼 Сменить фон</div></div>
+<div class="info"><h2>Работа</h2><p>Chrome · Claude · ChatGPT · TradingView · Колонки 30%</p><div class="btn">▶ Включить</div></div></div>
+<div class="car">Профили группы «Работа»</div>
+<div class="foot"><div class="grow">Активного профиля нет</div>
+<div class="snd"><span class="on">🔊 Колонки</span><span>🎧 Наушники</span><span>30%</span></div>
+<div class="btn2">↺ Вернуть как было</div></div>
+</div></div>
+<div class="dim"></div>
+<div class="dlg"><h3>Фон профиля</h3><p>Выбери встроенный фон или свою картинку</p>
+<div class="g">
+<div class="th f1 sel"><span>Рабочий стол ночью</span></div>
+<div class="th f2"><span>Кинозал</span></div>
+<div class="th f3"><span>Город неон</span></div>
+<div class="th f4"><span>Горы рассвет</span></div>
+<div class="th f5"><span>Космос</span></div>
+<div class="th f6"><span>Минимал градиент</span></div>
+<div class="th own"><i>📁</i>Своё фото…</div></div>
+<div class="acts"><div>Отмена</div><div class="ok">Готово</div></div></div>
+</body></html>
