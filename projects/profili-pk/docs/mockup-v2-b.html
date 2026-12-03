@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v2 B — HUD</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#05070d;color:#d8f6ff}
+.mono{font-family:Consolas,"Courier New",monospace}
+.win{width:1280px;height:800px;position:relative;padding:24px 32px;display:flex;flex-direction:column;gap:16px;
+background:repeating-linear-gradient(0deg,#00e5ff08 0 1px,transparent 1px 4px),radial-gradient(circle at 80% 0,#1a0a3a 0,#05070d 60%)}
+.head{display:flex;align-items:center;gap:24px;height:56px}
+.head h1{font-size:22px;letter-spacing:4px;text-transform:uppercase;color:#00e5ff;text-shadow:0 0 12px #00e5ff}
+.head h1 small{display:block;font-size:11px;color:#6a8a99;letter-spacing:2px}
+.tabs{display:flex;gap:8px;flex:1;margin-left:16px}
+.tab{height:48px;padding:0 24px;display:flex;align-items:center;font-size:15px;letter-spacing:2px;text-transform:uppercase;color:#6a8a99;border:1px solid #1c3a47;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)}
+.tab.on{color:#05070d;background:#00e5ff;font-weight:700;box-shadow:0 0 16px #00e5ff}
+.hud{display:flex;gap:16px;font-size:13px}
+.m{width:112px}.m i{display:block;height:6px;background:#12232c;margin-top:4px}.m i b{display:block;height:6px;background:#00e5ff;box-shadow:0 0 8px #00e5ff}
+.w23 i b{width:23%}.w61 i b{width:61%}
+.m.r i b{background:#ff2d75;box-shadow:0 0 8px #ff2d75}
+.sec{font-size:12px;letter-spacing:3px;color:#6a8a99;text-transform:uppercase}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;flex:1}
+.slot{position:relative;border:1px solid #1c3a47;background:linear-gradient(transparent 40%,#000a),var(--bg);padding:24px;display:flex;flex-direction:column;justify-content:flex-end;--c:#00e5ff}
+.slot:before,.slot:after{content:"";position:absolute;width:24px;height:24px;border:2px solid var(--c);box-shadow:0 0 8px var(--c)}
+.slot:before{top:-1px;left:-1px;border-right:0;border-bottom:0}.slot:after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.slot .n{position:absolute;top:16px;left:24px;font-size:13px;color:var(--c)}
+.slot .e{position:absolute;top:56px;left:0;right:0;text-align:center;font-size:88px;opacity:.85}
+.slot h2{font-size:26px;letter-spacing:2px;text-transform:uppercase}
+.slot p{font-size:13px;color:#a8c4cf;margin:8px 0 16px}
+.key{align-self:flex-start;font-size:12px;padding:4px 12px;border:1px solid var(--c);color:var(--c)}
+.slot.on{--c:#4cff8a;box-shadow:0 0 24px #4cff8a55}
+.slot .st{position:absolute;top:16px;right:24px;font-size:12px;color:#4cff8a;letter-spacing:2px}
+.s1{--bg:linear-gradient(150deg,#3a2a00,#1a1000)}.s2{--bg:linear-gradient(150deg,#0a2a5a,#06101f)}.s3{--bg:linear-gradient(150deg,#3a0a4a,#10051a)}
+.add{border-style:dashed;align-items:center;justify-content:center;background:none;color:#6a8a99;--c:#1c3a47;text-align:center}
+.add .pl{font-size:56px;color:#00e5ff}.add h2{font-size:16px}
+.bar{height:80px;border:1px solid #1c3a47;background:#07101a;display:flex;align-items:center;gap:24px;padding:0 24px;font-size:14px}
+.bar .grow{flex:1}.bar .grow b{color:#4cff8a}
+.snd{display:flex;gap:8px;align-items:center}
+.sw{height:48px;padding:0 16px;display:flex;align-items:center;border:1px solid #1c3a47;color:#6a8a99}
+.sw.on{border-color:#00e5ff;color:#00e5ff;box-shadow:inset 0 0 12px #00e5ff44}
+.btn{height:48px;padding:0 24px;display:flex;align-items:center;font-weight:700;letter-spacing:1px;border:1px solid #ff2d75;color:#ff2d75;text-transform:uppercase;font-size:13px}
+.btn.g{border-color:#1c3a47;color:#d8f6ff}
+</style></head><body>
+<div class="win">
+<div class="head"><h1>Профили ПК<small class="mono">// SYS.PROFILES v2</small></h1>
+<div class="tabs"><div class="tab on">Игры</div><div class="tab">Работа</div><div class="tab">Кино</div><div class="tab">+</div></div>
+<div class="hud mono"><div class="m w23">ЦП 23%<i><b></b></i></div><div class="m r w61">ОЗУ 61%<i><b></b></i></div></div>
+<div class="btn g">📊 Что съедает ПК</div><div class="btn g">⚙ Настройки</div></div>
+<div class="sec mono">[ Группа: Игры · слотов 3/4 ]</div>
+<div class="slots">
+<div class="slot s1"><div class="n mono">СЛОТ 01</div><div class="e">🍳</div><h2>PUBG</h2><p class="mono">1920×1080 · 144 Гц · Наушники 50%</p><div class="key mono">Ctrl+Alt+1</div></div>
+<div class="slot s2 on"><div class="n mono">СЛОТ 02</div><div class="st mono">● АКТИВЕН</div><div class="e">🎯</div><h2>CS2</h2><p class="mono">1280×960 · 240 Гц · Наушники 35%</p><div class="key mono">Ctrl+Alt+2</div></div>
+<div class="slot s3"><div class="n mono">СЛОТ 03</div><div class="e">🤖</div><h2>Cyberpunk 2077</h2><p class="mono">1920×1080 · 144 Гц · Наушники 50%</p><div class="key mono">Ctrl+Alt+3</div></div>
+<div class="slot add"><div class="n mono">СЛОТ 04</div><div><div class="pl">+</div><h2>Добавить игру</h2></div></div>
+</div>
+<div class="bar"><div class="grow">СТАТУС: <b>CS2 активен</b> · после выхода из игры всё вернётся</div>
+<div class="snd mono"><div class="sw">🔊 Колонки</div><div class="sw on">🎧 Наушники</div><div class="sw on">35%</div></div>
+<div class="btn">↺ Вернуть как было</div></div>
+</div>
+</body></html>

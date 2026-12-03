@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v3 F — Как Xbox</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:radial-gradient(circle at 30% 0,#0e3a1a,#070a08 60%);color:#fff;display:flex}
+.side{width:200px;background:#050805e0;padding:24px 16px;display:flex;flex-direction:column;gap:8px;border-right:1px solid #ffffff14}
+.side h1{font-size:16px;color:#7fbf8f;padding-left:8px;margin-bottom:16px}
+.nav{height:48px;border-radius:8px;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:16px;color:#9ab5a0}
+.nav.on{background:#107c10;color:#fff;font-weight:700}
+.sp{flex:1}
+.main{flex:1;padding:24px 40px;display:flex;flex-direction:column}
+.top{height:48px;display:flex;align-items:center;gap:16px;justify-content:flex-end;margin-bottom:24px}
+.top .grow{flex:1;font-size:28px;font-weight:700}
+.time{font-size:18px;color:#cfe9d4}
+.ava{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#3fd04a,#0a5a12);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(4,200px);grid-auto-rows:200px;gap:16px}
+.t{border-radius:8px;background:var(--bg);position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:16px}
+.t .e{position:absolute;top:16px;right:16px;font-size:64px;opacity:.9}
+.t b{font-size:20px;position:relative}.t small{font-size:13px;color:#e0e8e2;position:relative}
+.t.big{grid-column:span 2;grid-row:span 2;outline:4px solid #4cff6a;outline-offset:2px}
+.t.big .e{font-size:180px;top:32px;right:32px;opacity:.55}
+.t.big b{font-size:44px}.t.big small{font-size:16px}
+.badge{position:relative;align-self:flex-start;background:#4cff6a;color:#000;font-weight:700;font-size:12px;padding:4px 12px;border-radius:12px;margin-bottom:8px}
+.playb{position:relative;align-self:flex-start;margin-top:16px;height:48px;padding:0 32px;border-radius:8px;background:#fff;color:#000;font-weight:800;font-size:18px;display:flex;align-items:center}
+.t.mid{grid-column:span 2;grid-row:span 1}
+.g1{--bg:linear-gradient(160deg,#ffe600,#ff8a00 60%,#5a2a00)}.g2{--bg:linear-gradient(160deg,#3d7bff,#0a1a4a)}.g3{--bg:linear-gradient(160deg,#ffe600,#b026ff 70%,#1a0033)}
+.w{--bg:linear-gradient(160deg,#2f6fed,#12285e)}.k{--bg:linear-gradient(160deg,#c0262d,#3a0a10)}
+.t.new{background:#101a12;border:2px dashed #3b5a42;align-items:center;justify-content:center;color:#8fb59a}
+.t.new i{font-style:normal;font-size:48px}
+.t.sm{grid-column:span 1;grid-row:span 1}
+.sys{grid-column:span 2;background:#14301a;flex-direction:row;align-items:center;gap:16px}
+.sico{font-size:48px}.stt{font-size:18px}.sst{color:#9fd0a8}
+.pnl{position:absolute;right:40px;bottom:24px;left:240px;height:72px;border-radius:8px;background:#050805e6;border:1px solid #ffffff14;display:flex;align-items:center;gap:16px;padding:0 16px;font-size:14px}
+.pnl .grow{flex:1}
+.seg{display:flex;background:#16241a;border-radius:8px;padding:4px;height:48px;align-items:center}
+.seg span{height:40px;padding:0 16px;display:flex;align-items:center;border-radius:6px}.seg .on{background:#107c10;font-weight:700}
+.vol{display:flex;align-items:center;gap:12px;width:200px}
+.trk{flex:1;height:8px;border-radius:4px;background:#2a3a2e;position:relative}.trk i{position:absolute;inset:0 65% 0 0;border-radius:4px;background:#4cff6a}
+.btn2{height:48px;padding:0 20px;border-radius:8px;background:#16241a;border:1px solid #3b5a42;display:flex;align-items:center;font-weight:600}
+</style></head><body>
+<div class="side"><h1>Профили ПК</h1>
+<div class="nav on">🎮 Игры</div><div class="nav">💼 Работа</div><div class="nav">🎬 Кино</div>
+<div class="sp"></div><div class="nav">⚙ Настройки</div></div>
+<div class="main">
+ <div class="top"><div class="grow">Игры</div><div class="time">21:47</div><div class="ava">Д</div></div>
+ <div class="grid">
+  <div class="t big g2"><div class="e">🎯</div><div class="badge">АКТИВЕН</div><b>CS2</b><small>1280×960 · 240 Гц · Наушники 35%</small><div class="playb">▶ Играть</div></div>
+  <div class="t mid g1"><div class="e">🔫</div><b>PUBG</b><small>1920×1080 · 144 Гц</small></div>
+  <div class="t mid g3"><div class="e">🤖</div><b>Cyberpunk 2077</b><small>2560×1440 · 60 Гц</small></div>
+  <div class="t sm w"><div class="e">💼</div><b>Работа</b><small>Chrome · Claude · ChatGPT · TradingView</small></div>
+  <div class="t sm k"><div class="e">🎬</div><b>Кино</b><small>Колонки 50%</small></div>
+  <div class="t sm new"><i>＋</i><small>Добавить игру</small></div>
+  <div class="t sys"><div class="sico">📊</div><div><b class="stt">Что съедает компьютер</b><br><small class="sst">ЦП 23% · ОЗУ 61%</small></div></div>
+ </div>
+</div>
+<div class="pnl"><div class="seg"><span>🔊 Колонки</span><span class="on">🎧 Наушники</span></div><div class="vol">🔉<div class="trk"><i></i></div>35%</div><div class="grow"></div><div class="btn2">↩ Вернуть как было</div></div>
+</body></html>

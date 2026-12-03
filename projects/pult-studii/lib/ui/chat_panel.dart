@@ -17,6 +17,7 @@ import '../services/rate_limit.dart';
 import '../services/readme_parser.dart';
 import '../state/app_controller.dart';
 import '../state/chat_controller.dart';
+import 'ask_tile.dart';
 import 'docs_dialog.dart';
 import 'limit_banner.dart';
 import 'md_style.dart';
@@ -842,6 +843,10 @@ class _ChatPanelState extends State<ChatPanel> {
             ],
           ),
         );
+      case MsgKind.install:
+        return _installTile(m);
+      case MsgKind.ask:
+        return AskTile(message: m, chat: chat);
       case MsgKind.denial:
         return Container(
           padding: const EdgeInsets.all(16),
@@ -863,6 +868,61 @@ class _ChatPanelState extends State<ChatPanel> {
           ),
         );
     }
+  }
+
+  Widget _installTile(ChatMessage m) {
+    final req = m.install!;
+    final disabled = m.resolved || !chat.canSend;
+    return Container(
+      key: const Key('install-tile'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+          color: Rubka.summaryBg,
+          border: Border.all(color: Rubka.amber),
+          borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Директор хочет установить: ${req.what}',
+              style: Rubka.head(15, color: Rubka.onAmber)),
+          const SizedBox(height: 4),
+          SelectableText(req.command, style: Rubka.mono()),
+          if (m.text.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(m.text, style: Rubka.body(size: 13, color: Rubka.error)),
+          ],
+          const SizedBox(height: 8),
+          if (m.resolved)
+            Text(m.outcome ?? 'Готово',
+                style: Rubka.body(size: 14, color: Rubka.success))
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  key: const Key('install-once'),
+                  onPressed:
+                      disabled ? null : () => chat.allowInstallOnce(m),
+                  child: const Text('Разрешить'),
+                ),
+                if (req.canAlways)
+                  OutlinedButton(
+                    key: const Key('install-always'),
+                    onPressed:
+                        disabled ? null : () => chat.allowInstallAlways(m),
+                    child: const Text('Всегда для этой программы'),
+                  ),
+                TextButton(
+                  key: const Key('install-deny'),
+                  onPressed: disabled ? null : () => chat.denyInstall(m),
+                  child: const Text('Отказать'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
   }
 
   List<Widget> _denialActions(ChatMessage m) {

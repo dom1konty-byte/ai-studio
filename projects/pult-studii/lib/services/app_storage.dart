@@ -279,16 +279,23 @@ class StateRepo {
     return _save();
   }
 
-  /// Прочитанные из файла правила тоже проверяем.
+  /// Прочитанные из файла правила тоже проверяем: только точные (без `*`),
+  /// без голых инструментов и без интерпретаторов; всё, что не проходит
+  /// проверки безопасности, отбрасывается (файл могли подменить).
   List<String> allowedTools(String slug) {
     final v = _proj(slug)['allowedTools'];
     return v is List
-        ? v.whereType<String>().where(isSafeRule).toSet().toList()
+        ? v
+            .whereType<String>()
+            .where((r) => !r.contains('*') && isSafeAnyRule(r))
+            .take(500)
+            .toSet()
+            .toList()
         : <String>[];
   }
 
   Future<void> addAllowedTools(String slug, Iterable<String> rules) {
-    final set = allowedTools(slug).toSet()..addAll(rules.where(isSafeRule));
+    final set = allowedTools(slug).toSet()..addAll(rules.where(isSafeAnyRule));
     _proj(slug)['allowedTools'] = set.toList();
     return _save();
   }
@@ -358,6 +365,20 @@ class StateRepo {
     } else {
       _data['nightTasks'] = tasks;
     }
+    return _save();
+  }
+
+  // ---------- Доступ директора (v1.5) ----------
+
+  /// Действующий уровень. Нет поля, «full» из старой версии или мусор -> install.
+  AccessLevel get accessLevel {
+    final v = _data['accessLevel'];
+    return AccessLevel.values.where((l) => l.name == v).firstOrNull ??
+        AccessLevel.install;
+  }
+
+  Future<void> setAccessLevel(AccessLevel level) {
+    _data['accessLevel'] = level.name;
     return _save();
   }
 }

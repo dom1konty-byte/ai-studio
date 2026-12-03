@@ -41,6 +41,7 @@ Future<(ChatController, FakeProc, StateRepo, MemoryStorage)> _make({
   final storage = MemoryStorage(
     state: {
       'repoPath': 'C:\\ai',
+      'accessLevel': 'normal', // поведение 1.4
       if (lastSeen != null || session != null)
         'projects': {
           'alpha': {

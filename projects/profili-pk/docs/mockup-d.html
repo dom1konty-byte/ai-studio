@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>D</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#3a4047;display:flex;align-items:center;justify-content:center;color:#d9dde2}
+.win{width:960px;height:640px;background:#1e2227;border:1px solid #14171a;border-radius:6px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 8px 32px #0008}
+.bar{height:32px;background:#15181c;display:flex;align-items:center;padding-left:12px;font-size:12px;color:#9aa1a9}
+.bar b{flex:1;font-weight:400}.bar span{width:40px;text-align:center}
+.st{height:56px;background:#2b3a2e;border-bottom:1px solid #3f5a45;display:flex;align-items:center;padding:0 16px;gap:12px;font-size:14px}
+.st span{flex:1}.st em{font-style:normal;color:#8be59f;font-weight:600}
+.btn{height:40px;padding:0 16px;border-radius:4px;background:#8be59f;color:#0d2013;font-weight:700;font-size:14px;display:flex;align-items:center}
+.list{flex:1;padding:8px 0;display:flex;flex-direction:column}
+.r{height:64px;display:flex;align-items:center;padding:0 16px;gap:16px;border-bottom:1px solid #2a2f35;font-size:14px}
+.r.on{background:#26303a;box-shadow:inset 3px 0 #8be59f}
+.ic{width:40px;height:40px;border-radius:6px;background:#2d343c;display:flex;align-items:center;justify-content:center;font-size:20px}
+.nm{width:200px;font-size:16px;font-weight:600}
+.sm{flex:1;color:#9aa1a9;font-family:Consolas,monospace;font-size:13px}
+.key{font-family:Consolas,monospace;font-size:12px;padding:4px 8px;border-radius:3px;background:#14171a;border:1px solid #394048;color:#b9c0c8}
+.go{width:48px;height:40px;border-radius:4px;background:#34404c;display:flex;align-items:center;justify-content:center;font-size:16px}
+.on .go{background:#8be59f;color:#0d2013}
+.add{color:#8fb4ff}
+.ft{height:48px;background:#15181c;display:flex;align-items:center;padding:0 16px;font-size:13px;color:#9aa1a9;gap:16px}
+.ft span{flex:1}.ft .set{flex:0}
+</style></head><body>
+<div class="win">
+<div class="bar"><b>Профили ПК</b><span>—</span><span>✕</span></div>
+<div class="st"><span>● Активен: <em>Cyberpunk 2077</em> — вернётся после выхода из игры</span><div class="btn">Вернуть как было</div></div>
+<div class="list">
+<div class="r on"><div class="ic">🎮</div><div class="nm">Cyberpunk 2077</div><div class="sm">2560×1440 · 165 Гц · Наушники 40%</div><div class="key">Ctrl+Alt+1</div><div class="go">■</div></div>
+<div class="r"><div class="ic">🎯</div><div class="nm">CS2</div><div class="sm">1920×1080 · 240 Гц · Наушники 30%</div><div class="key">Ctrl+Alt+2</div><div class="go">▶</div></div>
+<div class="r"><div class="ic">💼</div><div class="nm">Работа</div><div class="sm">2560×1440 · 60 Гц · Колонки 25%</div><div class="key">Ctrl+Alt+3</div><div class="go">▶</div></div>
+<div class="r"><div class="ic">🎬</div><div class="nm">Кино</div><div class="sm">3840×2160 · 60 Гц · ТВ 50%</div><div class="key">Ctrl+Alt+4</div><div class="go">▶</div></div>
+<div class="r add"><div class="ic">＋</div><div class="nm">Новый профиль</div></div>
+</div>
+<div class="ft"><span>Свернуть в трей: закрытие окна</span><span class="set">⚙ Настройки</span></div>
+</div>
+</body></html>
