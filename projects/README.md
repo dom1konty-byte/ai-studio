@@ -6,5 +6,5 @@
 | Имя | Папка | Тип | Этап | Ветка | Создан |
 |---|---|---|---|---|---|
 | Чистка ПК | [`chistka-pk`](chistka-pk/) | Программа Windows | Готово (1.4.3) | `chistka-pk` | 2026-11-27 |
-| Пульт студии | [`pult-studii`](pult-studii/) | Программа Windows | Готово (v1.5) | `pult-studii` | 2026-11-28 |
-| Профили ПК | [`profili-pk`](profili-pk/) | Программа Windows | Готово (v1.5.0) | `profili-pk` | 2026-11-28 |
+| Пульт студии | [`pult-studii`](pult-studii/) | Программа Windows | Готово (v1.8.0) | `pult-studii` | 2026-11-28 |
+| Профили ПК | [`profili-pk`](profili-pk/) | Программа Windows | Готово (v1.8.0) | `profili-pk` | 2026-11-28 |
