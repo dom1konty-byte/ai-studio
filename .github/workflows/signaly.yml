@@ -1,104 +1,64 @@
-# Telegram-бот «Сигналы». Создано /new-project.
-# Где работает — projects/signaly/bot.config.json: "windows" (компьютер) или "cloudflare" (круглосуточно).
+# Сборка Windows-программы «Сигналы» (заготовка). Создано /new-project.
 name: "signaly"
 
 on:
-  push:
-    paths: ["projects/signaly/**", ".github/workflows/signaly.yml"]
   pull_request:
     paths: ["projects/signaly/**", ".github/workflows/signaly.yml"]
   workflow_dispatch:
 
-concurrency:
-  group: signaly-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
-  bot:
-    runs-on: ubuntu-latest
+  windows:
+    runs-on: windows-latest
     defaults:
       run:
         working-directory: projects/signaly
-    env:
-      RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: subosito/flutter-action@v2
         with:
-          node-version: "22"
-      - id: install
-        run: npm install --no-audit --no-fund
-      - id: check
-        run: npm run check
-      - id: test
-        run: npm test
-      - name: Где работает бот
-        id: cfg
-        run: echo "hosting=$(node -p "require('./bot.config.json').hosting")" >> "$GITHUB_OUTPUT"
-
-      - name: Публикация в Cloudflare
-        id: publish
-        if: ${{ env.RELEASE == 'true' && steps.cfg.outputs.hosting == 'cloudflare' }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN_SIGNALY }}
+          flutter-version: 3.50.1   # закреплено; обновлять осознанно
+          channel: stable
+          cache: true
+      - name: Создать windows/, если его нет
+        shell: bash
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$BOT_TOKEN" ]; then
-            echo "::notice::Нет секретов CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID / BOT_TOKEN_SIGNALY — бот не опубликован."
-            exit 0
+          if [ ! -d windows ]; then
+            flutter create --platforms=windows --org com.aistudio --project-name signaly .
           fi
-          KV="signaly-data"
-          id=$(npx wrangler kv namespace list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=JSON.parse(s).find(x=>x.title===process.argv[1]);console.log(n?n.id:"")})' "$KV")
-          if [ -z "$id" ]; then
-            npx wrangler kv namespace create "$KV"
-            id=$(npx wrangler kv namespace list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{console.log(JSON.parse(s).find(x=>x.title===process.argv[1]).id)})' "$KV")
-          fi
-          sed -i "s/KV_ID_PLACEHOLDER/$id/" wrangler.toml
-          npx wrangler deploy | tee deploy.log
-          url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1)
-          secret=$(printf %s "$BOT_TOKEN" | sha256sum | cut -c1-32)
-          printf %s "$BOT_TOKEN" | npx wrangler secret put BOT_TOKEN
-          printf %s "$secret" | npx wrangler secret put WEBHOOK_SECRET
-          curl -fsS "https://api.telegram.org/bot$BOT_TOKEN/setWebhook" -d "url=$url" -d "secret_token=$secret" -d "drop_pending_updates=true" > /dev/null
-          echo "Бот работает: $url"
-          echo "published=true" >> "$GITHUB_OUTPUT"
-
-      - name: Telegram — проверки прошли
+      - run: flutter pub get
+      - id: test
+        run: flutter test
+      - id: build
+        run: flutter build windows --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signaly-windows
+          path: projects/signaly/build/windows/x64/runner/Release
+          retention-days: 30
+      - name: Telegram — программа собрана
         if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          python3 ../../scripts/telegram_notify.py --silent --text "✅ <b>Сигналы</b>: проверки бота прошли (ветка ${{ github.ref_name }})."
-      - name: Telegram — бот опубликован
-        if: ${{ success() && steps.publish.outputs.published == 'true' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --text "🤖 <b>Сигналы</b>: новая версия бота работает в Cloudflare (круглосуточно)."
-      - name: Telegram — выпуск (компьютер)
-        if: ${{ success() && env.RELEASE == 'true' && steps.cfg.outputs.hosting != 'cloudflare' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --text "🚀 <b>Сигналы</b>: выпуск слит в main. На компьютере: git pull в папке ai-studio, затем двойной клик projects\\signaly\\windows\\update.cmd (первый раз — setup.cmd)."
+          python ../../scripts/telegram_notify.py --silent --text "✅ <b>Сигналы</b>: программа для Windows собрана.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">скачать</a> (внизу, Artifacts)"
       - name: Telegram — сборка упала
         if: ${{ failure() && github.event_name != 'pull_request' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          python3 ../../scripts/telegram_notify.py --text "❌ <b>Сигналы</b>: бот не прошёл проверку (ветка ${{ github.ref_name }}) на шаге: ${{ steps.check.outcome == 'failure' && 'проверка кода (TypeScript)' || steps.test.outcome == 'failure' && 'тесты' || steps.install.outcome == 'failure' && 'пакеты' || steps.publish.outcome == 'failure' && 'публикация в Cloudflare' || 'другой шаг' }}. Студия чинит сама."
+          python ../../scripts/telegram_notify.py --text "❌ <b>Сигналы</b>: сборка Windows упала на шаге: ${{ steps.test.outcome == 'failure' && 'flutter test' || steps.build.outcome == 'failure' && 'сборка .exe' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
 
   board:
-    needs: [bot]
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [windows]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
