@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сигналы</title>
+  <meta name="description" content="ВЕБ-программа Дамира: интерфейс открывается в браузере — на компьютере и на телефоне по домашнему Wi-Fi (добавить на экран Домой, PWA), вход по PIN. Работу делает небольшое ядро на компьютере с Windows (запуск вместе с Windows, без окна; MT5-библиотека Python работает только там, где стоит терминал MetaTrader 5): 1) читает ОДНУ Telegram-группу «(VIP Signal)Neno Trading LAB» через аккаунт Дамира (Telethon/MTProto, api_id/api_hash с my.telegram.org; сессия только на компьютере, не в git); 2) разбирает сигналы; 3) по кнопке «✅ Открыть сделку» → «Да» открывает ордер в MetaTrader 5 (Python-пакет MetaTrader5, order_send), показывает тикет. Telegram-бот НЕ нужен. Веб-интерфейс: список сигналов карточками, звук/уведомление в браузере, настройки, история. Формат сигнала (фото графика + подпись): «BUY XAUUSD AT 3635 / SL 3632 / TP1 3638 / TP2 3641 / TP3 3644 / RR 1R / 2R / 3R» и «SELL USTEC AT 27,458.7 / STOP LOSS 27,468.7 / TP1 27,438.7 / TP2 … / TP3 … / SL 10 Pips🏆» — SL бывает «SL» или «STOP LOSS»; «SL 10 Pips» в конце — размер стопа, не цена; числа с запятой-разделителем тысяч. Сигналы пишет и владелец, и NenoTradingVIPBot. Обновления — ответом (reply) на сигнал: «SL🙇», «SL HIT -30 pips | -300 points», «TP1 HIT» → привязать к сигналу и показать в карточке. Болтовню (часто на тайском) игнорировать; неразобранное похожее на сигнал — показать «🤔 не разобрал». Символы брокера — настройка соответствия (XAUUSD→GOLD/XAUUSDm, USTEC→NAS100/US100…). Лот по данным MT5 (symbol_info: tick value/size, мин. лот, шаг): счёт USD, риск 40$ на сделку (настраивается), выбор TP (TP1/TP2/TP3 или разбить лот на 3 части). Защита: всегда подтверждение; кнопка сгорает через 5 мин или если цена ушла от входа больше N пунктов; лимит лота; дневной лимит убытка; только символы из списка; доступ только из домашней сети + PIN; режим ДЕМО по умолчанию первые 1–2 недели. Тесты: все примеры сигналов и обновлений — тесты разбора. v2: статистика честности канала, «сигнал опоздал», безубыток кнопкой, доступ вне дома (Tailscale). Позвать architect и security-auditor (Telegram-аккаунт + реальные деньги + веб-доступ к торговле). Установка ядра — установщик setup.exe с мастером первого запуска.">
+  <link rel="canonical" href="https://example.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Сигналы">
+  <meta property="og:description" content="ВЕБ-программа Дамира: интерфейс открывается в браузере — на компьютере и на телефоне по домашнему Wi-Fi (добавить на экран Домой, PWA), вход по PIN. Работу делает небольшое ядро на компьютере с Windows (запуск вместе с Windows, без окна; MT5-библиотека Python работает только там, где стоит терминал MetaTrader 5): 1) читает ОДНУ Telegram-группу «(VIP Signal)Neno Trading LAB» через аккаунт Дамира (Telethon/MTProto, api_id/api_hash с my.telegram.org; сессия только на компьютере, не в git); 2) разбирает сигналы; 3) по кнопке «✅ Открыть сделку» → «Да» открывает ордер в MetaTrader 5 (Python-пакет MetaTrader5, order_send), показывает тикет. Telegram-бот НЕ нужен. Веб-интерфейс: список сигналов карточками, звук/уведомление в браузере, настройки, история. Формат сигнала (фото графика + подпись): «BUY XAUUSD AT 3635 / SL 3632 / TP1 3638 / TP2 3641 / TP3 3644 / RR 1R / 2R / 3R» и «SELL USTEC AT 27,458.7 / STOP LOSS 27,468.7 / TP1 27,438.7 / TP2 … / TP3 … / SL 10 Pips🏆» — SL бывает «SL» или «STOP LOSS»; «SL 10 Pips» в конце — размер стопа, не цена; числа с запятой-разделителем тысяч. Сигналы пишет и владелец, и NenoTradingVIPBot. Обновления — ответом (reply) на сигнал: «SL🙇», «SL HIT -30 pips | -300 points», «TP1 HIT» → привязать к сигналу и показать в карточке. Болтовню (часто на тайском) игнорировать; неразобранное похожее на сигнал — показать «🤔 не разобрал». Символы брокера — настройка соответствия (XAUUSD→GOLD/XAUUSDm, USTEC→NAS100/US100…). Лот по данным MT5 (symbol_info: tick value/size, мин. лот, шаг): счёт USD, риск 40$ на сделку (настраивается), выбор TP (TP1/TP2/TP3 или разбить лот на 3 части). Защита: всегда подтверждение; кнопка сгорает через 5 мин или если цена ушла от входа больше N пунктов; лимит лота; дневной лимит убытка; только символы из списка; доступ только из домашней сети + PIN; режим ДЕМО по умолчанию первые 1–2 недели. Тесты: все примеры сигналов и обновлений — тесты разбора. v2: статистика честности канала, «сигнал опоздал», безубыток кнопкой, доступ вне дома (Tailscale). Позвать architect и security-auditor (Telegram-аккаунт + реальные деньги + веб-доступ к торговле). Установка ядра — установщик setup.exe с мастером первого запуска.">
+  <meta property="og:image" content="og-image.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Сигналы"}</script>
+</head>
+<body>
+  <header class="header">
+    <div class="container header__row">
+      <a class="logo" href="#">Сигналы</a>
+      <nav class="nav"><a href="#features">Преимущества</a><a href="#steps">Как работает</a><a href="#faq">Вопросы</a></nav>
+      <a class="btn" href="#form">Оставить заявку</a>
+    </div>
+  </header>
+  <main>
+    <section class="hero container">
+      <h1>Заголовок-выгода</h1>
+      <p class="lead">Подзаголовок: кому и чем поможем.</p>
+      <a class="btn btn--big" href="#form">Оставить заявку</a>
+    </section>
+    <section id="features" class="container">
+      <h2>Преимущества</h2>
+      <div class="cards">
+        <article class="card"><h3>Пункт 1</h3><p>Описание.</p></article>
+        <article class="card"><h3>Пункт 2</h3><p>Описание.</p></article>
+        <article class="card"><h3>Пункт 3</h3><p>Описание.</p></article>
+      </div>
+    </section>
+    <section id="steps" class="container">
+      <h2>Как это работает</h2>
+      <ol class="steps"><li>Заявка</li><li>Звонок</li><li>Результат</li></ol>
+    </section>
+    <section id="faq" class="container">
+      <h2>Вопросы</h2>
+      <details><summary>Вопрос?</summary><p>Ответ.</p></details>
+    </section>
+    <section id="form" class="container">
+      <h2>Оставить заявку</h2>
+      <form class="form" novalidate>
+        <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <label>Имя<input type="text" name="name" required></label>
+        <label>Телефон или почта<input type="text" name="contact" required></label>
+        <label>Сообщение<textarea name="message" rows="3"></textarea></label>
+        <label class="check"><input type="checkbox" name="agree" required> Согласен на обработку данных</label>
+        <button class="btn" type="submit">Отправить</button>
+        <p class="form__msg" role="status"></p>
+      </form>
+    </section>
+  </main>
+  <footer class="footer"><div class="container">© Сигналы</div></footer>
+  <script src="main.js"></script>
+</body>
+</html>

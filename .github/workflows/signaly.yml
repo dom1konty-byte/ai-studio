@@ -1,50 +1,81 @@
-# Сборка Windows-программы «Сигналы» (заготовка). Создано /new-project.
+# Проверка и сборка сайта «Сигналы». Создано /new-project.
 name: "signaly"
 
 on:
+  push:
+    paths: ["projects/signaly/**", ".github/workflows/signaly.yml"]
   pull_request:
     paths: ["projects/signaly/**", ".github/workflows/signaly.yml"]
   workflow_dispatch:
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  site:
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: projects/signaly
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: actions/setup-node@v7
         with:
-          flutter-version: 3.50.1   # закреплено; обновлять осознанно
-          channel: stable
-          cache: true
-      - name: Создать windows/, если его нет
-        shell: bash
-        run: |
-          if [ ! -d windows ]; then
-            flutter create --platforms=windows --org com.aistudio --project-name signaly .
-          fi
-      - run: flutter pub get
-      - id: test
-        run: flutter test
-      - id: build
-        run: flutter build windows --release
+          node-version: "22"
+      - name: Проверка HTML
+        id: html
+        run: npx --yes html-validate@9 "site/**/*.html"
       - uses: actions/upload-artifact@v7
         with:
-          name: signaly-windows
-          path: projects/signaly/build/windows/x64/runner/Release
+          name: signaly-site
+          path: projects/signaly/site
           retention-days: 30
-      - name: Telegram — программа собрана
+      # Публикация на Cloudflare Pages: только из main (= после «да» на Выпуске) и только если заданы секреты.
+      - name: Публикация (Cloudflare Pages)
+        id: publish
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Секретов Cloudflare нет — сайт не опубликован. См. навык landing-page, раздел «Деплой»."
+            exit 0
+          fi
+          npx --yes wrangler@4 pages project create signaly --production-branch=main 2>/dev/null || true
+          npx --yes wrangler@4 pages deploy site --project-name=signaly --branch=main
+          echo "Сайт: https://signaly.pages.dev"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+      - name: Скриншот сайта (для Telegram)
+        if: ${{ success() && github.event_name != 'pull_request' && vars.TELEGRAM_BUILDS != 'off' }}
+        continue-on-error: true
+        run: |
+          npx --yes playwright@1.63.0 install --with-deps chromium > /dev/null
+          npx --yes playwright@1.63.0 screenshot --viewport-size "390,844" "file://$PWD/site/index.html" shot.png
+      - name: Telegram — сайт собран
         if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
-          python ../../scripts/telegram_notify.py --silent --text "✅ <b>Сигналы</b>: программа для Windows собрана.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">скачать</a> (внизу, Artifacts)"
+          python3 ../../scripts/telegram_notify.py --silent --photo shot.png --text "✅ <b>Сигналы</b>: сайт собран (ветка ${{ github.ref_name }}).\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка на GitHub</a> (архив сайта — внизу, Artifacts)"
+      - name: Telegram — сайт опубликован
+        if: ${{ success() && steps.publish.outputs.published == 'true' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 ../../scripts/telegram_notify.py --photo shot.png --text "🌐 <b>Сигналы</b>: сайт опубликован — https://signaly.pages.dev"
+      - name: Telegram — выпуск
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.publish.outputs.published != 'true' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 ../../scripts/telegram_notify.py --text "🚀 <b>Сигналы</b>: выпуск слит в main (публикация не настроена — нет секретов Cloudflare).\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка</a>"
       - name: Telegram — сборка упала
         if: ${{ failure() && github.event_name != 'pull_request' }}
         env:
@@ -52,13 +83,12 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
-          python ../../scripts/telegram_notify.py --text "❌ <b>Сигналы</b>: сборка Windows упала на шаге: ${{ steps.test.outcome == 'failure' && 'flutter test' || steps.build.outcome == 'failure' && 'сборка .exe' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
+          python3 ../../scripts/telegram_notify.py --text "❌ <b>Сигналы</b>: проверка сайта упала (ветка ${{ github.ref_name }}) на шаге: ${{ steps.html.outcome == 'failure' && 'проверка HTML' || steps.publish.outcome == 'failure' && 'публикация' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
 
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)
-    needs: [windows]
+    needs: [site]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
