@@ -85,10 +85,15 @@ String? openUrlError(String url) {
   return null;
 }
 
+final _safeOpenArgs = RegExp(r'^--processStart [A-Za-z0-9._-]{1,64}\.exe$');
+final _safeMatch = RegExp(r'^[A-Za-z0-9._-]{1,64}\.exe$');
+
 /// Проверка записи «Открыть программы»: текст ошибки или null.
 String? openEntryError(OpenEntry e, {Map<String, String>? env}) {
   switch (e.kind) {
     case OpenKind.exe:
+      if (e.args.isNotEmpty && !_safeOpenArgs.hasMatch(e.args)) return 'параметры запуска не разрешены';
+      if (e.match.isNotEmpty && !_safeMatch.hasMatch(e.match)) return 'неверное имя процесса';
       return relaunchPathError(e.target, env: env);
     case OpenKind.store:
       return aumidPattern.hasMatch(e.target) ? null : 'неверный код приложения Store';

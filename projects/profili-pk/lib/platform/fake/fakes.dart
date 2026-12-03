@@ -168,6 +168,9 @@ class FakeShell implements ShellApi {
 
 class FakeSteam implements SteamApi {
   final folders = <String, String>{};
+  String? exe = r'C:\Program Files (x86)\Steam\steam.exe';
+  @override
+  String? exePath() => exe;
   @override
   String? gameFolder(String appId) => folders[appId];
 }

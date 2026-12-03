@@ -38,8 +38,22 @@ class Session {
   /// Снимок общего списка закрытия на момент применения (null — журнал старого формата).
   List<AppEntry>? sharedClose;
 
+  /// Лаунчер, который профиль должен закрыть после игры ('steam' или 'epic'); null — не трогать.
+  String? launcher;
+
+  /// Лаунчер уже работал до профиля (тогда после игры его не закрываем).
+  bool launcherWasRunning = true;
+
+  /// Процесс игры профиля (для проверки перед закрытием лаунчера).
+  String gameExe = '';
+  String gameFolder = '';
+
   Map<String, dynamic> toJson() => {
         if (sharedClose != null) 'sharedClose': [for (final a in sharedClose!) {'exe': a.exe, 'force': a.force}],
+        if (launcher != null) 'launcher': launcher,
+        if (launcher != null) 'launcherWasRunning': launcherWasRunning,
+        if (launcher != null && gameExe.isNotEmpty) 'gameExe': gameExe,
+        if (launcher != null && gameFolder.isNotEmpty) 'gameFolder': gameFolder,
         'profileId': profileId,
         'profileName': profileName,
         'autoRevert': autoRevert,
@@ -54,6 +68,11 @@ class Session {
       autoRevert: (j['autoRevert'] as bool?) ?? false,
       startedAt: DateTime.tryParse((j['startedAt'] as String?) ?? ''),
     );
+    final l = j['launcher'];
+    if (l == 'steam' || l == 'epic') s.launcher = l as String;
+    s.launcherWasRunning = j['launcherWasRunning'] != false;
+    s.gameExe = (j['gameExe'] as String?) ?? '';
+    s.gameFolder = (j['gameFolder'] as String?) ?? '';
     final sc = j['sharedClose'];
     if (sc is List) {
       s.sharedClose = [

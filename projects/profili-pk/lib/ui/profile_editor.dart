@@ -54,6 +54,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
 
   bool _launchOn = false;
   bool _waitExit = true;
+  bool _closeLauncher = true;
   bool _closeShared = true;
   String _gameFolder = '';
   LaunchKind? _origKind;
@@ -109,6 +110,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
             tg = a.target;
             ge = a.gameExe;
             _waitExit = a.waitExit;
+            _closeLauncher = a.closeLauncher;
             _gameFolder = a.gameFolder;
             _origKind = a.kind;
             _origTarget = a.target;
@@ -133,6 +135,18 @@ class _ProfileEditorState extends State<ProfileEditor> {
     }
     _target = TextEditingController(text: tg);
     _gameExe = TextEditingController(text: ge);
+    // Новая игра (вкладка «Игры»): Discord сразу в «Открыть вместе с игрой», его можно убрать.
+    final g = c.groupById(_groupId);
+    if (_isNew && !_defaultsMode && g != null && isGamesGroup(g)) unawaited(_prefillDiscord());
+  }
+
+  Future<void> _prefillDiscord() async {
+    final d = await c.discordEntry();
+    if (d == null || !mounted) return;
+    setState(() {
+      _openApps = openAppsWithDiscord(_openApps, d);
+      _open.add('openApps');
+    });
   }
 
   @override
@@ -165,7 +179,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
         launchErr = launchPathError(t);
       } else {
         launch = LaunchConfig(
-            kind: _kind, target: t, gameExe: _gameExe.text.trim(), gameFolder: _kind == _origKind && t == _origTarget ? _gameFolder : '', waitExit: _waitExit);
+            kind: _kind, target: t, gameExe: _gameExe.text.trim(), gameFolder: _kind == _origKind && t == _origTarget ? _gameFolder : '', waitExit: _waitExit, closeLauncher: _closeLauncher);
       }
     }
     final hkErr = _defaultsMode ? null : c.hotkeyConflict(_hotkey, exceptProfileId: widget.profile?.id);
@@ -655,6 +669,15 @@ class _ProfileEditorState extends State<ProfileEditor> {
           title: const Text('Вернуть всё после выхода из этой программы/игры'),
           subtitle: const Text('Выключи для Excel, браузера и т.п.: профиль останется до «Вернуть как было»'),
         ),
+        if (_waitExit && (_kind == LaunchKind.steam || _kind == LaunchKind.epic))
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _closeLauncher,
+            onChanged: (v) => setState(() => _closeLauncher = v ?? true),
+            title: const Text('Закрыть Steam/Epic после игры, если он открылся ради неё'),
+            subtitle: const Text('Если Steam/Epic уже был открыт до игры, он останется открытым'),
+          ),
       ]),
     );
   }

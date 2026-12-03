@@ -2,6 +2,7 @@ import 'package:path/path.dart' as p;
 
 import '../actions/close_apps_action.dart';
 import '../models/action_config.dart';
+import '../models/group.dart' show actionOrder;
 import 'apis.dart';
 import 'proc_match.dart';
 import 'safe_paths.dart';
@@ -225,5 +226,48 @@ List<OpenEntry> workOpenEntries(Iterable<InstalledApp> apps) {
     final a = findByName(apps, q);
     res.add(a != null ? openEntryOf(a) : OpenEntry(name: title, kind: OpenKind.url, target: url));
   }
+  return res;
+}
+
+/// Запись Discord для «Открыть программы» по найденным приложениям (ярлык «Discord» в меню Пуск).
+/// Ярлык Discord ведёт на Update.exe: запуск «Update.exe --processStart Discord.exe», процесс — Discord.exe.
+/// Нет Discord (или это PTB/Canary) — null.
+OpenEntry? discordOpenEntry(Iterable<InstalledApp> apps) {
+  final hits = [for (final a in apps) if (a.name.trim().toLowerCase() == 'discord') a]
+    ..sort((a, b) => a.isStore == b.isStore ? 0 : (a.isStore ? 1 : -1));
+  final a = hits.firstOrNull;
+  if (a == null) return null;
+  if (a.isStore) return openEntryOf(a);
+  final base = baseName(a.path);
+  if (base == 'update.exe') {
+    return OpenEntry(
+        name: 'Discord', kind: OpenKind.exe, target: a.path, args: '--processStart Discord.exe', match: 'Discord.exe');
+  }
+  if (base == 'discord.exe') {
+    return OpenEntry(name: 'Discord', kind: OpenKind.exe, target: a.path, match: 'Discord.exe');
+  }
+  return null;
+}
+
+bool _isDiscordEntry(OpenEntry e) =>
+    e.name.trim().toLowerCase() == 'discord' || e.match.toLowerCase() == 'discord.exe' || baseName(e.target) == 'discord.exe';
+
+/// «Открыть программы» с Discord: уже есть в списке — без изменений, иначе добавляем в конец.
+OpenAppsConfig openAppsWithDiscord(OpenAppsConfig? cur, OpenEntry discord) {
+  final c = cur ?? const OpenAppsConfig();
+  if (c.apps.any(_isDiscordEntry)) return c;
+  return OpenAppsConfig(apps: [...c.apps, discord], closeAfter: c.closeAfter);
+}
+
+/// Действия профиля с Discord в «Открыть программы» (нет действия — создаём на своём месте по порядку).
+List<ActionConfig> actionsWithDiscord(List<ActionConfig> actions, OpenEntry discord) {
+  final cur = actions.whereType<OpenAppsConfig>().firstOrNull;
+  final next = openAppsWithDiscord(cur, discord);
+  if (cur != null) {
+    if (identical(next, cur)) return actions;
+    return [for (final a in actions) a is OpenAppsConfig ? next : a];
+  }
+  final res = [...actions, next];
+  res.sort((a, b) => actionOrder.indexOf(a.type).compareTo(actionOrder.indexOf(b.type)));
   return res;
 }

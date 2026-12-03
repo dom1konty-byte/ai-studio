@@ -10,6 +10,7 @@ import '../platform/apis.dart';
 import '../platform/proc_match.dart';
 import 'game_watcher.dart';
 import 'journal.dart';
+import 'launcher_close.dart';
 
 class ActionError {
   const ActionError(this.kind, this.message);
@@ -59,7 +60,11 @@ class ProfileRunner {
 
   /// Что отслеживать для активного профиля (null — нечего).
   GameTarget? get gameTarget {
-    final l = _profile?.launch;
+    return gameTargetOf(_profile);
+  }
+
+  GameTarget? gameTargetOf(Profile? p) {
+    final l = p?.launch;
     if (l == null || !l.hasGame) return null;
     final t = GameTarget.fromLaunch(l, platforms.steam);
     return t.isEmpty ? null : t;
@@ -92,11 +97,21 @@ class ProfileRunner {
 
   /// [extraClose] — программы, которые пользователь выбрал в окне «Что съедает компьютер»:
   /// закрываются мягко и перезапускаются после игры (через общий список в журнале сессии).
-  Future<RunReport> activate(Profile profile, {List<AppEntry> extraClose = const []}) => _locked(() async {
+  Future<RunReport> activate(Profile profile, {List<AppEntry> extraClose = const []}) {
+    _activating++;
+    return _locked(() => _activate(profile, extraClose)).whenComplete(() => _activating--);
+  }
+
+  /// Число начатых, но не завершённых активаций (в том числе ждущих очереди).
+  int _activating = 0;
+
+  Future<RunReport> _activate(Profile profile, List<AppEntry> extraClose) async {
         final report = RunReport();
+        Session? prev;
         if (_session != null || await journal.file.exists()) {
           final old = RunReport();
-          await _revertSession(await _currentSession(), old);
+          prev = await _currentSession();
+          await _revertSession(prev, old);
           if (!old.ok) {
             report.errors.add(ActionError('revert',
                 'Прежний профиль вернулся не полностью: ${old.errors.map((e) => e.message).join('; ')}'));
@@ -104,6 +119,25 @@ class ProfileRunner {
         }
         final session = Session(
             profileId: profile.id, profileName: profile.name, autoRevert: profile.autoRevert);
+        // Был ли лаунчер запущен до профиля (запоминаем в журнале).
+        final lc = profile.launch;
+        final ln = (lc != null && lc.closeLauncher && lc.canCloseLauncher) ? launcherNameOf(lc.kind) : null;
+        if (ln != null) {
+          session.launcher = ln;
+          final t = gameTargetOf(profile);
+          session.gameExe = t?.exe ?? '';
+          session.gameFolder = t?.folder ?? '';
+          try {
+            if (prev != null && prev.launcher == ln && !prev.launcherWasRunning) {
+              // A -> B без «Вернуть»: лаунчер открыли мы для A — он по-прежнему наш.
+              session.launcherWasRunning = false;
+            } else {
+              session.launcherWasRunning = launcherRunning(await platforms.process.list(), ln);
+            }
+          } catch (_) {
+            session.launcherWasRunning = true; // не знаем — не трогаем
+          }
+        }
         _session = session;
         _profile = profile;
         final shared = profile.closeShared ? List.of(sharedClose?.call() ?? const <AppEntry>[]) : <AppEntry>[];
@@ -138,7 +172,7 @@ class ProfileRunner {
           await journal.save(session);
         }
         return report;
-      });
+  }
 
   /// Повторное нажатие активного профиля: окно сайтов вперёд. true = окно найдено.
   Future<bool> focusSites() => _locked(() async {
@@ -190,12 +224,37 @@ class ProfileRunner {
       });
 
   /// Вернуть как было. Повторный вызов ничего не делает.
-  Future<RunReport> revert() => _locked(() async {
-        final report = RunReport();
-        final s = await _currentSession();
-        if (s != null) await _revertSession(s, report);
-        return report;
-      });
+  Future<RunReport> revert() async {
+    Session? closed;
+    final report = await _locked(() async {
+      final report = RunReport();
+      final s = await _currentSession();
+      if (s != null) {
+        await _revertSession(s, report);
+        closed = s;
+      }
+      return report;
+    });
+    final s = closed;
+    if (s != null && s.launcher != null && !s.launcherWasRunning) {
+      _launcherTask = _closeLauncherAfter(s);
+    }
+    return report;
+  }
+
+  Future<void> _launcherTask = Future.value();
+
+  /// Дождаться закрытия Steam/Epic после «Вернуть» (идёт в фоне).
+  Future<void> launcherDone() => _launcherTask;
+
+  Future<void> _closeLauncherAfter(Session s) async {
+    try {
+      // Уже начат (или начинается) новый профиль — лаунчер может быть нужен ему.
+      bool cancelled() => _session != null || _activating > 0;
+      final game = GameTarget(exe: s.gameExe, folder: s.gameFolder);
+      await closeLauncherGently(s.launcher!, platforms, _sleep, cancelled: cancelled, game: game);
+    } catch (_) {}
+  }
 
   /// Откат по журналу после сбоя (то же, что revert, но читает файл).
   Future<RunReport> recover() => revert();

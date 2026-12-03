@@ -85,6 +85,9 @@ abstract class ShellApi {
 abstract class SteamApi {
   /// Папка игры по appid или null.
   String? gameFolder(String appId);
+
+  /// Полный путь к steam.exe (из реестра) или null.
+  String? exePath();
 }
 
 /// Автопоиск установленных игр (только чтение, без прав администратора).

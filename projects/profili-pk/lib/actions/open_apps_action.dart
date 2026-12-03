@@ -1,5 +1,7 @@
 import 'dart:io' as io;
 
+import 'package:path/path.dart' as p;
+
 import '../models/action_config.dart';
 import '../platform/apis.dart';
 import '../platform/browser.dart';
@@ -52,12 +54,20 @@ class OpenAppsAction implements ProfileAction {
     ];
   }
 
+  /// Процесс принадлежит записи: по exe, а у записи с [OpenEntry.match] (Discord) — по имени
+  /// реального процесса в папке запускающего файла.
+  static bool entryMatches(ProcInfo r, OpenEntry e) {
+    if (e.match.isEmpty) return procMatchesExe(r, e.target);
+    if (r.name.toLowerCase() != e.match.toLowerCase()) return false;
+    return procInFolder(r, p.windows.dirname(e.target));
+  }
+
   @override
   Future<Snapshot> capture() async {
     final running = await proc.list();
     final already = <String>[
       for (final e in _entries)
-        if (e.kind == OpenKind.exe && running.any((r) => procMatchesExe(r, e.target))) normPath(e.target),
+        if (e.kind == OpenKind.exe && running.any((r) => entryMatches(r, e))) normPath(e.target),
     ];
     return {'already': already, 'started': <Map<String, dynamic>>[]};
   }
@@ -81,7 +91,7 @@ class OpenAppsAction implements ProfileAction {
           errors.add('$label: файл не найден');
           continue;
         }
-        if (shell.open(e.target)) {
+        if (shell.open(e.target, args: e.args)) {
           launched.add(e);
         } else {
           errors.add('$label: не запустилась');
@@ -196,7 +206,7 @@ class OpenAppsAction implements ProfileAction {
   }
 
   /// Процессы, которые нужно закрыть сейчас: все из списка, что открыты (не защищённые).
-  List<ProcInfo> _targets(List<ProcInfo> running, Set<String> keep) {
+  List<ProcInfo> _targets(List<ProcInfo> running, Set<String> keep, Set<int> tray) {
     final env = envOverride ?? io.Platform.environment;
     final res = <ProcInfo>[];
     for (final r in running) {
@@ -206,7 +216,10 @@ class OpenAppsAction implements ProfileAction {
       for (final e in cfg.apps) {
         if (e.kind == OpenKind.exe) {
           if (relaunchPathError(e.target) != null || keep.contains(normPath(e.target))) continue;
-          if (procMatchesExe(r, e.target)) match = true;
+          if (entryMatches(r, e)) {
+            match = true;
+            if (e.match.isNotEmpty) tray.add(r.pid);
+          }
         } else if (e.kind == OpenKind.store) {
           final pre = storePrefix(e.target);
           if (pre != null && openEntryError(e) == null && inStorePackage(r, pre, env)) {
@@ -234,10 +247,21 @@ class OpenAppsAction implements ProfileAction {
       if (cfg.closeAfter) await sleep(sessionPause);
     }
     if (!cfg.closeAfter) return;
-    final keep = {for (final k in (before['keep'] as List?) ?? const []) normPath('$k')};
-    final targets = _targets(await proc.list(), keep);
+    // Общие с «закрыть» не трогаем. Программы с [OpenEntry.match] (Discord), уже работавшие до профиля,
+    // открыла не программа: их не закрываем. Остальные программы списка закрываются как раньше.
+    final already = {for (final k in (before['already'] as List?) ?? const []) '$k'};
+    final keep = {
+      for (final k in (before['keep'] as List?) ?? const []) normPath('$k'),
+      for (final e in cfg.apps)
+        if (e.kind == OpenKind.exe && e.match.isNotEmpty && already.contains(normPath(e.target))) normPath(e.target),
+    };
+    final tray = <int>{};
+    final all = _targets(await proc.list(), keep, tray);
+    if (all.isEmpty) return;
+    proc.requestClose([for (final t in all) t.pid]);
+    // Программы вроде Discord после мягкого закрытия остаются в трее: не ждём и не считаем ошибкой.
+    final targets = [for (final t in all) if (!tray.contains(t.pid)) t];
     if (targets.isEmpty) return;
-    proc.requestClose([for (final t in targets) t.pid]);
     var alive = await _alive(targets);
     for (var i = 0; i < closeSteps && alive.isNotEmpty; i++) {
       await sleep(closeStep);

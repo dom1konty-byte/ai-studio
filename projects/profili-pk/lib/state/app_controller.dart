@@ -95,6 +95,8 @@ class AppSettings {
     this.gamesOffered = false,
     this.workMigrated = false,
     this.closeMigrated = false,
+    this.discordMigrated = false,
+    this.discordMigrateTries = 0,
     this.workMigrateTries = 0,
     this.artTries = const {},
     this.artVersion = '',
@@ -145,6 +147,12 @@ class AppSettings {
   /// Одноразовая миграция 1.3.1: «Закрыть их после «Вернуть»» включено у существующих профилей.
   final bool closeMigrated;
 
+  /// Одноразовая миграция 1.8.0: Discord добавлен в «Открыть программы» существующих игровых профилей.
+  final bool discordMigrated;
+
+  /// Сколько раз миграция Discord не увидела ни одной установленной программы (максимум 3).
+  final int discordMigrateTries;
+
   /// Сколько раз миграция «Работы» не нашла ни одной установленной программы (максимум 3).
   final int workMigrateTries;
 
@@ -158,6 +166,8 @@ class AppSettings {
     bool? gamesOffered,
     bool? workMigrated,
     bool? closeMigrated,
+    bool? discordMigrated,
+    int? discordMigrateTries,
     int? workMigrateTries,
     Map<String, int>? artTries,
     String? artVersion,
@@ -175,6 +185,8 @@ class AppSettings {
         gamesOffered: gamesOffered ?? this.gamesOffered,
         workMigrated: workMigrated ?? this.workMigrated,
         closeMigrated: closeMigrated ?? this.closeMigrated,
+        discordMigrated: discordMigrated ?? this.discordMigrated,
+        discordMigrateTries: discordMigrateTries ?? this.discordMigrateTries,
         workMigrateTries: workMigrateTries ?? this.workMigrateTries,
         artTries: artTries ?? this.artTries,
         artVersion: artVersion ?? this.artVersion,
@@ -384,7 +396,7 @@ class AppController extends ChangeNotifier {
     final pending = await runner.pendingSession();
     _checkCorruptJournal();
     if (pending != null) unawaited(_recoverDialog(pending));
-    migration = _migrateClose().then((_) => _migrateWork());
+    migration = _migrateClose().then((_) => _migrateWork()).then((_) => _migrateDiscord());
     unawaited(_refreshAllAccents());
   }
 
@@ -443,6 +455,65 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       }
       settings = settings.copyWith(closeMigrated: true);
+      await _saveSettings();
+    } catch (_) {
+      // не вышло — повторим при следующем запуске
+    }
+  }
+
+  /// Запись Discord из установленных программ; нет Discord или сбой поиска — null.
+  Future<OpenEntry?> discordEntry() async {
+    try {
+      return discordOpenEntry(await installedApps());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 1.8.0: Discord в «Открыть программы» у существующих игровых профилей (с запуском игры). Один раз:
+  /// если пользователь потом уберёт Discord, он не вернётся. Нет Discord — молча ничего.
+  /// Список программ пуст — до 3 попыток при следующих запусках.
+  bool _wantsDiscord(Profile p) {
+    final l = p.launch;
+    if (l == null || !l.hasGame) return false;
+    if (l.kind == LaunchKind.steam || l.kind == LaunchKind.epic) return true;
+    final g = groupById(p.groupId);
+    return g != null && isGamesGroup(g);
+  }
+
+  Future<void> _migrateDiscord() async {
+    if (!migrateWork || settings.discordMigrated || _disposed) return;
+    try {
+      if (profiles.any(_wantsDiscord)) {
+        final installed = await installedApps();
+        if (_disposed) return;
+        if (installed.isEmpty && settings.discordMigrateTries < 2) {
+          settings = settings.copyWith(discordMigrateTries: settings.discordMigrateTries + 1);
+          await _saveSettings();
+          return;
+        }
+        final d = discordOpenEntry(installed);
+        if (d != null) {
+          var changed = false;
+          profiles = [
+            for (final p in profiles)
+              if (_wantsDiscord(p))
+                () {
+                  final acts = actionsWithDiscord(p.actions, d);
+                  if (identical(acts, p.actions)) return p;
+                  changed = true;
+                  return p.copyWith(actions: acts);
+                }()
+              else
+                p,
+          ];
+          if (changed) {
+            await _saveLibrary();
+            notifyListeners();
+          }
+        }
+      }
+      settings = settings.copyWith(discordMigrated: true);
       await _saveSettings();
     } catch (_) {
       // не вышло — повторим при следующем запуске
@@ -548,6 +619,8 @@ class AppController extends ChangeNotifier {
           gamesOffered: (j['gamesOffered'] as bool?) ?? false,
           workMigrated: (j['workMigrated'] as bool?) ?? false,
           closeMigrated: (j['closeMigrated'] as bool?) ?? false,
+          discordMigrated: (j['discordMigrated'] as bool?) ?? false,
+          discordMigrateTries: (j['discordMigrateTries'] as int?) ?? 0,
           workMigrateTries: (j['workMigrateTries'] as int?) ?? 0,
           artTries: {
             if (j['artTries'] is Map)
@@ -575,6 +648,8 @@ class AppController extends ChangeNotifier {
         'gamesOffered': settings.gamesOffered,
         'workMigrated': settings.workMigrated,
         'closeMigrated': settings.closeMigrated,
+        'discordMigrated': settings.discordMigrated,
+        'discordMigrateTries': settings.discordMigrateTries,
         'workMigrateTries': settings.workMigrateTries,
         'artTries': settings.artTries,
         'artVersion': settings.artVersion,
@@ -908,6 +983,8 @@ class AppController extends ChangeNotifier {
     final g = gamesGroup;
     final have = addedGameKeys();
     final added = <Profile>[];
+    final cached = _installedCache;
+    final discord = cached != null ? discordOpenEntry(cached) : await discordEntry();
     for (final game in games) {
       final kind = game.source == GameSource.steam ? LaunchKind.steam : LaunchKind.epic;
       final okTarget = kind == LaunchKind.steam ? isSafeSteamId(game.target) : isSafeEpicTarget(game.target);
@@ -930,7 +1007,7 @@ class AppController extends ChangeNotifier {
         icon: g.icon,
         color: g.color,
         groupId: g.id,
-        actions: applyDefaultsTo([launch], g.defaults),
+        actions: _withDiscord(applyDefaultsTo([launch], g.defaults), discord),
       ));
     }
     if (added.isEmpty) return added;
@@ -941,6 +1018,8 @@ class AppController extends ChangeNotifier {
     unawaited(_fetchCovers(added));
     return added;
   }
+
+  List<ActionConfig> _withDiscord(List<ActionConfig> a, OpenEntry? d) => d == null ? a : actionsWithDiscord(a, d);
 
   Future<void> _fetchCovers(List<Profile> list) async {
     for (final p in list) {
@@ -1697,6 +1776,7 @@ class AppController extends ChangeNotifier {
         if (yes) {
           final name = activeName ?? '';
           final report = await runner.revert();
+          await runner.launcherDone();
           if (!report.ok) {
             if (silent) {
               logLastErrors(
