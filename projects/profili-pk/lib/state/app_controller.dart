@@ -1219,7 +1219,7 @@ class AppController extends ChangeNotifier {
   final _accentGen = <String, int>{};
 
   /// Акцент профиля: по картинке, иначе цвет профиля.
-  Color accentOf(Profile p) => Color(p.accent != 0 ? p.accent : p.color);
+  Color accentOf(Profile p) => Color(p.accent > 0 ? p.accent : p.color);
 
   /// Файл своего фона профиля или null (встроенный фон файла не имеет).
   File? backgroundFile(Profile p) => p.background.isEmpty ? null : covers.bgFileOf(p.background);
@@ -1235,14 +1235,16 @@ class AppController extends ChangeNotifier {
     final b = builtinAccentOf(p.background);
     if (b != 0) return b;
     final files = [backgroundFile(p), heroFile(p), coverFile(p)];
+    var tried = false;
     for (final f in files) {
       if (f == null || !f.existsSync()) continue;
       final img = await accentDecoder(f);
       if (img == null) continue;
       final a = dominantAccent(img.rgba, img.width, img.height);
       if (a != null) return a;
+      tried = true;
     }
-    return 0;
+    return tried ? -1 : 0; // -1: картинку пробовали, она серая — цвет профиля, не пересчитывать
   }
 
   /// Пересчитать акцент профиля по его картинке и сохранить (в фоне). Нет картинки — 0 (цвет профиля).
@@ -1280,6 +1282,7 @@ class AppController extends ChangeNotifier {
       await covers.deleteBackground(p.id, old);
       _evict(old);
     }
+    await covers.deleteOtherBackgrounds(p.id, bg);
     coverRev++;
     notifyListeners();
     // Встроенный фон задаёт акцент сам; «нет фона» и свой файл — пересчёт по картинке.

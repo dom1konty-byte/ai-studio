@@ -135,6 +135,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final ids = {for (final p in c.profiles) p.id};
+    _slotKeys.removeWhere((id, _) => !ids.contains(id));
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): () => _edit(null),
