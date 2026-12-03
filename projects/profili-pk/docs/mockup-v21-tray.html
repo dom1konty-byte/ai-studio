@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v2.1 — мини-панель в трее</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;color:#fff;position:relative;
+background:radial-gradient(600px 400px at 20% 30%,#3b5bdb88,transparent),radial-gradient(700px 500px at 80% 70%,#7c3aed77,transparent),linear-gradient(135deg,#0b1030,#1a1147 50%,#0a2a4a)}
+.ic{position:absolute;left:24px;width:80px;text-align:center;font-size:12px}.ic i{display:block;font-style:normal;font-size:36px}
+.ic.a{top:24px}.ic.b{top:120px}.ic.c{top:216px}
+.task{position:absolute;left:0;right:0;bottom:0;height:48px;background:#1c1f2acc;border-top:1px solid #fff2;display:flex;align-items:center;padding:0 12px;gap:8px}
+.task .mid{flex:1;display:flex;justify-content:center;gap:8px}
+.task .app{width:40px;height:40px;border-radius:8px;background:#ffffff14;display:flex;align-items:center;justify-content:center;font-size:20px}
+.tr{display:flex;align-items:center;gap:4px;font-size:12px}
+.tr .s{width:32px;height:40px;display:flex;align-items:center;justify-content:center;font-size:16px;border-radius:6px}
+.tr .me{background:#ffffff22;position:relative}
+.tr .me:after{content:"";position:absolute;bottom:3px;width:8px;height:3px;border-radius:2px;background:#3d8bff}
+.clock{text-align:right;line-height:1.25;padding:0 8px;margin-left:8px}
+.panel{position:absolute;right:16px;bottom:60px;width:360px;height:460px;border-radius:12px;background:#14161ed9;border:1px solid #ffffff2e;box-shadow:0 16px 48px #000a;padding:16px;display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.hd{display:flex;align-items:center;justify-content:space-between}
+.hd b{font-size:18px}
+.open{height:48px;padding:0 16px;border-radius:8px;background:#ffffff1a;display:flex;align-items:center;font-size:14px;font-weight:600}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:96px 96px;gap:8px}
+.m{border-radius:12px;background:#ffffff12;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;border:2px solid transparent}
+.m i{font-style:normal;font-size:28px}
+.m.act{background:linear-gradient(160deg,#3d8bff55,#ff8a1f44);border-color:#3d8bff;box-shadow:0 0 16px #ff8a1f55;font-weight:700}
+.m.add{border:2px dashed #ffffff44;background:none;color:#9aa3b2}
+.snd{display:flex;align-items:center;gap:12px}
+.seg{display:flex;background:#ffffff14;border-radius:24px;height:48px;padding:4px;gap:4px;flex:none}
+.seg span{height:40px;padding:0 12px;border-radius:20px;display:flex;align-items:center;font-size:13px}
+.seg .on{background:linear-gradient(90deg,#3d8bff,#ff8a1f);color:#000;font-weight:700}
+.vol{flex:1;display:flex;align-items:center;gap:8px;font-size:13px}
+.trk{flex:1;height:8px;border-radius:4px;background:#ffffff26;position:relative}
+.trk i{position:absolute;left:0;top:0;bottom:0;width:35%;border-radius:4px;background:linear-gradient(90deg,#3d8bff,#ff8a1f)}
+.trk u{position:absolute;left:35%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#fff;border:3px solid #ff8a1f}
+.back{height:64px;border-radius:12px;background:#fff;color:#000;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px}
+.st{font-size:13px;color:#c5cbd8;display:flex;align-items:center;gap:8px;margin-top:auto}
+.dot{width:10px;height:10px;border-radius:50%;background:#4cff8a}
+</style></head><body>
+<div class="ic a"><i>🗑</i>Корзина</div><div class="ic b"><i>📁</i>Документы</div><div class="ic c"><i>🎮</i>Steam</div>
+<div class="panel">
+<div class="hd"><b>🖥 Профили ПК</b><div class="open">Открыть ↗</div></div>
+<div class="grid">
+<div class="m act"><i>🎯</i>CS2</div><div class="m"><i>🍳</i>PUBG</div><div class="m"><i>🤖</i>Cyberpunk</div>
+<div class="m"><i>💼</i>Работа</div><div class="m"><i>🎬</i>Кино</div><div class="m add"><i>＋</i>Новый</div></div>
+<div class="snd"><div class="seg"><span>🔊 Колонки</span><span class="on">🎧 Наушники</span></div>
+<div class="vol"><div class="trk"><i></i><u></u></div><b>35%</b></div></div>
+<div class="back">↺ Вернуть как было</div>
+<div class="st"><div class="dot"></div>Активен: <b>CS2</b></div>
+</div>
+<div class="task"><div class="mid"><div class="app">🪟</div><div class="app">🔍</div><div class="app">🌐</div><div class="app">📁</div></div>
+<div class="tr"><div class="s">⌃</div><div class="s me">🖥</div><div class="s">🔊</div><div class="s">📶</div>
+<div class="clock">14:32<br>03.12.2026</div></div></div>
+</body></html>
