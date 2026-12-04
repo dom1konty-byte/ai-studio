@@ -1,0 +1,1 @@
+Оригинал: https://github.com/erkamyaman/unslop-anything (MIT, Erkam Yaman). Без изменений, кроме удалённой папки agents/ (настройки для OpenAI Codex).
