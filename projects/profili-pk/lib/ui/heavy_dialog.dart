@@ -88,38 +88,46 @@ class _HeavyAppsDialogState extends State<HeavyAppsDialog> {
       title: const Text('Что съедает компьютер'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (apps == null)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Row(children: [
-                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                  SizedBox(width: 12),
-                  Text('Замеряю память и процессор…'),
-                ]),
-              )
-            else if (apps.isEmpty)
-              const Text('Тяжёлых программ с окнами не найдено.')
-            else ...[
-              const Text('Память · процессор', style: TextStyle(fontSize: 12, color: Colors.white54)),
-              for (final a in apps)
-                CheckboxListTile(
-                  key: ValueKey('heavy-${a.path}'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: _checked.contains(a.path),
-                  onChanged: (v) => setState(() => v == true ? _checked.add(a.path) : _checked.remove(a.path)),
-                  title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(a.usageText),
-                ),
-              if (widget.note.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(widget.note, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-              ],
-            ],
-          ]),
+        child: SizedBox(
+          width: 480,
+          child: apps == null
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                    SizedBox(width: 12),
+                    Text('Замеряю память и процессор…'),
+                  ]),
+                )
+              : apps.isEmpty
+                  ? const Text('Тяжёлых программ с окнами не найдено.')
+                  : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('Память · процессор', style: TextStyle(fontSize: 12, color: Colors.white54)),
+                      Flexible(
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: apps.length,
+                          itemBuilder: (_, i) {
+                            final a = apps[i];
+                            return CheckboxListTile(
+                              key: ValueKey('heavy-${a.path}'),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              value: _checked.contains(a.path),
+                              onChanged: (v) =>
+                                  setState(() => v == true ? _checked.add(a.path) : _checked.remove(a.path)),
+                              title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text(a.usageText),
+                            );
+                          },
+                        ),
+                      ),
+                      if (widget.note.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(widget.note, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                      ],
+                    ]),
         ),
       ),
       actions: [

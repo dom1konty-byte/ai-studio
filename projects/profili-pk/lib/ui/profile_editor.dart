@@ -818,15 +818,18 @@ class _ProfileEditorState extends State<ProfileEditor> {
           height: 400,
           child: list.isEmpty
               ? const Text('Ничего не найдено. Выбери файл вручную.')
-              : ListView(children: [
-                  for (final pr in list)
-                    ListTile(
+              : ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final pr = list[i];
+                    return ListTile(
                       dense: true,
                       title: Text(pr.name),
                       subtitle: Text(pr.path, maxLines: 1, overflow: TextOverflow.ellipsis),
                       onTap: () => Navigator.pop(dc, pr),
-                    ),
-                ]),
+                    );
+                  },
+                ),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(dc), child: const Text('Отмена'))],
       ),

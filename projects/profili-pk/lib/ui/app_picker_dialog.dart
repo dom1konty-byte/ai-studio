@@ -173,12 +173,11 @@ class _AppPickerDialogState extends State<AppPickerDialog> {
                   ? const Center(child: CircularProgressIndicator())
                   : (_shown.isEmpty && _sites.isEmpty)
                       ? const Center(child: Text('Ничего не найдено'))
-                      : ListView(
+                      : ListView.builder(
                           key: const Key('pick-list'),
-                          children: [
-                            for (final s in _sites) _siteRow(s),
-                            for (final a in _shown) _row(a),
-                          ],
+                          itemCount: _sites.length + _shown.length,
+                          itemBuilder: (_, i) =>
+                              i < _sites.length ? _siteRow(_sites[i]) : _row(_shown[i - _sites.length]),
                         ),
             ),
             const SizedBox(height: 8),
