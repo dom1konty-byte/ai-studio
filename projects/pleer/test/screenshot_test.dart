@@ -11,6 +11,8 @@ import 'package:pleer/audio/audio_handler.dart';
 import 'package:pleer/state/library.dart';
 import 'package:pleer/state/permission.dart';
 import 'package:pleer/state/player.dart';
+import 'package:pleer/storage/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fakes.dart';
 
@@ -38,6 +40,8 @@ void main() {
     tester.view.physicalSize = const Size(720, 1280);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final handler = WolnaAudioHandler(FakePlayerEngine());
     final tracks = [
       makeTrack(1, title: 'Утренний свет', artist: 'Ника', album: 'Сад'),
@@ -52,6 +56,7 @@ void main() {
           scannerProvider.overrideWithValue(FakeScanner(tracks)),
           audioHandlerProvider.overrideWithValue(handler),
           animationsEnabledProvider.overrideWithValue(false),
+          sharedPrefsProvider.overrideWithValue(prefs),
         ],
         child: const WolnaApp(),
       ),

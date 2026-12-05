@@ -62,7 +62,7 @@ class IconTapButton extends StatelessWidget {
       label: tooltip,
       child: PressScale(
         onTap: onTap,
-        child: SizedBox(width: 48, height: 48, child: Center(child: Icon(icon, size: size, color: color, weight: 300))),
+        child: SizedBox(width: 48, height: 48, child: Center(child: Icon(icon, size: size, color: color, weight: 300, fill: active ? 1 : 0))),
       ),
     );
   }

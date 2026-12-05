@@ -34,11 +34,24 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
   int _loadToken = 0;
   int _consecutiveFailures = 0;
   bool _pausedByInterruption = false;
+  double _volume = 1;
+  bool _ducked = false;
 
   /// Сколько мс от начала трека, после которых «назад» перематывает на начало этого же трека.
   static const restartThreshold = Duration(seconds: 3);
 
   Stream<Duration> get positionStream => _engine.positionStream;
+  Duration get position => _engine.position;
+
+  /// Громкость плеера 0..1 (отдельно от системной).
+  double get volume => _volume;
+
+  Future<void> setVolume(double value) async {
+    _volume = value.clamp(0.0, 1.0);
+    await _applyVolume();
+  }
+
+  Future<void> _applyVolume() => _engine.setVolume(_ducked ? _volume * 0.4 : _volume);
 
   /// Треки, которые не удалось открыть (для сообщения пользователю).
   Stream<Track> get failedTracks => _failed.stream;
@@ -71,6 +84,68 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
     _consecutiveFailures = 0;
     _publishQueue();
     await _load(_index, play: true);
+  }
+
+  /// Восстанавливает очередь после запуска приложения: трек открыт, звук не включается.
+  Future<void> restore(
+    List<Track> tracks, {
+    required int index,
+    Duration position = Duration.zero,
+    bool shuffle = false,
+    AudioServiceRepeatMode repeat = AudioServiceRepeatMode.none,
+  }) async {
+    if (tracks.isEmpty || index < 0 || index >= tracks.length) return;
+    _shuffle = shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none;
+    _repeat = repeat == AudioServiceRepeatMode.group ? AudioServiceRepeatMode.all : repeat;
+    _original = List.of(tracks);
+    _tracks = List.of(tracks);
+    _consecutiveFailures = 0;
+    _publishQueue();
+    await _load(index, play: false, position: position);
+  }
+
+  /// Переносит трек очереди с места [oldIndex] на [newIndex] (индекс уже после удаления из старого места).
+  Future<void> moveQueueItem(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _tracks.length || newIndex < 0 || newIndex >= _tracks.length || oldIndex == newIndex) return;
+    final current = currentTrack;
+    final moved = _tracks.removeAt(oldIndex);
+    _tracks.insert(newIndex, moved);
+    if (current != null) _index = _tracks.indexOf(current);
+    if (_shuffle == AudioServiceShuffleMode.none) _original = List.of(_tracks);
+    _publishQueue();
+    _broadcast();
+  }
+
+  /// Вставляет трек сразу после играющего («Играть следующим»). Очередь пуста — начинает играть его.
+  Future<void> playNext(Track track) async {
+    if (_tracks.isEmpty) {
+      await playTracks([track]);
+      return;
+    }
+    final current = currentTrack;
+    if (current == null || current == track) return;
+    _tracks.remove(track);
+    _original.remove(track);
+    _tracks.insert(_tracks.indexOf(current) + 1, track);
+    if (_shuffle == AudioServiceShuffleMode.none) {
+      _original = List.of(_tracks);
+    } else {
+      _original.add(track);
+    }
+    _index = _tracks.indexOf(current);
+    _publishQueue();
+    _broadcast();
+  }
+
+  /// Убирает из очереди всё, кроме играющего трека.
+  Future<void> clearUpcoming() async {
+    final current = currentTrack;
+    if (current == null) return;
+    _tracks = [current];
+    _original = [current];
+    _index = 0;
+    _publishQueue();
+    _broadcast();
   }
 
   @override
@@ -192,7 +267,8 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
     if (event.begin) {
       switch (event.type) {
         case AudioInterruptionType.duck:
-          await _engine.setVolume(0.4);
+          _ducked = true;
+          await _applyVolume();
         case AudioInterruptionType.pause:
         case AudioInterruptionType.unknown:
           if (_playing) {
@@ -203,7 +279,8 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
     } else {
       switch (event.type) {
         case AudioInterruptionType.duck:
-          await _engine.setVolume(1);
+          _ducked = false;
+          await _applyVolume();
         case AudioInterruptionType.pause:
           if (_pausedByInterruption) {
             _pausedByInterruption = false;
@@ -230,7 +307,7 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
 
   // ---------- внутреннее ----------
 
-  Future<void> _load(int index, {required bool play}) async {
+  Future<void> _load(int index, {required bool play, Duration position = Duration.zero}) async {
     final token = ++_loadToken;
     _index = index;
     final track = _tracks[index];
@@ -238,7 +315,7 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
     _status = EngineStatus.loading;
     _broadcast();
     try {
-      await _engine.load(track);
+      await _engine.load(track, position: position);
       if (token != _loadToken) return;
       _consecutiveFailures = 0;
       if (play) await _engine.play();

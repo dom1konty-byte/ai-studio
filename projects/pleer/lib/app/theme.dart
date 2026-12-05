@@ -29,6 +29,11 @@ abstract final class Motion {
   static const color = Duration(milliseconds: 600);
 }
 
+/// Длительность с учётом выключателя «Анимации».
+Duration scaled(Duration d, bool animationsOn) => animationsOn ? d : Duration.zero;
+
+const sheetColor = Color(0xF01E1C22);
+
 const _fontFamily = 'Manrope';
 
 ThemeData buildTheme() {
@@ -56,6 +61,20 @@ ThemeData buildTheme() {
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6, elevation: 0, pressedElevation: 0),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
       overlayColor: Colors.white.withValues(alpha: 0.12),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: Colors.transparent,
+      indicatorColor: Colors.transparent,
+      elevation: 0,
+      height: 64,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontFamily: _fontFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: states.contains(WidgetState.selected) ? scheme.primary : WolnaColors.textDim,
+        ),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,

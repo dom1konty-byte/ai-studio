@@ -7,6 +7,8 @@ import 'package:pleer/audio/audio_handler.dart';
 import 'package:pleer/state/library.dart';
 import 'package:pleer/state/permission.dart';
 import 'package:pleer/state/player.dart';
+import 'package:pleer/storage/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fakes.dart';
 
@@ -14,6 +16,7 @@ Widget buildApp({
   required FakePermissionService permission,
   required FakeScanner scanner,
   required WolnaAudioHandler handler,
+  required SharedPreferences prefs,
 }) {
   return ProviderScope(
     overrides: [
@@ -21,6 +24,7 @@ Widget buildApp({
       scannerProvider.overrideWithValue(scanner),
       audioHandlerProvider.overrideWithValue(handler),
       animationsEnabledProvider.overrideWithValue(false),
+      sharedPrefsProvider.overrideWithValue(prefs),
     ],
     child: const WolnaApp(),
   );
@@ -30,7 +34,11 @@ void main() {
   late FakePlayerEngine engine;
   late WolnaAudioHandler handler;
 
-  setUp(() {
+  late SharedPreferences prefs;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
     engine = FakePlayerEngine();
     handler = WolnaAudioHandler(engine);
   });
@@ -38,7 +46,7 @@ void main() {
   testWidgets('нет доступа: экран разрешения; после «Разрешить» виден список', (tester) async {
     final permission = FakePermissionService(AccessStatus.denied);
     final scanner = FakeScanner([makeTrack(1, title: 'Первая песня'), makeTrack(2, title: 'Вторая песня')]);
-    await tester.pumpWidget(buildApp(permission: permission, scanner: scanner, handler: handler));
+    await tester.pumpWidget(buildApp(permission: permission, scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
 
     expect(find.text('Без доступа Волна не найдёт музыку'), findsOneWidget);
@@ -58,7 +66,7 @@ void main() {
     final permission = FakePermissionService(AccessStatus.denied);
     // Статус «не выдан и не отказан» эмулируем отказом до запроса: кнопка «Разрешить» видна при unknown.
     final scanner = FakeScanner([makeTrack(1)]);
-    await tester.pumpWidget(buildApp(permission: permission, scanner: scanner, handler: handler));
+    await tester.pumpWidget(buildApp(permission: permission, scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
     expect(scanner.scans, 0);
     await tester.tap(find.text('Попробовать снова'));
@@ -68,7 +76,7 @@ void main() {
 
   testWidgets('идёт сканирование: скелет и подпись; потом список', (tester) async {
     final scanner = FakeScanner([makeTrack(1, title: 'Песня')], delay: const Duration(seconds: 2));
-    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler));
+    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler, prefs: prefs));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Ищу музыку…'), findsOneWidget);
@@ -79,7 +87,7 @@ void main() {
 
   testWidgets('музыки нет: пустое состояние и «Сканировать заново»', (tester) async {
     final scanner = FakeScanner([]);
-    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler));
+    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
     expect(find.text('Музыки не нашлось'), findsOneWidget);
     scanner.tracks = [makeTrack(1, title: 'Нашлась')];
@@ -93,7 +101,7 @@ void main() {
     final scanner = FakeScanner([
       makeTrack(1, title: 'Песня', artist: 'Ника', album: 'Сад', path: '/sd/Music/Rock/1.mp3'),
     ]);
-    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler));
+    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Альбомы'));
@@ -112,7 +120,7 @@ void main() {
 
   testWidgets('тап по треку включает его, появляется мини-плеер; тап открывает плеер', (tester) async {
     final scanner = FakeScanner([makeTrack(1, title: 'Песня А'), makeTrack(2, title: 'Песня Б')]);
-    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler));
+    await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Песня Б'));

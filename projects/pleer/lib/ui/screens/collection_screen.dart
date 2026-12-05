@@ -7,6 +7,7 @@ import '../../models/collections.dart';
 import '../../models/track.dart';
 import '../../state/player.dart';
 import '../format.dart';
+import '../routes.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/glass_panel.dart';
 import '../widgets/mini_player.dart';
@@ -20,20 +21,7 @@ Future<void> openCollection(
   required List<Track> tracks,
   required int? albumId,
 }) {
-  return Navigator.of(context).push(
-    PageRouteBuilder<void>(
-      transitionDuration: Motion.screen,
-      reverseTransitionDuration: Motion.screen,
-      pageBuilder: (_, _, _) => CollectionScreen(title: title, subtitle: subtitle, tracks: tracks, albumId: albumId),
-      transitionsBuilder: (context, animation, _, child) {
-        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(curved), child: child),
-        );
-      },
-    ),
-  );
+  return pushScreen<void>(context, CollectionScreen(title: title, subtitle: subtitle, tracks: tracks, albumId: albumId));
 }
 
 /// Содержимое альбома, исполнителя или папки: шапка, «Играть», «Перемешать», список.

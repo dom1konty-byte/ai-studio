@@ -30,7 +30,8 @@ class GlassPanel extends StatelessWidget {
         borderRadius: r,
         border: Border.all(color: WolnaColors.glassBorder),
       ),
-      child: padding == null ? child : Padding(padding: padding!, child: child),
+      // Прозрачный Material: ListTile и InkWell внутри панели рисуют нажатие поверх стекла.
+      child: Material(type: MaterialType.transparency, child: padding == null ? child : Padding(padding: padding!, child: child)),
     );
     if (blur) {
       content = BackdropFilter(filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20), child: content);

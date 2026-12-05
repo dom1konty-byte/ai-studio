@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../audio/audio_handler.dart';
 import '../models/track.dart';
+import 'settings.dart';
 
 /// Подменяется в main.dart (настоящий сервис) и в тестах (с фейковым движком).
 final audioHandlerProvider = Provider<WolnaAudioHandler>((ref) => throw UnimplementedError('audioHandlerProvider не задан'));
@@ -18,5 +19,5 @@ final isPlayingProvider = Provider<bool>((ref) => ref.watch(playbackStateProvide
 /// Треки, которые не удалось открыть (для снэкбара).
 final failedTrackProvider = StreamProvider<Track>((ref) => ref.watch(audioHandlerProvider).failedTracks);
 
-/// Выключатель «Анимации» (настройки появятся позже). Выключен: фон и свечение стоят.
-final animationsEnabledProvider = Provider<bool>((ref) => true);
+/// Выключатель «Анимации». Выключен: фон и свечение стоят, переходы мгновенные.
+final animationsEnabledProvider = Provider<bool>((ref) => ref.watch(animationsSettingProvider));

@@ -25,3 +25,9 @@ List<Color> blobColorsFor(String? seed) {
     for (final shift in const [0.0, 45.0, 95.0]) HSLColor.fromAHSL(1, (hue + shift) % 360, 0.55, 0.42).toColor(),
   ];
 }
+
+/// Приглушает цвет для пятна: насыщенность не выше 70%, светлота 30-60%.
+Color softenBlob(Color c) {
+  final hsl = HSLColor.fromColor(c);
+  return hsl.withSaturation(hsl.saturation.clamp(0.0, 0.7)).withLightness(hsl.lightness.clamp(0.3, 0.6)).toColor();
+}

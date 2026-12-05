@@ -13,14 +13,17 @@ import '../widgets/cover_art.dart';
 import '../widgets/glass_panel.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/play_pause_button.dart';
+import 'queue_sheet.dart';
+import '../../state/favorites.dart';
 import '../widgets/press_scale.dart';
 
 /// Открывает полный плеер: панель выезжает снизу, обложка летит из мини-плеера (Hero).
 Future<void> openPlayer(BuildContext context) {
+  final on = ProviderScope.containerOf(context).read(animationsEnabledProvider);
   return Navigator.of(context).push(
     PageRouteBuilder<void>(
-      transitionDuration: Motion.hero,
-      reverseTransitionDuration: Motion.heroBack,
+      transitionDuration: scaled(Motion.hero, on),
+      reverseTransitionDuration: scaled(Motion.heroBack, on),
       pageBuilder: (_, _, _) => const PlayerScreen(),
       transitionsBuilder: (context, animation, secondary, child) {
         final curved = CurvedAnimation(
@@ -125,7 +128,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
                 : LayoutBuilder(
                     builder: (context, c) {
                       final wide = c.maxWidth > 600;
-                      final coverSize = wide ? math.min(320.0, c.maxHeight * 0.6) : math.min(230.0, c.maxWidth * 0.64);
+                      final coverSize = wide ? math.min(320.0, c.maxHeight * 0.6) : math.max(120.0, math.min(math.min(230.0, c.maxWidth * 0.64), c.maxHeight - 450));
                       final pager = _CoverPager(
                         controller: _page,
                         queue: queue,
@@ -180,7 +183,7 @@ class _Header extends StatelessWidget {
         children: [
           IconTapButton(icon: Symbols.keyboard_arrow_down_rounded, tooltip: 'Свернуть', size: 32, onTap: () => Navigator.of(context).maybePop()),
           const Expanded(child: Center(child: Text('Сейчас играет', style: dimStyle))),
-          const SizedBox(width: 48),
+          IconTapButton(icon: Symbols.queue_music_rounded, tooltip: 'Очередь', size: 28, onTap: () => showQueue(context)),
         ],
       ),
     );
@@ -260,6 +263,8 @@ class _Controls extends ConsumerWidget {
     final handler = ref.read(audioHandlerProvider);
     final shuffle = (state?.shuffleMode ?? AudioServiceShuffleMode.none) != AudioServiceShuffleMode.none;
     final repeat = state?.repeatMode ?? AudioServiceRepeatMode.none;
+    final trackId = item.extras?['trackId'] as int?;
+    final favorite = trackId != null && ref.watch(favoritesProvider).contains(trackId);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
@@ -312,7 +317,9 @@ class _Controls extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
+          const _VolumeRow(),
+          const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -322,7 +329,14 @@ class _Controls extends ConsumerWidget {
                 active: shuffle,
                 onTap: () => handler.setShuffleMode(shuffle ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all),
               ),
-              const SizedBox(width: 48),
+              const SizedBox(width: 32),
+              IconTapButton(
+                icon: Symbols.favorite_rounded,
+                tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
+                active: favorite,
+                onTap: trackId == null ? null : () => ref.read(favoritesProvider.notifier).toggle(trackId),
+              ),
+              const SizedBox(width: 32),
               IconTapButton(
                 icon: repeat == AudioServiceRepeatMode.one ? Symbols.repeat_one_rounded : Symbols.repeat_rounded,
                 tooltip: switch (repeat) {
@@ -384,6 +398,38 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// Громкость плеера (не системная): volume_down, тонкий слайдер, volume_up.
+class _VolumeRow extends ConsumerStatefulWidget {
+  const _VolumeRow();
+
+  @override
+  ConsumerState<_VolumeRow> createState() => _VolumeRowState();
+}
+
+class _VolumeRowState extends ConsumerState<_VolumeRow> {
+  late double _value = ref.read(audioHandlerProvider).volume;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Icon(Symbols.volume_down_rounded, size: 24, weight: 300, color: WolnaColors.textDim),
+        Expanded(
+          child: Slider(
+            value: _value,
+            semanticFormatterCallback: (v) => 'Громкость ${(v * 100).round()}%',
+            onChanged: (v) {
+              setState(() => _value = v);
+              ref.read(audioHandlerProvider).setVolume(v);
+            },
+          ),
+        ),
+        const Icon(Symbols.volume_up_rounded, size: 24, weight: 300, color: WolnaColors.textDim),
       ],
     );
   }
