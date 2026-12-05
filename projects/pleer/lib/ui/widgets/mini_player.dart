@@ -31,6 +31,7 @@ class MiniPlayer extends ConsumerWidget {
       child: SizedBox(
         height: 64,
         child: GlassPanel(
+          blur: true,
           child: Stack(
             children: [
               Padding(
@@ -47,7 +48,12 @@ class MiniPlayer extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                          ),
                           Text(item.artist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
                         ],
                       ),
@@ -55,7 +61,11 @@ class MiniPlayer extends ConsumerWidget {
                     PressScale(
                       heavy: true,
                       onTap: () => playing ? handler.pause() : handler.play(),
-                      child: SizedBox(width: 48, height: 48, child: Center(child: PlayPauseIcon(playing: playing, size: 28))),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(child: PlayPauseIcon(playing: playing, size: 28)),
+                      ),
                     ),
                     IconTapButton(icon: Symbols.skip_next_rounded, tooltip: 'Следующий', onTap: handler.skipToNext),
                   ],

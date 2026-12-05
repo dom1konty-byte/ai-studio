@@ -22,14 +22,13 @@ class FavoritesController extends Notifier<List<int>> {
 
   bool isFavorite(int id) => state.contains(id);
 
-  void pruneMissing(Set<int> existing) {
-    if (state.every(existing.contains)) return;
-    state = [for (final v in state) if (existing.contains(v)) v];
-    unawaited(ref.read(sharedPrefsProvider).setString(key, jsonEncode(state)));
-  }
-
   void toggle(int id) {
-    state = state.contains(id) ? [for (final v in state) if (v != id) v] : [id, ...state];
+    state = state.contains(id)
+        ? [
+            for (final v in state)
+              if (v != id) v,
+          ]
+        : [id, ...state];
     unawaited(ref.read(sharedPrefsProvider).setString(key, jsonEncode(state)));
   }
 }

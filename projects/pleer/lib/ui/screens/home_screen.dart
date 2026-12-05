@@ -88,7 +88,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('Не удалось открыть «${t.title}»')));
     });
-    final currentId = ref.watch(mediaItemProvider).value?.extras?['trackId'] as int?;
+    final currentId = ref.watch(mediaItemProvider.select((m) => m.value?.extras?['trackId'] as int?));
 
     return Scaffold(
       body: SafeArea(
@@ -103,7 +103,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
                       children: [
-                        const Expanded(child: Text('Волна', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600))),
+                        const Expanded(
+                          child: Text('Волна', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
+                        ),
                         IconButton(
                           tooltip: 'Настройки',
                           onPressed: () => pushScreen<void>(context, const SettingsScreen()),
@@ -130,6 +132,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                   const MiniPlayer(),
                   const SizedBox(height: 8),
                   GlassPanel(
+                    blur: true,
                     child: NavigationBar(
                       selectedIndex: _page,
                       onDestinationSelected: (i) => setState(() => _page = i),
@@ -178,10 +181,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                 : AnimatedSwitcher(
                     duration: scaled(Motion.tab, animations),
                     switchInCurve: Curves.easeInOut,
-                    child: KeyedSubtree(
-                      key: ValueKey('${library.status}-$_section'),
-                      child: _body(library, currentId),
-                    ),
+                    child: KeyedSubtree(key: ValueKey('${library.status}-$_section'), child: _body(library, currentId)),
                   ),
           ),
         ),
@@ -245,7 +245,10 @@ class _SearchBar extends StatelessWidget {
                 height: 48,
                 child: Row(
                   children: [
-                    const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Icon(Symbols.search_rounded, weight: 300, color: WolnaColors.textDim)),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Icon(Symbols.search_rounded, weight: 300, color: WolnaColors.textDim),
+                    ),
                     Expanded(
                       child: TextField(
                         controller: controller,
@@ -318,7 +321,8 @@ class _SearchResults extends ConsumerWidget {
             leading: CoverArt(albumId: a.albumId, seed: a.name, size: 48),
             title: a.name,
             subtitle: a.artist,
-            onTap: () => openCollection(context, title: a.name, subtitle: a.artist, tracks: a.tracks, albumId: a.albumId),
+            onTap: () =>
+                openCollection(context, title: a.name, subtitle: a.artist, tracks: a.tracks, albumId: a.albumId),
           ),
       ],
       if (result.artists.isNotEmpty) ...[
@@ -328,7 +332,13 @@ class _SearchResults extends ConsumerWidget {
             leading: CoverArt(albumId: a.tracks.first.albumId, seed: a.name, size: 48, round: true),
             title: a.name,
             subtitle: tracksCount(a.tracks.length),
-            onTap: () => openCollection(context, title: a.name, subtitle: tracksCount(a.tracks.length), tracks: a.tracks, albumId: a.tracks.first.albumId),
+            onTap: () => openCollection(
+              context,
+              title: a.name,
+              subtitle: tracksCount(a.tracks.length),
+              tracks: a.tracks,
+              albumId: a.tracks.first.albumId,
+            ),
           ),
       ],
     ];
@@ -350,9 +360,9 @@ class _GroupTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        child: Text(text, style: dimStyle),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+    child: Text(text, style: dimStyle),
+  );
 }
 
 /// Переключатель разделов: стеклянная плашка поверх TabBar со своим ползунком.
@@ -373,7 +383,10 @@ class _SectionTabs extends StatelessWidget {
           dividerColor: Colors.transparent,
           indicatorSize: TabBarIndicatorSize.tab,
           indicatorPadding: const EdgeInsets.all(3),
-          indicator: BoxDecoration(color: WolnaColors.glassSel, borderRadius: BorderRadius.circular(WolnaRadius.segment - 3)),
+          indicator: BoxDecoration(
+            color: WolnaColors.glassSel,
+            borderRadius: BorderRadius.circular(WolnaRadius.segment - 3),
+          ),
           labelPadding: EdgeInsets.zero,
           labelColor: WolnaColors.text,
           unselectedLabelColor: WolnaColors.textDim,
@@ -384,7 +397,10 @@ class _SectionTabs extends StatelessWidget {
                 height: 40,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(s, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(s, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  ),
                 ),
               ),
           ],
@@ -432,7 +448,12 @@ class _AlbumsGrid extends StatelessWidget {
         final cols = c.maxWidth >= 600 ? 3 : 2;
         return GridView.builder(
           padding: const EdgeInsets.all(12),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.78),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.78,
+          ),
           itemCount: albums.length,
           itemBuilder: (context, i) => _AlbumCard(album: albums[i]),
         );
@@ -472,7 +493,12 @@ class _AlbumCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Text(album.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          Text(
+            album.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
           Text(album.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
         ],
       ),
@@ -500,7 +526,13 @@ class _ArtistsList extends StatelessWidget {
             leading: CoverArt(albumId: a.tracks.first.albumId, seed: a.name, size: 48, round: true),
             title: a.name,
             subtitle: tracksCount(a.tracks.length),
-            onTap: () => openCollection(context, title: a.name, subtitle: tracksCount(a.tracks.length), tracks: a.tracks, albumId: a.tracks.first.albumId),
+            onTap: () => openCollection(
+              context,
+              title: a.name,
+              subtitle: tracksCount(a.tracks.length),
+              tracks: a.tracks,
+              albumId: a.tracks.first.albumId,
+            ),
           );
         },
       ),
@@ -525,7 +557,11 @@ class _FoldersList extends StatelessWidget {
         itemBuilder: (context, i) {
           final f = folders[i];
           return RowTile(
-            leading: const SizedBox(width: 48, height: 48, child: Icon(Symbols.folder_rounded, size: 28, weight: 300, color: WolnaColors.textDim)),
+            leading: const SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(Symbols.folder_rounded, size: 28, weight: 300, color: WolnaColors.textDim),
+            ),
             title: f.name,
             subtitle: '${f.path} · ${tracksCount(f.tracks.length)}',
             onTap: () => openCollection(context, title: f.name, subtitle: f.path, tracks: f.tracks, albumId: null),

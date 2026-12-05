@@ -6,13 +6,19 @@ int _byText(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
 /// Группировка и поиск по уже найденным трекам. Чистая логика, без пакетов.
 class LibraryRepository {
   LibraryRepository(List<Track> tracks)
-      : tracks = List.unmodifiable([...tracks]..sort((a, b) => _byText(a.title, b.title)));
+    : tracks = List.unmodifiable([...tracks]..sort((a, b) => _byText(a.title, b.title)));
 
   final List<Track> tracks;
 
+  late final Map<int, Track> _byId = {for (final t in tracks) t.id: t};
+
   bool get isEmpty => tracks.isEmpty;
 
-  List<Album> get albums {
+  late final List<Album> albums = _buildAlbums();
+  late final List<Artist> artists = _buildArtists();
+  late final List<Folder> folders = _buildFolders();
+
+  List<Album> _buildAlbums() {
     final map = <String, List<Track>>{};
     for (final t in tracks) {
       map.putIfAbsent('${t.album}|${t.artist}', () => []).add(t);
@@ -30,7 +36,7 @@ class LibraryRepository {
     return result;
   }
 
-  List<Artist> get artists {
+  List<Artist> _buildArtists() {
     final map = <String, List<Track>>{};
     for (final t in tracks) {
       map.putIfAbsent(t.artist, () => []).add(t);
@@ -38,7 +44,7 @@ class LibraryRepository {
     return [for (final e in map.entries) Artist(name: e.key, tracks: e.value)]..sort((a, b) => _byText(a.name, b.name));
   }
 
-  List<Folder> get folders {
+  List<Folder> _buildFolders() {
     final map = <String, List<Track>>{};
     for (final t in tracks) {
       map.putIfAbsent(t.folder, () => []).add(t);
@@ -60,7 +66,9 @@ class LibraryRepository {
 
   /// Оставляет только те id, которые ещё есть в библиотеке.
   List<Track> byIds(Iterable<int> ids) {
-    final index = {for (final t in tracks) t.id: t};
-    return [for (final id in ids) if (index[id] != null) index[id]!];
+    return [
+      for (final id in ids)
+        if (_byId[id] != null) _byId[id]!,
+    ];
   }
 }

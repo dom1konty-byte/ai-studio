@@ -21,12 +21,21 @@ Future<void> openCollection(
   required List<Track> tracks,
   required int? albumId,
 }) {
-  return pushScreen<void>(context, CollectionScreen(title: title, subtitle: subtitle, tracks: tracks, albumId: albumId));
+  return pushScreen<void>(
+    context,
+    CollectionScreen(title: title, subtitle: subtitle, tracks: tracks, albumId: albumId),
+  );
 }
 
 /// Содержимое альбома, исполнителя или папки: шапка, «Играть», «Перемешать», список.
 class CollectionScreen extends ConsumerWidget {
-  const CollectionScreen({super.key, required this.title, required this.subtitle, required this.tracks, required this.albumId});
+  const CollectionScreen({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.tracks,
+    required this.albumId,
+  });
 
   final String title;
   final String subtitle;
@@ -36,7 +45,7 @@ class CollectionScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final handler = ref.read(audioHandlerProvider);
-    final currentId = ref.watch(mediaItemProvider).value?.extras?['trackId'] as int?;
+    final currentId = ref.watch(mediaItemProvider.select((m) => m.value?.extras?['trackId'] as int?));
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -54,7 +63,12 @@ class CollectionScreen extends ConsumerWidget {
                         icon: const Icon(Symbols.arrow_back_rounded, weight: 300),
                       ),
                       Expanded(
-                        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ],
                   ),
@@ -68,7 +82,10 @@ class CollectionScreen extends ConsumerWidget {
                           children: [
                             Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: dimStyle),
                             const SizedBox(height: 4),
-                            Text('${tracksCount(tracks.length)} · ${formatDuration(sumDuration(tracks))}', style: dimStyle),
+                            Text(
+                              '${tracksCount(tracks.length)} · ${formatDuration(sumDuration(tracks))}',
+                              style: dimStyle,
+                            ),
                           ],
                         ),
                       ),
@@ -77,7 +94,13 @@ class CollectionScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      Expanded(child: GlassButton(label: 'Играть', expand: true, onPressed: () => handler.playTracks(tracks, index: 0, shuffle: false))),
+                      Expanded(
+                        child: GlassButton(
+                          label: 'Играть',
+                          expand: true,
+                          onPressed: () => handler.playTracks(tracks, index: 0, shuffle: false),
+                        ),
+                      ),
                       const SizedBox(width: 12),
                       SizedBox(
                         width: 48,
@@ -87,7 +110,11 @@ class CollectionScreen extends ConsumerWidget {
                           radius: 24,
                           child: IconButton(
                             tooltip: 'Перемешать',
-                            onPressed: () => handler.playTracks(tracks, index: DateTime.now().microsecondsSinceEpoch % tracks.length, shuffle: true),
+                            onPressed: () => handler.playTracks(
+                              tracks,
+                              index: DateTime.now().microsecondsSinceEpoch % tracks.length,
+                              shuffle: true,
+                            ),
                             icon: const Icon(Symbols.shuffle_rounded, weight: 300),
                           ),
                         ),

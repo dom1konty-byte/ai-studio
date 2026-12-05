@@ -6,16 +6,22 @@ import 'package:pleer/data/scanner.dart';
 import 'package:pleer/models/track.dart';
 import 'package:pleer/state/permission.dart';
 
-Track makeTrack(int id, {String? title, String artist = 'Исполнитель', String album = 'Альбом', int? albumId = 1, String? path}) =>
-    Track(
-      id: id,
-      title: title ?? 'Трек $id',
-      artist: artist,
-      album: album,
-      albumId: albumId,
-      path: path ?? '/storage/emulated/0/Music/$id.mp3',
-      durationMs: 180000,
-    );
+Track makeTrack(
+  int id, {
+  String? title,
+  String artist = 'Исполнитель',
+  String album = 'Альбом',
+  int? albumId = 1,
+  String? path,
+}) => Track(
+  id: id,
+  title: title ?? 'Трек $id',
+  artist: artist,
+  album: album,
+  albumId: albumId,
+  path: path ?? '/storage/emulated/0/Music/$id.mp3',
+  durationMs: 180000,
+);
 
 class FakeScanner implements TrackScanner {
   FakeScanner(this.tracks, {this.delay = Duration.zero, this.error});
@@ -44,6 +50,9 @@ class FakePlayerEngine implements PlayerEngine {
 
   final loaded = <int>[];
   final failIds = <int>{};
+
+  /// Если задан, load() ждёт его завершения (трек «открывается»).
+  Completer<void>? loadGate;
   bool playing = false;
   double volume = 1;
   @override
@@ -60,6 +69,8 @@ class FakePlayerEngine implements PlayerEngine {
 
   @override
   Future<void> load(Track track, {Duration position = Duration.zero}) async {
+    final gate = loadGate;
+    if (gate != null) await gate.future;
     if (failIds.contains(track.id)) throw Exception('не открылся');
     loaded.add(track.id);
     this.position = position;

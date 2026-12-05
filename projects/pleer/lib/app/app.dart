@@ -9,12 +9,11 @@ import '../ui/screens/permission_screen.dart';
 import '../ui/widgets/blob_background.dart';
 import 'theme.dart';
 
-class WolnaApp extends ConsumerWidget {
+class WolnaApp extends StatelessWidget {
   const WolnaApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(blobColorsProvider);
+  Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Волна',
       debugShowCheckedModeBanner: false,
@@ -24,7 +23,14 @@ class WolnaApp extends ConsumerWidget {
       // Один фон на всё приложение, под навигатором.
       builder: (context, child) => Stack(
         fit: StackFit.expand,
-        children: [BlobBackground(colors: colors, animate: ref.watch(animationsEnabledProvider)), if (child != null) child],
+        children: [
+          // Перестраивается только фон, а не всё MaterialApp.
+          Consumer(
+            builder: (context, ref, _) =>
+                BlobBackground(colors: ref.watch(blobColorsProvider), animate: ref.watch(animationsEnabledProvider)),
+          ),
+          if (child != null) child,
+        ],
       ),
       home: const _RootGate(),
     );

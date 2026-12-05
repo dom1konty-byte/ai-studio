@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../models/track.dart';
 import '../../state/player.dart';
 import '../format.dart';
 import '../widgets/cover_art.dart';
@@ -51,8 +52,14 @@ class PlayerScreen extends ConsumerStatefulWidget {
 }
 
 class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProviderStateMixin {
-  late final PageController _page = PageController(initialPage: math.max(0, ref.read(audioHandlerProvider).currentIndex));
-  late final AnimationController _glow = AnimationController(vsync: this, duration: const Duration(seconds: 4), value: 0.5);
+  late final PageController _page = PageController(
+    initialPage: math.max(0, ref.read(audioHandlerProvider).currentIndex),
+  );
+  late final AnimationController _glow = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 4),
+    value: 0.5,
+  );
 
   // Смещение шторки при свайпе вниз (в пикселях).
   late final AnimationController _drag = AnimationController.unbounded(vsync: this, value: 0);
@@ -92,14 +99,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
     if (_drag.value > height * 0.25 || v > 700) {
       Navigator.of(context).maybePop();
     } else {
-      _drag.animateWith(SpringSimulation(const SpringDescription(mass: 1, stiffness: 300, damping: 28), _drag.value, 0, v));
+      _drag.animateWith(
+        SpringSimulation(const SpringDescription(mass: 1, stiffness: 300, damping: 28), _drag.value, 0, v),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final handler = ref.read(audioHandlerProvider);
-    ref.listen(playbackStateProvider.select((s) => s.value?.queueIndex), (_, index) {
+    ref.listen(queueViewProvider.select((s) => s.value?.index), (_, index) {
       if (index == null) return;
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncPage(index));
     });
@@ -110,7 +119,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
 
     final item = ref.watch(mediaItemProvider).value;
     final state = ref.watch(playbackStateProvider).value;
-    final queue = ref.watch(queueProvider).value ?? const <MediaItem>[];
+    final view = ref.watch(queueViewProvider).value;
+    final queue = view?.tracks ?? handler.tracks;
     final playing = state?.playing ?? false;
     final height = MediaQuery.sizeOf(context).height;
 
@@ -128,13 +138,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
                 : LayoutBuilder(
                     builder: (context, c) {
                       final wide = c.maxWidth > 600;
-                      final coverSize = wide ? math.min(320.0, c.maxHeight * 0.6) : math.max(120.0, math.min(math.min(230.0, c.maxWidth * 0.64), c.maxHeight - 450));
+                      final coverSize = wide
+                          ? math.min(320.0, c.maxHeight * 0.6)
+                          : math.max(120.0, math.min(math.min(230.0, c.maxWidth * 0.64), c.maxHeight - 450));
                       final pager = _CoverPager(
                         controller: _page,
                         queue: queue,
                         size: coverSize,
                         glow: _glow,
-                        currentIndex: state?.queueIndex ?? 0,
+                        currentIndex: view?.index ?? handler.currentIndex,
                         onPageChanged: (i) {
                           if (!_programmatic && i != handler.currentIndex) handler.skipToQueueItem(i);
                         },
@@ -151,7 +163,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
                                     ? Row(
                                         children: [
                                           Expanded(child: Center(child: pager)),
-                                          Expanded(child: Center(child: SingleChildScrollView(child: controls))),
+                                          Expanded(
+                                            child: Center(child: SingleChildScrollView(child: controls)),
+                                          ),
                                         ],
                                       )
                                     : Column(
@@ -181,9 +195,21 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
         children: [
-          IconTapButton(icon: Symbols.keyboard_arrow_down_rounded, tooltip: 'Свернуть', size: 32, onTap: () => Navigator.of(context).maybePop()),
-          const Expanded(child: Center(child: Text('Сейчас играет', style: dimStyle))),
-          IconTapButton(icon: Symbols.queue_music_rounded, tooltip: 'Очередь', size: 28, onTap: () => showQueue(context)),
+          IconTapButton(
+            icon: Symbols.keyboard_arrow_down_rounded,
+            tooltip: 'Свернуть',
+            size: 32,
+            onTap: () => Navigator.of(context).maybePop(),
+          ),
+          const Expanded(
+            child: Center(child: Text('Сейчас играет', style: dimStyle)),
+          ),
+          IconTapButton(
+            icon: Symbols.queue_music_rounded,
+            tooltip: 'Очередь',
+            size: 28,
+            onTap: () => showQueue(context),
+          ),
         ],
       ),
     );
@@ -201,7 +227,7 @@ class _CoverPager extends StatelessWidget {
   });
 
   final PageController controller;
-  final List<MediaItem> queue;
+  final List<Track> queue;
   final double size;
   final Animation<double> glow;
   final int currentIndex;
@@ -222,8 +248,8 @@ class _CoverPager extends StatelessWidget {
           Widget cover = AnimatedBuilder(
             animation: glow,
             child: CoverArt(
-              albumId: m.extras?['albumId'] as int?,
-              seed: m.album ?? m.title,
+              albumId: m.albumId,
+              seed: m.album,
               size: size,
               radius: WolnaRadius.bigCover,
               cacheWidth: 640,
@@ -275,14 +301,28 @@ class _Controls extends ConsumerWidget {
             switchInCurve: Curves.easeOut,
             transitionBuilder: (child, anim) => FadeTransition(
               opacity: anim,
-              child: SlideTransition(position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(anim), child: child),
+              child: SlideTransition(
+                position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(anim),
+                child: child,
+              ),
             ),
             child: Column(
               key: ValueKey(item.id),
               children: [
-                Text(item.title, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+                Text(
+                  item.title,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(height: 4),
-                Text(item.artist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, color: WolnaColors.textDim)),
+                Text(
+                  item.artist ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 16, color: WolnaColors.textDim),
+                ),
               ],
             ),
           ),
@@ -292,7 +332,12 @@ class _Controls extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              IconTapButton(icon: Symbols.skip_previous_rounded, tooltip: 'Предыдущий', size: 32, onTap: handler.skipToPrevious),
+              IconTapButton(
+                icon: Symbols.skip_previous_rounded,
+                tooltip: 'Предыдущий',
+                size: 32,
+                onTap: handler.skipToPrevious,
+              ),
               const SizedBox(width: 16),
               PressScale(
                 heavy: true,
@@ -304,7 +349,11 @@ class _Controls extends ConsumerWidget {
                     blur: false,
                     radius: 28,
                     color: WolnaColors.glassSel,
-                    child: SizedBox(width: 56, height: 56, child: Center(child: PlayPauseIcon(playing: playing))),
+                    child: SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: Center(child: PlayPauseIcon(playing: playing)),
+                    ),
                   ),
                 ),
               ),
@@ -327,7 +376,8 @@ class _Controls extends ConsumerWidget {
                 icon: Symbols.shuffle_rounded,
                 tooltip: shuffle ? 'Перемешивание включено' : 'Перемешать',
                 active: shuffle,
-                onTap: () => handler.setShuffleMode(shuffle ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all),
+                onTap: () =>
+                    handler.setShuffleMode(shuffle ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all),
               ),
               const SizedBox(width: 32),
               IconTapButton(

@@ -37,15 +37,12 @@ class PlaylistsController extends Notifier<List<Playlist>> {
     return null;
   }
 
-  /// Выкидывает треки, которых больше нет в библиотеке.
-  void pruneMissing(Set<int> existing) {
-    if (state.every((p) => p.trackIds.every(existing.contains))) return;
-    _set([for (final p in state) p.copyWith(trackIds: [for (final t in p.trackIds) if (existing.contains(t)) t])]);
-  }
-
   Playlist create(String name) {
     final clean = name.trim();
-    final p = Playlist(id: '${DateTime.now().microsecondsSinceEpoch}-${_seq++}', name: clean.isEmpty ? 'Плейлист' : clean);
+    final p = Playlist(
+      id: '${DateTime.now().microsecondsSinceEpoch}-${_seq++}',
+      name: clean.isEmpty ? 'Плейлист' : clean,
+    );
     _set([...state, p]);
     return p;
   }
@@ -56,7 +53,10 @@ class PlaylistsController extends Notifier<List<Playlist>> {
     _update(id, (p) => p.copyWith(name: clean));
   }
 
-  void delete(String id) => _set([for (final p in state) if (p.id != id) p]);
+  void delete(String id) => _set([
+    for (final p in state)
+      if (p.id != id) p,
+  ]);
 
   /// Добавляет трек в конец. Если он уже есть, ничего не меняет и возвращает false.
   bool addTrack(String id, int trackId) {
@@ -66,8 +66,15 @@ class PlaylistsController extends Notifier<List<Playlist>> {
     return true;
   }
 
-  void removeTrack(String id, int trackId) =>
-      _update(id, (p) => p.copyWith(trackIds: [for (final t in p.trackIds) if (t != trackId) t]));
+  void removeTrack(String id, int trackId) => _update(
+    id,
+    (p) => p.copyWith(
+      trackIds: [
+        for (final t in p.trackIds)
+          if (t != trackId) t,
+      ],
+    ),
+  );
 
   /// [newIndex] считается уже после удаления из старого места (как в ReorderableListView.onReorderItem).
   void reorder(String id, int oldIndex, int newIndex) {

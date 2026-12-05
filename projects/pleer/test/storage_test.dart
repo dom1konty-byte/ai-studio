@@ -1,9 +1,14 @@
+import 'dart:math';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pleer/audio/audio_handler.dart';
 import 'package:pleer/data/library_repository.dart';
 import 'package:pleer/state/favorites.dart';
+import 'package:pleer/state/library.dart';
+import 'package:pleer/state/permission.dart';
+import 'package:pleer/state/player.dart' show audioHandlerProvider;
 import 'package:pleer/state/playlists.dart';
 import 'package:pleer/state/recent.dart';
 import 'package:pleer/state/session.dart';
@@ -73,14 +78,33 @@ void main() {
       expect(loaded.single.trackIds, [7, 5]);
     });
 
-    test('пропавшие треки выкидываются после скана', () {
-      final c = makeContainer(prefs);
+    test('пропавшие треки остаются в плейлисте и после скана, но не показываются', () async {
+      final scanner = FakeScanner([makeTrack(1), makeTrack(2)]);
+      final handler = WolnaAudioHandler(FakePlayerEngine());
+      final c = ProviderContainer(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          permissionServiceProvider.overrideWithValue(FakePermissionService(AccessStatus.granted)),
+          scannerProvider.overrideWithValue(scanner),
+          audioHandlerProvider.overrideWithValue(handler),
+        ],
+      );
+      addTearDown(c.dispose);
       final n = c.read(playlistsProvider.notifier);
       final p = n.create('П');
       n.addTrack(p.id, 1);
-      n.addTrack(p.id, 2);
-      n.pruneMissing({2});
-      expect(c.read(playlistsProvider).single.trackIds, [2]);
+      n.addTrack(p.id, 99);
+      c.read(favoritesProvider.notifier).toggle(99);
+      c.read(recentProvider.notifier).add(99);
+      c.read(sessionSyncProvider);
+      c.read(libraryProvider);
+      await pumpEvents();
+      await pumpEvents();
+      expect(c.read(libraryProvider).status, ScanStatus.ready);
+      expect(c.read(playlistsProvider).single.trackIds, [1, 99]);
+      expect(c.read(favoritesProvider), [99]);
+      expect(c.read(recentProvider), [99]);
+      expect(c.read(libraryProvider).repository.byIds([1, 99]).map((t) => t.id), [1]);
     });
   });
 
@@ -122,7 +146,15 @@ void main() {
     test('ResumeStore: запись и чтение', () async {
       final store = ResumeStore(prefs);
       expect(store.load(), isNull);
-      await store.save(const ResumeData(queueIds: [3, 1, 2], index: 1, positionMs: 42000, shuffle: true, repeat: AudioServiceRepeatMode.one));
+      await store.save(
+        const ResumeData(
+          queueIds: [3, 1, 2],
+          index: 1,
+          positionMs: 42000,
+          shuffle: true,
+          repeat: AudioServiceRepeatMode.one,
+        ),
+      );
       final d = ResumeStore(prefs).load()!;
       expect(d.queueIds, [3, 1, 2]);
       expect(d.index, 1);
@@ -134,7 +166,13 @@ void main() {
     test('восстановление: очередь, трек и позиция вернулись, звук не включён', () async {
       final engine = FakePlayerEngine();
       final handler = WolnaAudioHandler(engine);
-      const data = ResumeData(queueIds: [1, 2, 3, 4], index: 2, positionMs: 65000, shuffle: false, repeat: AudioServiceRepeatMode.all);
+      const data = ResumeData(
+        queueIds: [1, 2, 3, 4],
+        index: 2,
+        positionMs: 65000,
+        shuffle: false,
+        repeat: AudioServiceRepeatMode.all,
+      );
       final ok = await restoreSession(handler, LibraryRepository(tracks), data);
       await pumpEvents();
       expect(ok, isTrue);
@@ -149,7 +187,13 @@ void main() {
 
     test('восстановление: удалённые треки пропускаются; если пропал текущий, начинаем с начала очереди', () async {
       final handler = WolnaAudioHandler(FakePlayerEngine());
-      const data = ResumeData(queueIds: [1, 9, 3], index: 1, positionMs: 5000, shuffle: false, repeat: AudioServiceRepeatMode.none);
+      const data = ResumeData(
+        queueIds: [1, 9, 3],
+        index: 1,
+        positionMs: 5000,
+        shuffle: false,
+        repeat: AudioServiceRepeatMode.none,
+      );
       await restoreSession(handler, LibraryRepository(tracks), data);
       expect(handler.tracks.map((t) => t.id), [1, 3]);
       expect(handler.currentTrack?.id, 1);
@@ -158,9 +202,50 @@ void main() {
 
     test('восстановление: библиотека без этих треков ничего не делает', () async {
       final handler = WolnaAudioHandler(FakePlayerEngine());
-      const data = ResumeData(queueIds: [99], index: 0, positionMs: 0, shuffle: false, repeat: AudioServiceRepeatMode.none);
+      const data = ResumeData(
+        queueIds: [99],
+        index: 0,
+        positionMs: 0,
+        shuffle: false,
+        repeat: AudioServiceRepeatMode.none,
+      );
       expect(await restoreSession(handler, LibraryRepository(tracks), data), isFalse);
       expect(handler.currentTrack, isNull);
+    });
+
+    test('перемешанная очередь: исходный порядок сохраняется и возвращается', () async {
+      final handler = WolnaAudioHandler(FakePlayerEngine(), random: Random(3));
+      await handler.playTracks(tracks, index: 2, shuffle: true);
+      final shuffled = handler.tracks.map((t) => t.id).toList();
+      final snap = snapshotOf(handler)!;
+      expect(snap.originalIds, [1, 2, 3, 4, 5]);
+      await ResumeStore(prefs).save(snap);
+      final loaded = ResumeStore(prefs).load()!;
+      expect(loaded.queueIds, shuffled);
+      expect(loaded.originalIds, [1, 2, 3, 4, 5]);
+
+      final fresh = WolnaAudioHandler(FakePlayerEngine());
+      await restoreSession(fresh, LibraryRepository(tracks), loaded);
+      expect(fresh.tracks.map((t) => t.id), shuffled);
+      await fresh.setShuffleMode(AudioServiceShuffleMode.none);
+      expect(fresh.tracks.map((t) => t.id), [1, 2, 3, 4, 5]);
+      expect(fresh.currentTrack?.id, 3);
+    });
+
+    test('очередь и позиция пишутся в разные ключи', () async {
+      final store = ResumeStore(prefs);
+      const data = ResumeData(
+        queueIds: [1, 2],
+        index: 1,
+        positionMs: 7000,
+        shuffle: false,
+        repeat: AudioServiceRepeatMode.none,
+      );
+      await store.saveState(data);
+      expect(prefs.getString(ResumeStore.queueKey), isNull);
+      await store.saveQueue(data);
+      expect(prefs.getString(ResumeStore.key), isNot(contains('queueIds')));
+      expect(store.load()!.queueIds, [1, 2]);
     });
 
     test('snapshotOf отдаёт текущее состояние плеера', () async {

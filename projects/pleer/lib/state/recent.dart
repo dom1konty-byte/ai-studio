@@ -22,12 +22,13 @@ class RecentController extends Notifier<List<int>> {
   }
 
   void add(int id) {
-    _set([id, for (final v in state) if (v != id) v].take(limit).toList());
-  }
-
-  void pruneMissing(Set<int> existing) {
-    if (state.every(existing.contains)) return;
-    _set([for (final v in state) if (existing.contains(v)) v]);
+    _set(
+      [
+        id,
+        for (final v in state)
+          if (v != id) v,
+      ].take(limit).toList(),
+    );
   }
 
   void clear() => _set(const []);

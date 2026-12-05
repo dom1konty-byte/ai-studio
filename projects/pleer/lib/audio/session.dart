@@ -7,6 +7,7 @@ import 'audio_handler.dart';
 Future<void> bindAudioSession(WolnaAudioHandler handler) async {
   final session = await AudioSession.instance;
   await session.configure(const AudioSessionConfiguration.music());
-  session.interruptionEventStream.listen(handler.handleInterruption);
-  session.becomingNoisyEventStream.listen((_) => handler.handleBecomingNoisy());
+  // Подписки хранит хендлер и отменяет в dispose().
+  handler.addSubscription(session.interruptionEventStream.listen(handler.handleInterruption));
+  handler.addSubscription(session.becomingNoisyEventStream.listen((_) => handler.handleBecomingNoisy()));
 }

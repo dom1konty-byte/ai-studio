@@ -7,20 +7,33 @@ import 'app/app.dart';
 import 'audio/audio_handler.dart';
 import 'audio/just_audio_engine.dart';
 import 'audio/session.dart';
+import 'data/media_store_scanner.dart';
+import 'state/library.dart' show scannerProvider;
 import 'state/player.dart';
 import 'storage/prefs.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
+  final scanner = MediaStoreScanner();
   final handler = await AudioService.init(
-    builder: () => WolnaAudioHandler(JustAudioEngine()),
+    builder: () => WolnaAudioHandler(JustAudioEngine(), artwork: scanner.artwork),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.aistudio.pleer.playback',
       androidNotificationChannelName: 'Воспроизведение',
       androidNotificationOngoing: false,
+      androidNotificationIcon: 'drawable/ic_notification',
     ),
   );
   await bindAudioSession(handler);
-  runApp(ProviderScope(overrides: [audioHandlerProvider.overrideWithValue(handler), sharedPrefsProvider.overrideWithValue(prefs)], child: const WolnaApp()));
+  runApp(
+    ProviderScope(
+      overrides: [
+        scannerProvider.overrideWithValue(scanner),
+        audioHandlerProvider.overrideWithValue(handler),
+        sharedPrefsProvider.overrideWithValue(prefs),
+      ],
+      child: const WolnaApp(),
+    ),
+  );
 }

@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +20,10 @@ class _BlobBackgroundState extends State<BlobBackground> with SingleTickerProvid
   // Период обхода траектории у каждого пятна: 24 / 31 / 38 с. Контроллер один (общий),
   // он просто отсчитывает время; фазу каждого пятна считаем из него.
   static const _periods = [24.0, 31.0, 38.0];
-  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(seconds: 1 << 20));
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 1 << 20),
+  );
 
   @override
   void initState() {
@@ -70,26 +72,21 @@ class _BlobBackgroundState extends State<BlobBackground> with SingleTickerProvid
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50, tileMode: TileMode.decal),
-              child: LayoutBuilder(
-                builder: (context, c) {
-                  final size = c.biggest;
-                  final d = size.width * 0.6;
-                  return AnimatedBuilder(
-                    animation: _controller,
-                    builder: (context, _) {
-                      final t = _controller.value * (1 << 20);
-                      return Stack(
-                        children: [
-                          for (var i = 0; i < 3; i++)
-                            _blob(i, size, d, t, colors[i % colors.length]),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
+            // Мягкие пятна без ImageFilter.blur на весь экран: радиальный градиент даёт тот же вид и почти ничего не стоит.
+            LayoutBuilder(
+              builder: (context, c) {
+                final size = c.biggest;
+                final d = size.width * 0.6;
+                return AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) {
+                    final t = _controller.value * (1 << 20);
+                    return Stack(
+                      children: [for (var i = 0; i < 3; i++) _blob(i, size, d, t, colors[i % colors.length])],
+                    );
+                  },
+                );
+              },
             ),
             const ColoredBox(color: Color(0x59000000)), // чёрный 35%: текст читается
           ],
@@ -102,17 +99,28 @@ class _BlobBackgroundState extends State<BlobBackground> with SingleTickerProvid
     final phase = seconds / _periods[i] * 2 * math.pi + i * 2.1;
     final cx = size.width * (0.2 + 0.3 * i) + math.cos(phase) * size.width * 0.22;
     final cy = size.height * (0.2 + 0.25 * i) + math.sin(phase * (i.isEven ? 1 : -1)) * size.height * 0.14;
+    final r = d * 0.95; // шире круга: край «растекается» как после размытия
     return Positioned(
-      left: cx - d / 2,
-      top: cy - d / 2,
-      width: d,
-      height: d,
+      left: cx - r,
+      top: cy - r,
+      width: r * 2,
+      height: r * 2,
       child: TweenAnimationBuilder<Color?>(
         tween: ColorTween(end: color),
         duration: Motion.color,
         curve: Curves.easeInOutCubic,
         builder: (context, c, _) => DecoratedBox(
-          decoration: BoxDecoration(shape: BoxShape.circle, color: (c ?? color).withValues(alpha: 0.7)),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [
+                (c ?? color).withValues(alpha: 0.7),
+                (c ?? color).withValues(alpha: 0.5),
+                (c ?? color).withValues(alpha: 0.0),
+              ],
+              stops: const [0.0, 0.5, 1.0],
+            ),
+          ),
         ),
       ),
     );

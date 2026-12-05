@@ -9,8 +9,6 @@ import '../storage/prefs.dart';
 import '../storage/resume_store.dart';
 import 'library.dart';
 import 'player.dart' show audioHandlerProvider;
-import 'favorites.dart';
-import 'playlists.dart';
 import 'recent.dart';
 
 /// Возвращает очередь и позицию из [data]. Треки, которых больше нет в библиотеке, пропускаются.
@@ -19,6 +17,7 @@ Future<bool> restoreSession(WolnaAudioHandler handler, LibraryRepository repo, R
   if (handler.currentTrack != null) return false;
   final tracks = repo.byIds(data.queueIds);
   if (tracks.isEmpty) return false;
+  final original = data.shuffle ? repo.byIds(data.originalIds) : null;
   final wantedId = data.index >= 0 && data.index < data.queueIds.length ? data.queueIds[data.index] : null;
   var index = tracks.indexWhere((t) => t.id == wantedId);
   var position = Duration(milliseconds: data.positionMs);
@@ -26,14 +25,21 @@ Future<bool> restoreSession(WolnaAudioHandler handler, LibraryRepository repo, R
     index = 0;
     position = Duration.zero;
   }
-  await handler.restore(tracks, index: index, position: position, shuffle: data.shuffle, repeat: data.repeat);
-  return true;
+  return handler.restore(
+    tracks,
+    index: index,
+    position: position,
+    shuffle: data.shuffle,
+    repeat: data.repeat,
+    original: original,
+  );
 }
 
 ResumeData? snapshotOf(WolnaAudioHandler handler) {
   if (handler.currentTrack == null) return null;
   return ResumeData(
     queueIds: [for (final t in handler.tracks) t.id],
+    originalIds: [for (final t in handler.originalTracks) t.id],
     index: handler.currentIndex,
     positionMs: handler.position.inMilliseconds,
     shuffle: handler.shuffleMode != AudioServiceShuffleMode.none,
@@ -47,38 +53,54 @@ class SessionSync {
     final handler = ref.read(audioHandlerProvider);
     final store = ResumeStore(ref.read(sharedPrefsProvider));
 
-    void save() {
+    // Маленький ключ: индекс, позиция, режимы.
+    void saveState() {
       final data = snapshotOf(handler);
-      if (data != null) unawaited(store.save(data));
+      if (data != null) unawaited(store.saveState(data));
+    }
+
+    // Большой ключ: очередь, только когда она изменилась.
+    void saveQueue() {
+      final data = snapshotOf(handler);
+      if (data == null) return;
+      unawaited(store.saveQueue(data));
+      unawaited(store.saveState(data));
     }
 
     // Слушаем потоки плеера напрямую (не через providers): так экраны не зависят от этих подписок.
-    _subs.add(handler.mediaItem.listen((item) {
-      final id = item?.extras?['trackId'] as int?;
-      if (id == null) return;
-      if (id == _restoredId) {
-        _restoredId = null; // восстановленный трек в «недавнее» не пишем
-      } else {
-        ref.read(recentProvider.notifier).add(id);
-      }
-      save();
-    }));
+    _subs.add(
+      handler.mediaItem.listen((item) {
+        final id = item?.extras?['trackId'] as int?;
+        if (id == null) return;
+        if (id == _restoredId) {
+          _restoredId = null; // восстановленный трек в «недавнее» не пишем
+        } else {
+          ref.read(recentProvider.notifier).add(id);
+        }
+        saveState();
+      }),
+    );
     // Очередь поменялась (удаление, порядок).
-    _subs.add(handler.queue.skip(1).listen((_) => save()));
+    _subs.add(handler.queueStructureChanges.listen((_) => saveQueue()));
     // Пауза, режимы повтора и перемешивания.
-    _subs.add(handler.playbackState
-        .map((s) => (s.playing, s.shuffleMode, s.repeatMode))
-        .distinct()
-        .skip(1)
-        .listen((_) => save()));
-    // Позиция: не чаще раза в 5 секунд.
-    _subs.add(handler.positionStream.listen((_) {
-      final now = DateTime.now();
-      if (_lastSave == null || now.difference(_lastSave!) >= const Duration(seconds: 5)) {
-        _lastSave = now;
-        save();
-      }
-    }));
+    _subs.add(
+      handler.playbackState
+          .map((s) => (s.playing, s.shuffleMode, s.repeatMode))
+          .distinct()
+          .skip(1)
+          .listen((_) => saveState()),
+    );
+    // Позиция: не чаще раза в 5 секунд, и не пока трек открывается.
+    _subs.add(
+      handler.positionStream.listen((_) {
+        if (handler.isLoading) return;
+        final now = DateTime.now();
+        if (_lastSave == null || now.difference(_lastSave!) >= const Duration(seconds: 5)) {
+          _lastSave = now;
+          saveState();
+        }
+      }),
+    );
     ref.onDispose(() {
       for (final s in _subs) {
         s.cancel();
@@ -98,21 +120,9 @@ class SessionSync {
       });
     }
 
-    // После скана убираем из плейлистов, избранного и недавнего треки, которых уже нет.
-    void prune(LibraryState lib) {
-      if (lib.status != ScanStatus.ready || lib.repository.isEmpty) return;
-      final ids = {for (final t in lib.repository.tracks) t.id};
-      ref.read(playlistsProvider.notifier).pruneMissing(ids);
-      ref.read(favoritesProvider.notifier).pruneMissing(ids);
-      ref.read(recentProvider.notifier).pruneMissing(ids);
-    }
-
-    ref.listen(libraryProvider, (_, next) {
-      tryRestore(next);
-      prune(next);
-    });
+    // Плейлисты, избранное и недавнее не чистим: пропавшие треки просто не показываются (byIds).
+    ref.listen(libraryProvider, (_, next) => tryRestore(next));
     tryRestore(ref.read(libraryProvider));
-    prune(ref.read(libraryProvider));
   }
 
   final Ref ref;

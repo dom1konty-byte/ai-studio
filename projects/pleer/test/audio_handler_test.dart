@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
@@ -156,5 +157,97 @@ void main() {
     await pumpEvents();
     await handler.handleBecomingNoisy();
     expect(engine.playing, isFalse);
+  });
+
+  group('позиция при открытии трека', () {
+    test('restore: пока трек открывается, position и снимок отдают сохранённую позицию', () async {
+      engine.loadGate = Completer<void>();
+      final done = handler.restore(tracks, index: 1, position: const Duration(seconds: 65));
+      await pumpEvents();
+      expect(handler.isLoading, isTrue);
+      expect(handler.position, const Duration(seconds: 65));
+      engine.loadGate!.complete();
+      expect(await done, isTrue);
+      expect(handler.isLoading, isFalse);
+      expect(engine.position, const Duration(seconds: 65));
+    });
+
+    test('смена трека: позиция прошлого трека не просачивается', () async {
+      await handler.playTracks(tracks);
+      engine.position = const Duration(seconds: 100);
+      engine.loadGate = Completer<void>();
+      final next = handler.skipToNext();
+      await pumpEvents();
+      expect(handler.position, Duration.zero);
+      engine.loadGate!.complete();
+      await next;
+    });
+  });
+
+  group('громкость при ducking', () {
+    test('конец любого прерывания и play() возвращают громкость', () async {
+      await handler.playTracks(tracks);
+      await handler.handleInterruption(AudioInterruptionEvent(true, AudioInterruptionType.duck));
+      expect(engine.volume, closeTo(0.4, 1e-9));
+      await handler.handleInterruption(AudioInterruptionEvent(false, AudioInterruptionType.pause));
+      expect(engine.volume, 1);
+
+      await handler.handleInterruption(AudioInterruptionEvent(true, AudioInterruptionType.duck));
+      await handler.handleInterruption(AudioInterruptionEvent(true, AudioInterruptionType.unknown));
+      expect(engine.volume, 1, reason: 'пауза от другого приложения снимает приглушение');
+
+      await handler.handleInterruption(AudioInterruptionEvent(true, AudioInterruptionType.duck));
+      await handler.play();
+      expect(engine.volume, 1);
+    });
+  });
+
+  group('play и закрытие задачи', () {
+    test('play() после stop() открывает трек заново', () async {
+      await handler.playTracks(tracks, index: 1);
+      await handler.stop();
+      expect(handler.mediaItem.value, isNull);
+      await handler.play();
+      expect(handler.mediaItem.value?.id, '2');
+      expect(engine.currentId, 2);
+      expect(engine.playing, isTrue);
+    });
+
+    test('onTaskRemoved: играет — продолжает, на паузе — останавливает', () async {
+      await handler.playTracks(tracks);
+      await pumpEvents();
+      await handler.onTaskRemoved();
+      expect(handler.mediaItem.value, isNotNull);
+      expect(engine.playing, isTrue);
+      await handler.pause();
+      await pumpEvents();
+      await handler.onTaskRemoved();
+      expect(handler.mediaItem.value, isNull);
+    });
+  });
+
+  group('restore: ошибка открытия', () {
+    test('очередь сбрасывается тихо, без события «не открылся»', () async {
+      engine.failIds.add(2);
+      final failed = <int>[];
+      handler.failedTracks.listen((t) => failed.add(t.id));
+      final ok = await handler.restore(tracks, index: 1);
+      await pumpEvents();
+      expect(ok, isFalse);
+      expect(failed, isEmpty);
+      expect(handler.currentIndex, -1);
+      expect(handler.currentTrack, isNull);
+      expect(handler.mediaItem.value, isNull);
+      expect(handler.tracks, isEmpty);
+    });
+  });
+
+  test('системная очередь — окно вокруг текущего, полный список остаётся в tracks', () async {
+    final big = [for (var i = 1; i <= 500; i++) makeTrack(i)];
+    await handler.playTracks(big, index: 250);
+    expect(handler.tracks.length, 500);
+    expect(handler.queue.value.length, 101);
+    expect(handler.queue.value[handler.playbackState.value.queueIndex!].id, '251');
+    expect(handler.currentIndex, 250);
   });
 }
