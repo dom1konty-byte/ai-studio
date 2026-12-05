@@ -1,0 +1,1 @@
+Оригинал: https://github.com/ilyautov/humanizer-ru (MIT). Без изменений, кроме удалённой папки agents/ (Codex). Скрипты метрик (scripts/) требуют pip: pymorphy3, razdel — ставить по надобности; сам навык работает и без них.
