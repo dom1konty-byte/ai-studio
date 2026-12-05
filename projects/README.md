@@ -8,4 +8,4 @@
 | Чистка ПК | [`chistka-pk`](chistka-pk/) | Программа Windows | Готово (1.4.3) | `chistka-pk` | 2026-11-27 |
 | Пульт студии | [`pult-studii`](pult-studii/) | Программа Windows | Готово (v1.8.0) | `pult-studii` | 2026-11-28 |
 | Профили ПК | [`profili-pk`](profili-pk/) | Программа Windows | Готово (v1.8.0) | `profili-pk` | 2026-11-28 |
-| Плеер | [`pleer`](pleer/) | Android-приложение | Бриф | `pleer` | 2026-12-05 |
+| Плеер | [`pleer`](pleer/) | Android-приложение | ТЗ ✅ ждёт «да» | `pleer` | 2026-12-05 |
