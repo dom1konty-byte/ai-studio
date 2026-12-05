@@ -1,32 +1,23 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-void main() => runApp(const App());
+import 'app/app.dart';
+import 'audio/audio_handler.dart';
+import 'audio/just_audio_engine.dart';
+import 'audio/session.dart';
+import 'state/player.dart';
 
-class App extends StatelessWidget {
-  const App({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Плеер',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-        useMaterial3: true,
-      ),
-      home: const HomeScreen(),
-    );
-  }
-}
-
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Плеер')),
-      body: const Center(child: Text('Скоро здесь будет приложение')),
-    );
-  }
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final handler = await AudioService.init(
+    builder: () => WolnaAudioHandler(JustAudioEngine()),
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'com.aistudio.pleer.playback',
+      androidNotificationChannelName: 'Воспроизведение',
+      androidNotificationOngoing: false,
+    ),
+  );
+  await bindAudioSession(handler);
+  runApp(ProviderScope(overrides: [audioHandlerProvider.overrideWithValue(handler)], child: const WolnaApp()));
 }

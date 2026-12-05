@@ -5,8 +5,14 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:pleer/main.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pleer/app/app.dart';
+import 'package:pleer/audio/audio_handler.dart';
+import 'package:pleer/state/library.dart';
+import 'package:pleer/state/permission.dart';
+import 'package:pleer/state/player.dart';
+
+import 'fakes/fakes.dart';
 
 const _enabled = bool.fromEnvironment('SCREENSHOTS');
 
@@ -32,8 +38,27 @@ void main() {
     tester.view.physicalSize = const Size(720, 1280);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const App());
+    final handler = WolnaAudioHandler(FakePlayerEngine());
+    final tracks = [
+      makeTrack(1, title: 'Утренний свет', artist: 'Ника', album: 'Сад'),
+      makeTrack(2, title: 'Берег', artist: 'Олег', album: 'Море'),
+      makeTrack(3, title: 'Волна', artist: 'Олег', album: 'Море'),
+      makeTrack(4, title: 'Ночной город', artist: 'Ника', album: 'Сад'),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          permissionServiceProvider.overrideWithValue(FakePermissionService(AccessStatus.granted)),
+          scannerProvider.overrideWithValue(FakeScanner(tracks)),
+          audioHandlerProvider.overrideWithValue(handler),
+          animationsEnabledProvider.overrideWithValue(false),
+        ],
+        child: const WolnaApp(),
+      ),
+    );
     await tester.pumpAndSettle();
-    await expectLater(find.byType(MaterialApp).first, matchesGoldenFile('../build/telegram/screenshot.png'));
+    await handler.playTracks(tracks.sublist(0, 2), index: 1);
+    await tester.pump(const Duration(milliseconds: 800));
+    await expectLater(find.byType(WolnaApp), matchesGoldenFile('../build/telegram/screenshot.png'));
   });
 }
