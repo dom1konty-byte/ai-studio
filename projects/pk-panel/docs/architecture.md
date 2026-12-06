@@ -88,6 +88,18 @@ projects/pk-panel/
 - Список программ ведётся в трее: «Программы → Добавить…» (выбор .exe/.lnk) и «Удалить». Имя и иконка (PNG 64px) берутся из файла.
 - Телефон хранит `agentId, name, lastIp, port, certSha256, token` в `flutter_secure_storage`.
 
+## Уточнения протокола (реализация агента, v1)
+- **Ключ HMAC.** Агент хранит только хеш токена, поэтому ключ = `SHA-256(UTF-8 строки токена)` (32 байта). Телефон считает так же: `key = sha256(utf8(token))`. Токен по сети не уходит.
+- **Кодировки.** `nonce` — 32 символа hex нижнего регистра (16 байт). `mac` — 64 символа hex нижнего регистра: `HMAC-SHA256(key, UTF-8(сообщение))`. Для входа сообщение = `nonce` из `hello`; для подтверждения = `"shutdown:"+nonce` или `"sleep:"+nonce`.
+- **Вход.** `auth` разрешён один раз за соединение, `device` не проверяется (агент сам находит телефон по mac). Успех: `{t:"authed"}`, затем `catalog`. Отказ: `{t:"error", error:"auth_failed"}` и закрытие. Неавторизованному доступны только `auth` и `pair`; на вход даётся 10 секунд.
+- **Сопряжение.** Успех: `{t:"paired", token}`, затем `catalog`, соединение уже авторизовано (повторный `auth` не нужен). Ошибки: `{t:"error", error}` с `bad_pin` (можно повторить, до 5 раз), `pin_burned`, `pin_expired`, `pairing_closed`, `too_many_devices` (до 16 телефонов).
+- **Подтверждение сна.** Отдельное действие `sleep_confirm` (рядом с `shutdown_confirm`), nonce привязан к действию и к телефону. `nonce` и `mac` лежат на верхнем уровне сообщения (как в списке выше), допустимо и внутри `args`. Одна попытка на nonce, 15 секунд.
+- **Ответы.** `{t:"result", n, ok, error}`; коды `error`: `unknown_action`, `bad_args`, `unknown_tile`, `tile_unavailable`, `unknown_device`, `confirm_failed`, `rate_limited` (30 команд/с), `failed`. Результат подтверждённого выключения/сна приходит до самого действия.
+- **Строгая проверка.** Неизвестные поля в `cmd` и лишние `args` — `bad_args`. Нужен целочисленный `n`.
+- **Catalog.** Плитки приходят как `{id,name,kind,iconPng}` (`iconPng` — PNG 128×128 в base64 или `null`), путь/ссылка не передаются. После `audio_device_next/set` и при изменении звука на ПК (проверка раз в 2 с) агент шлёт новый `catalog`; после `volume_set`/`volume_mute` — нет (телефон считает изменение принятым по `result`).
+- **Единицы `stats`.** `load` и `active` — проценты 0–100, `temp` — °C, `used/total/free/memUsed/memTotal` — байты, `net.down/up` — байты в секунду.
+- **Другое.** Сообщение не длиннее 64 КБ; одновременно не больше 8 соединений (4 с одного IP). Порт UDP-поиска 47801 тоже открыт только для своей сети.
+
 ## Сборка (CI, `.github/workflows/pk-panel.yml`)
 - На каждый push: `flutter analyze/test` и сборка APK на ubuntu, плюс `dotnet test agent/tests` на ubuntu (дёшево).
 - Сборка агента на windows-latest (`dotnet publish -r win-x64 --self-contained -p:PublishSingleFile=true` → `iscc`) идёт только при изменениях в `agent/**` и в ручном запуске. Результат публикуется как prerelease `pk-panel-agent-v<версия>` с `.sha256`.
