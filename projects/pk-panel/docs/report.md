@@ -8,3 +8,4 @@
 - Бриф: Samsung S8 (Android 9), горизонтально, ПК Intel + NVIDIA.
 - ТЗ v1 и архитектура (агент C#/.NET 10 + LibreHardwareMonitor, wss по LAN, PIN → токен, белый список).
 - Для профилей нужна правка profili-pk 1.9.0 (`--activate <id>`).
+- Правка: профили убраны, вместо них плитки как в Stream Deck (игра Steam / программа / сайт / папка). Правка profili-pk не нужна.
