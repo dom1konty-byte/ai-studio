@@ -9,9 +9,10 @@ import '../../app/theme.dart';
 import '../../state/player.dart';
 import '../format.dart';
 
-/// Полоса времени из маленьких точек: белые пройдено, текущая красная, остальные #333.
+/// Полоса времени — тонкая линия: пройдено белым, остальное #333, при перемотке — белая ручка.
+/// (Раньше были точки — Дамир попросил убрать.)
 ///
-/// Точки только для показа. Время считается непрерывно от `dx / width`, поэтому перемотка точная.
+/// Время считается непрерывно от `dx / width`, поэтому перемотка точная.
 /// Верх зажат на `total - 1 с` (чтобы не перескочить на следующий трек), низ — 0.
 /// Позицию из потока слушает маленький [Consumer], остальной виджет не пересобирается.
 class SeekDots extends StatefulWidget {
@@ -45,9 +46,8 @@ class _SeekDotsState extends State<SeekDots> {
 
   void _move(double dx, double width, int count) {
     final f = _fracOf(dx, width);
-    final dot = (f * (count - 1)).round();
-    if (dot != _lastDot) {
-      _lastDot = dot;
+    if (_lastDot < 0) {
+      _lastDot = 0;
       HapticFeedback.selectionClick();
     }
     _drag.value = f;
@@ -126,7 +126,7 @@ class _SeekBody extends ConsumerWidget {
             onIncrease: () => onSeek(inc),
             onDecrease: () => onSeek(dec),
             child: RepaintBoundary(
-              child: CustomPaint(painter: _DotsPainter(count, (frac * (count - 1)).round(), d != null)),
+              child: CustomPaint(painter: _LinePainter(frac, d != null)),
             ),
           );
         }
@@ -143,31 +143,28 @@ class _SeekBody extends ConsumerWidget {
   }
 }
 
-class _DotsPainter extends CustomPainter {
-  _DotsPainter(this.count, this.current, this.dragging);
+class _LinePainter extends CustomPainter {
+  _LinePainter(this.frac, this.dragging);
 
-  final int count;
-  final int current;
+  final double frac;
   final bool dragging;
 
   @override
   void paint(Canvas canvas, Size size) {
     final cy = size.height / 2;
-    const r = 2.0;
-    final step = (size.width - 2 * r - 2) / (count - 1);
-    final played = Paint()..color = WolnaColors.text;
+    final x = size.width * frac;
+    final h = dragging ? 3.0 : 2.0;
     final off = Paint()..color = WolnaColors.dotOff;
-    final red = Paint()..color = WolnaColors.accent;
-    for (var i = 0; i < count; i++) {
-      final p = Offset(r + 1 + i * step, cy);
-      if (i == current) {
-        canvas.drawCircle(p, dragging ? 4 : 3, red);
-      } else {
-        canvas.drawCircle(p, r, i < current ? played : off);
-      }
-    }
+    final played = Paint()..color = WolnaColors.text;
+    final track = RRect.fromLTRBR(0, cy - h / 2, size.width, cy + h / 2, Radius.circular(h));
+    canvas.drawRRect(track, off);
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(0, 0, x, size.height));
+    canvas.drawRRect(track, played);
+    canvas.restore();
+    if (dragging) canvas.drawCircle(Offset(x, cy), 6, played);
   }
 
   @override
-  bool shouldRepaint(_DotsPainter old) => old.count != count || old.current != current || old.dragging != dragging;
+  bool shouldRepaint(_LinePainter old) => old.frac != frac || old.dragging != dragging;
 }
