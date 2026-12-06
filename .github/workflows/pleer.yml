@@ -20,6 +20,9 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # пре-релиз pleer-latest для автообновления
+      actions: read
     defaults:
       run:
         working-directory: projects/pleer
@@ -71,6 +74,23 @@ jobs:
           fi
       - id: apk
         run: flutter build apk --release --build-number=$BUILD_NUMBER
+      - name: Автообновление — пре-релиз pleer-latest
+        # Приложение само проверяет этот релиз и предлагает обновиться.
+        # Только с постоянным ключом: APK с разными отладочными ключами не встаёт поверх.
+        if: ${{ success() && github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$SIGNED" != "true" ]; then
+            echo "::notice::Нет ключа подписи ANDROID_* — автообновление не публикую (APK с разными ключами не обновляет друг друга)."
+            exit 0
+          fi
+          cp build/app/outputs/flutter-apk/app-release.apk "pleer-$BUILD_NUMBER.apk"
+          gh release delete pleer-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create pleer-latest "pleer-$BUILD_NUMBER.apk" --prerelease \
+            --title "Волна — сборка $BUILD_NUMBER" \
+            --notes "Автообновление «Волны» (ветка ${{ github.ref_name }}). Приложение скачивает его само." \
+            --target ${{ github.sha }}
       - uses: actions/upload-artifact@v7
         with:
           name: pleer-apk
