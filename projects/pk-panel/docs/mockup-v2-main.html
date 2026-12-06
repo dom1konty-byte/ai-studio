@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>ПК-панель — Главная</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#121212;width:1480px;height:720px;overflow:hidden}
+body{zoom:2;width:740px;height:360px;overflow:hidden;background:#141516;color:#ece9e4;font:12px/1.2 Roboto,system-ui,sans-serif;position:relative}
+.defs{position:absolute}
+.sb{height:26px;display:flex;align-items:center;gap:12px;padding:0 10px;font-size:11px;color:#a8a49c;background:#0e0f10}
+.sb b{color:#ece9e4;font-weight:500}
+.sb .clock{font-size:15px;font-weight:500;color:#ece9e4}
+.sb .sp{flex:1}
+.pill{padding:2px 8px;border-radius:10px;background:#1f2a22;color:#8fe0a0;font-size:10px}
+.chg{color:#ffb84d}
+.main{display:flex;height:334px}
+.side{width:132px;padding:8px 8px 8px 10px;background:#0e0f10;display:flex;flex-direction:column;gap:7px}
+.m{display:flex;flex-direction:column;gap:3px}
+.m .t{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;color:#a8a49c;letter-spacing:.8px}
+.m .t b{font-size:15px;color:#ece9e4;font-weight:400;letter-spacing:0}
+.bar{height:5px;background:#26282a;border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:#e8e3d8}
+.bar i.hot{background:#ff7058}
+.w6{width:6%}.w34{width:34%}.w64{width:64%}.w88{width:88%}
+.m .s{font-size:10px;color:#8e8a82}
+.m .s.hot{color:#ff8a72}
+.m.na .t b{color:#6a6760}
+.sep{height:1px;background:#26282a}
+.work{flex:1;padding:8px 10px;display:flex;flex-direction:column;gap:8px}
+.tiles{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:1fr 1fr;gap:8px}
+.tile{border-radius:12px;display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px;font-size:13px;font-weight:500;color:#10110f;position:relative}
+.tile svg{width:38px;height:38px;stroke:#10110f;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tile small{display:block;font-size:10px;font-weight:400;opacity:.75;margin-top:2px}
+.g{background:#7fb2e0}
+.p{background:#e3c46f}
+.w{background:#8fd0b4}
+.f{background:#e0a48c}
+.tile.press{outline:3px solid #ece9e4;outline-offset:-3px;filter:brightness(.82)}
+.tile.off{background:#2a2c2e;color:#8e8a82}
+.tile.off svg{stroke:#8e8a82}
+.tile.add{background:none;border:2px dashed #3a3d3f;color:#8e8a82;align-items:center;justify-content:center}
+.tile.add svg{stroke:#8e8a82}
+.ctl{display:flex;gap:8px;height:52px}
+.vol{flex:1;background:#1d1f20;border-radius:12px;padding:0 14px;display:flex;align-items:center;gap:12px}
+.vol svg{width:22px;height:22px;stroke:#ece9e4;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sl{flex:1;height:8px;background:#34373a;border-radius:4px;position:relative}
+.sl i{position:absolute;left:0;top:0;bottom:0;width:62%;background:#ece9e4;border-radius:4px}
+.sl u{position:absolute;left:62%;top:-8px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:#ece9e4}
+.vol b{font-size:15px;font-weight:400;width:26px;text-align:right}
+.sw{width:104px;background:#1d1f20;border-radius:12px;display:flex;flex-direction:column;justify-content:center;padding:0 12px;font-size:10px;color:#8e8a82}
+.sw b{font-size:13px;color:#ece9e4;font-weight:500}
+.btn{width:62px;background:#1d1f20;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:#ece9e4}
+.btn svg{width:20px;height:20px;stroke:#ece9e4;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.btn.pw{background:#3a1d18;color:#ff9a84}.btn.pw svg{stroke:#ff9a84}
+
+.tile{background:#1c1e20;color:#ece9e4;border-left:4px solid var(--c)}
+.tile svg{stroke:var(--c)}
+.g{--c:#6fa8dc;background:#1c1e20}.p{--c:#e0bf5f;background:#1c1e20}.w{--c:#7fc8a6;background:#1c1e20}.f{--c:#d9937a;background:#1c1e20}
+.tile.press{outline:2px solid var(--c);filter:none;background:#26292c}
+.tile.off{border-left-color:#3a3d3f}
+.tile.add{border-left:2px dashed #3a3d3f}
+</style><style>
+.pg{height:334px;padding:10px 12px 6px;display:flex;flex-direction:column;gap:8px}
+.dots{display:flex;justify-content:center;gap:6px;height:6px}.dots i{width:6px;height:6px;border-radius:3px;background:#3a3d3f}.dots i.on{background:#ece9e4;width:16px}
+.top{display:flex;gap:10px;height:116px}
+.clockbig{flex:1.25;background:#1c1e20;border-radius:14px;padding:12px 16px;display:flex;flex-direction:column;justify-content:center}
+.clockbig .h{font-size:52px;font-weight:300;letter-spacing:-1px;line-height:1}.clockbig .d{color:#a8a49c;font-size:12px;margin-top:6px}
+.wx{flex:1;background:#1c1e20;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.wx svg{width:44px;height:44px;stroke:#e0bf5f;fill:none;stroke-width:1.5}
+.wx b{font-size:32px;font-weight:300;display:block}.wx small{color:#a8a49c;font-size:11px;display:block;margin-top:2px}
+.np{flex:1.25;background:#1c1e20;border-radius:14px;padding:10px 12px;display:flex;gap:10px;align-items:center}
+.np .cov{width:72px;height:72px;border-radius:10px;background:linear-gradient(135deg,#3b4f6b,#1e2a3a);display:flex;align-items:center;justify-content:center}
+.np .cov svg{width:30px;height:30px;stroke:#8fb4dc;fill:none;stroke-width:1.5}
+.np b{font-size:13px;font-weight:500;display:block}.np small{font-size:10px;color:#a8a49c;display:block;margin:2px 0 8px}
+.np .pc{display:flex;gap:14px}.np .pc svg{width:18px;height:18px;stroke:#ece9e4;fill:#ece9e4}
+.v2{font-size:9px;color:#6a6760;border:1px solid #3a3d3f;border-radius:6px;padding:0 4px;margin-left:4px}
+.gauges{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;flex:1}
+.gg{background:#1c1e20;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between}
+.gg .l{font-size:10px;letter-spacing:.8px;color:#a8a49c}.gg b{font-size:26px;font-weight:300}.gg b u{text-decoration:none;font-size:12px;color:#a8a49c}
+.gg .bar{height:5px;background:#26282a;border-radius:3px;overflow:hidden}.gg .bar i{display:block;height:100%;background:#e8e3d8}.gg .bar i.hot{background:#ff7058}
+.gg .t{font-size:11px;color:#a8a49c}.gg .t.hot{color:#ff8a72}
+.ctl{height:50px}
+.mb{display:none}
+</style></head><body>
+<svg class="defs" width="0" height="0"><defs>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+<symbol id="game" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M8 10v4M6 12h4M16 11h.1M18 13h.1"/></symbol>
+<symbol id="app" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></symbol>
+<symbol id="music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20 14A8 8 0 1110 4a6 6 0 0010 10z"/></symbol>
+<symbol id="pwr" viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.5a8 8 0 1011 0"/></symbol>
+<symbol id="spk" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+<symbol id="cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 000-8 6 6 0 00-11.5 1.5A3.3 3.3 0 007 18z"/></symbol>
+<symbol id="note" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></symbol>
+<symbol id="prev" viewBox="0 0 24 24"><path d="M18 6l-8 6 8 6zM6 6v12"/></symbol><symbol id="next" viewBox="0 0 24 24"><path d="M6 6l8 6-8 6zM18 6v12"/></symbol><symbol id="play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+<symbol id="gh" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-6 3-11 7"/></symbol>
+<symbol id="ai" viewBox="0 0 24 24"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol></defs></svg>
+
+<div class="sb">
+  <span>DAMIR-PC</span>
+  <span class="sp"></span>
+  <span>Телефон <b>87%</b> <span class="chg">⚡</span></span>
+  <span class="pill">DAMIR-PC · на связи</span>
+</div>
+<div class="pg">
+<div class="top">
+ <div class="clockbig"><span class="h">23:41</span><span class="d">суббота, 6 декабря</span></div>
+ <div class="wx"><svg><use href="#cloud"/></svg><span><b>−4°</b><small>Облачно · Казань</small><small>завтра −7° / −2°</small></span></div>
+ <div class="np"><div class="cov"><svg><use href="#note"/></svg></div><span><b>Что играет <span class="v2">позже</span></b><small>Spotify · исполнитель — трек</small><span class="pc"><svg><use href="#prev"/></svg><svg><use href="#play"/></svg><svg><use href="#next"/></svg></span></span></div>
+</div>
+<div class="gauges"><div class="gg"><span class="l">CPU</span><b>34<u>%</u></b><div class="bar"><i class="" style="width:34%"></i></div><span class="t">58°C</span></div><div class="gg"><span class="l">GPU</span><b>88<u>%</u></b><div class="bar"><i class="hot" style="width:88%"></i></div><span class="t hot">79°C</span></div><div class="gg"><span class="l">ОЗУ</span><b>64<u>%</u></b><div class="bar"><i class="" style="width:64%"></i></div><span class="t">20,4 из 32 ГБ</span></div><div class="gg"><span class="l">ДИСК C:</span><b>6<u>%</u></b><div class="bar"><i class="" style="width:6%"></i></div><span class="t">41°C</span></div><div class="gg"><span class="l">СЕТЬ</span><b>18,4<u> Мбит/с ↓</u></b><span class="t">2,1 Мбит/с ↑</span></div></div>
+  <div class="ctl">
+   <div class="vol"><svg><use href="#spk"/></svg><div class="sl"><i></i><u></u></div><b>62</b></div>
+   <div class="sw">Звук идёт на<b>Колонки ⇄</b></div>
+   <div class="btn"><svg><use href="#lock"/></svg>Блок</div>
+   <div class="btn"><svg><use href="#moon"/></svg>Сон</div>
+   <div class="btn pw"><svg><use href="#pwr"/></svg>Выкл</div>
+  </div>
+<div class="dots"><i class="on"></i><i></i><i></i></div></div>
+</body></html>
