@@ -6,6 +6,8 @@ import '../../app/theme.dart';
 import '../../data/crash_log.dart';
 import '../../state/library.dart';
 import '../../state/settings.dart';
+import '../../update/update_state.dart';
+import '../../update/updater.dart';
 import '../routes.dart';
 import '../widgets/collection_header.dart';
 import '../widgets/states.dart';
@@ -18,6 +20,8 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final animations = ref.watch(animationsSettingProvider);
     final colorCovers = ref.watch(colorCoversProvider);
+    final info = ref.watch(packageInfoProvider).value;
+    final version = info == null ? appVersion : '${info.version} (${info.buildNumber})';
     final hasCrash = (ref.watch(crashLogTextProvider).value ?? '').isNotEmpty;
     return Scaffold(
       body: SafeArea(
@@ -67,6 +71,34 @@ class SettingsScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
+                      InkWell(
+                        splashFactory: NoSplash.splashFactory,
+                        highlightColor: WolnaColors.surface,
+                        onTap: () async {
+                          final outcome = await ref.read(updateProvider.notifier).check();
+                          if (!context.mounted) return;
+                          showInfo(
+                            context,
+                            switch (outcome) {
+                              CheckOutcome.available => 'Есть обновление',
+                              CheckOutcome.upToDate => 'У тебя последняя версия',
+                              CheckOutcome.failed => 'Не удалось проверить',
+                            },
+                          );
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 64),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            child: Row(
+                              children: [
+                                Expanded(child: Text('Проверить обновления', style: rowTitleStyle)),
+                                const Icon(Symbols.system_update_sharp, size: 22, weight: 200, color: WolnaColors.textDim),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                       if (hasCrash)
                         InkWell(
                           splashFactory: NoSplash.splashFactory,
@@ -95,7 +127,7 @@ class SettingsScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(16),
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: Text('Волна · $appVersion', style: dimStyle),
+                    child: Text('Волна · $version', style: dimStyle),
                   ),
                 ),
               ],

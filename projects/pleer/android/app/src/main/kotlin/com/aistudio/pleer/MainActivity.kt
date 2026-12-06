@@ -7,5 +7,6 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MediaStoreChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        UpdateChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 }

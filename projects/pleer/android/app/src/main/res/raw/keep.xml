@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Значок уведомления берётся из Dart по имени (AudioServiceConfig.androidNotificationIcon),
-     поэтому сжатие ресурсов в release его удаляло → уведомление в шторке не появлялось. -->
+     поэтому сжатие ресурсов в release его удаляло → уведомление в шторке не появлялось.
+     file_paths нужен FileProvider (ссылка из манифеста), но оставлен явно на случай сжатия. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_notification" />
+    tools:keep="@drawable/ic_notification,@xml/file_paths" />

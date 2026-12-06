@@ -10,7 +10,9 @@ import '../../state/session.dart';
 import '../format.dart';
 import '../routes.dart';
 import '../widgets/cover_art.dart';
+import '../../update/update_state.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/update_bar.dart';
 import '../widgets/row_tile.dart';
 import '../widgets/states.dart';
 import '../widgets/track_tile.dart';
@@ -40,7 +42,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.initState();
     // Запускает запоминание последнего трека, «недавнее» и восстановление при старте.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(sessionSyncProvider);
+      if (!mounted) return;
+      ref.read(sessionSyncProvider);
+      ref.read(updateProvider.notifier).checkOnStart();
     });
   }
 
@@ -85,6 +89,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ],
                   ),
                 ),
+                const UpdateBar(),
                 const MiniPlayer(),
                 _BottomNav(selected: _page, onSelect: (i) => setState(() => _page = i)),
               ],
