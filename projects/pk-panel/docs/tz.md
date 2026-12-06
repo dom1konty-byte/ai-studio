@@ -45,7 +45,10 @@
 - Проверка security-auditor пройдена.
 
 ## Платформа
-Flutter Android (landscape, minSdk под Android 9) + агент для Windows 10/11, ПК: NVIDIA + Intel.
+Flutter Android (landscape, minSdk под Android 9) + агент для Windows 10/11 на C#/.NET (датчики — LibreHardwareMonitor), ПК: NVIDIA + Intel. Подробно — `architecture.md`.
+
+## Зависимость
+Включение профиля с телефона требует «Профили ПК» 1.9.0 с командой `--activate <id>` — отдельная задача в сессии profili-pk. До неё раздел профилей скрыт.
 
 ## Вопросы к Дамиру
 Нет.
