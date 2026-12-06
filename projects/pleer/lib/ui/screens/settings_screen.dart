@@ -3,11 +3,13 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../data/crash_log.dart';
 import '../../state/library.dart';
 import '../../state/settings.dart';
 import '../routes.dart';
 import '../widgets/collection_header.dart';
 import '../widgets/states.dart';
+import 'crash_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -16,6 +18,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final animations = ref.watch(animationsSettingProvider);
     final colorCovers = ref.watch(colorCoversProvider);
+    final hasCrash = (ref.watch(crashLogTextProvider).value ?? '').isNotEmpty;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -64,6 +67,27 @@ class SettingsScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
+                      if (hasCrash)
+                        InkWell(
+                          splashFactory: NoSplash.splashFactory,
+                          highlightColor: WolnaColors.surface,
+                          onTap: () async {
+                            await pushScreen(context, const CrashScreen());
+                            ref.invalidate(crashLogTextProvider);
+                          },
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 64),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                              child: Row(
+                                children: [
+                                  Expanded(child: Text('Отчёт о сбое', style: rowTitleStyle)),
+                                  const Icon(Symbols.chevron_right_sharp, size: 22, weight: 200, color: WolnaColors.textDim),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),

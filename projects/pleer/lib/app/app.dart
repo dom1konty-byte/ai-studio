@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/crash_log.dart';
 import '../state/permission.dart';
+import '../ui/routes.dart';
+import '../ui/screens/crash_screen.dart';
 import '../ui/screens/home_screen.dart';
 import '../ui/screens/permission_screen.dart';
 import '../ui/widgets/blink.dart';
@@ -37,6 +40,8 @@ class _RootGate extends ConsumerStatefulWidget {
 }
 
 class _RootGateState extends ConsumerState<_RootGate> with WidgetsBindingObserver {
+  bool _dismissed = false;
+
   @override
   void initState() {
     super.initState();
@@ -56,10 +61,41 @@ class _RootGateState extends ConsumerState<_RootGate> with WidgetsBindingObserve
 
   @override
   Widget build(BuildContext context) {
-    return switch (ref.watch(accessProvider)) {
+    final body = switch (ref.watch(accessProvider)) {
       AccessStatus.granted => const HomeScreen(),
       AccessStatus.unknown => const Scaffold(body: SizedBox.shrink()),
       _ => const PermissionScreen(),
     };
+    final hasCrash = (ref.watch(crashLogTextProvider).value ?? '').isNotEmpty;
+    if (!hasCrash || _dismissed) return body;
+    return Column(
+      children: [
+        Material(
+          color: WolnaColors.surface,
+          child: SafeArea(
+            bottom: false,
+            child: InkWell(
+              onTap: () async {
+                await pushScreen(context, const CrashScreen());
+                ref.invalidate(crashLogTextProvider);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Был сбой — открыть отчёт', style: txt(size: 13))),
+                    GestureDetector(
+                      onTap: () => setState(() => _dismissed = true),
+                      child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.close, size: 18)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: body)),
+      ],
+    );
   }
 }
