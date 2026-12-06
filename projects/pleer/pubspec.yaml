@@ -27,11 +27,11 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
-    - family: JetBrainsMono
+    - family: Inter
       fonts:
-        - asset: assets/fonts/JetBrainsMono.ttf
+        - asset: assets/fonts/Inter-Regular.otf
           weight: 400
-        - asset: assets/fonts/JetBrainsMono.ttf
+        - asset: assets/fonts/Inter-Medium.otf
           weight: 500
-        - asset: assets/fonts/JetBrainsMono.ttf
+        - asset: assets/fonts/Inter-Bold.otf
           weight: 700

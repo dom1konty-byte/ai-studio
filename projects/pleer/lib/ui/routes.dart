@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/theme.dart';
 import '../state/player.dart';
 
-/// Переход между экранами: сдвиг справа на 24dp + проявление, 250 мс, easeOutCubic.
+/// Переход между экранами: сдвиг справа на 24dp + проявление, 250 мс.
 /// Выключатель «Анимации» делает переход мгновенным.
 Future<T?> pushScreen<T>(BuildContext context, Widget screen) {
   final on = ProviderScope.containerOf(context).read(animationsEnabledProvider);
@@ -42,24 +42,24 @@ Future<String?> promptName(BuildContext context, {required String title, String 
   return showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(title.toUpperCase()),
+      title: Text(title),
       content: TextField(
         controller: controller,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
-        style: mono(size: 15),
-        decoration: const InputDecoration(hintText: 'НАЗВАНИЕ'),
+        style: txt(size: 15),
+        decoration: const InputDecoration(hintText: 'Название'),
         onSubmitted: (v) => Navigator.of(context).pop(v),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('ОТМЕНА')),
-        TextButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(action.toUpperCase())),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Отмена')),
+        TextButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(action)),
       ],
     ),
   );
 }
 
-/// Шторка снизу: surface, рамка 1px, радиус 8.
+/// Шторка снизу: тёмная, без рамки.
 Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder) {
   return showModalBottomSheet<T>(
     context: context,

@@ -41,7 +41,12 @@ Future<void> _load(String family, File file) async {
 }
 
 Future<void> _loadFonts() async {
-  await _load('JetBrainsMono', File('assets/fonts/JetBrainsMono.ttf'));
+  // Все три начертания Inter в одном семействе: движок выбирает по жирности из самих файлов.
+  final inter = FontLoader('Inter');
+  for (final w in ['Regular', 'Medium', 'Bold']) {
+    inter.addFont(Future.value(ByteData.sublistView(File('assets/fonts/Inter-$w.otf').readAsBytesSync())));
+  }
+  await inter.load();
   final symbols = _packageRoot('material_symbols_icons');
   if (symbols != null) {
     await _load('packages/material_symbols_icons/MaterialSymbolsSharp', File('$symbols/lib/fonts/MaterialSymbolsSharp.ttf'));
@@ -127,9 +132,9 @@ void main() {
     await settle();
     await shot('albums');
 
-    await tester.ensureVisible(find.text('САД'));
+    await tester.ensureVisible(find.text('Сад'));
     await tester.pump();
-    await tester.tap(find.text('САД'));
+    await tester.tap(find.text('Сад'));
     await settle();
     await shot('collection');
     await tester.tap(find.byIcon(Symbols.arrow_back_sharp));
@@ -150,5 +155,21 @@ void main() {
     await tester.tap(find.byIcon(Symbols.settings_sharp));
     await settle();
     await shot('settings');
+    await tester.tap(find.byIcon(Symbols.arrow_back_sharp));
+    await settle();
+    await tester.tap(find.text('ТРЕКИ'));
+    await settle();
+
+    // Крупный системный шрифт (1.5 зажимается до 1.3) и узкий экран 320dp.
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle();
+    await shot('home-textscale');
+    tester.view.physicalSize = const Size(640, 1136);
+    await settle();
+    await shot('home-320dp');
+    await tester.tap(find.text('Волна, которая пришла издалека и не ушла').last);
+    await settle();
+    await shot('player-320dp');
   });
 }

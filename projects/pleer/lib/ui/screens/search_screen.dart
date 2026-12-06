@@ -67,7 +67,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       IconButton(
                         tooltip: 'Назад',
                         onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Symbols.arrow_back_sharp, weight: 300),
+                        icon: const Icon(Symbols.arrow_back_sharp, size: 22, weight: 200),
                       ),
                       Expanded(
                         child: SizedBox(
@@ -77,9 +77,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             autofocus: true,
                             onChanged: _onQuery,
                             textInputAction: TextInputAction.search,
-                            style: mono(size: 15),
+                            style: txt(size: 15),
                             decoration: InputDecoration(
-                              hintText: 'ПОИСК',
+                              hintText: 'Поиск',
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                               suffixIcon: ValueListenableBuilder(
@@ -89,7 +89,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                     : IconButton(
                                         tooltip: 'Очистить',
                                         onPressed: _clear,
-                                        icon: const Icon(Symbols.close_sharp, weight: 300),
+                                        icon: const Icon(Symbols.close_sharp, size: 20, weight: 200),
                                       ),
                               ),
                             ),
@@ -99,7 +99,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ],
                   ),
                 ),
-                Expanded(child: _query.isEmpty ? const EmptyState(message: 'ВВЕДИ НАЗВАНИЕ') : _results(repo, currentId)),
+                Expanded(child: _query.isEmpty ? const EmptyState(message: 'Введи название') : _results(repo, currentId)),
                 const MiniPlayer(),
               ],
             ),
@@ -111,7 +111,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Widget _results(LibraryRepository repo, int? currentId) {
     final result = repo.search(_query);
-    if (result.isEmpty) return const EmptyState(message: 'НИЧЕГО НЕ НАЙДЕНО');
+    if (result.isEmpty) return const EmptyState(message: 'Ничего не найдено');
     final handler = ref.read(audioHandlerProvider);
     final rows = <Widget>[
       if (result.tracks.isNotEmpty) ...[
@@ -127,9 +127,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         const _GroupTitle('АЛЬБОМЫ'),
         for (final a in result.albums)
           RowTile(
-            leading: CoverArt(albumId: a.albumId, seed: a.name, size: 48),
+            leading: CoverArt(albumId: a.albumId, size: 40),
             title: a.name,
-            subtitle: a.artist.toUpperCase(),
+            subtitle: a.artist,
             onTap: () => openCollection(context, title: a.name, subtitle: a.artist, tracks: a.tracks, albumId: a.albumId),
           ),
       ],
@@ -137,13 +137,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         const _GroupTitle('АРТИСТЫ'),
         for (final a in result.artists)
           RowTile(
-            leading: CoverArt(albumId: a.tracks.first.albumId, seed: a.name, size: 48),
+            leading: CoverArt(albumId: a.tracks.first.albumId, size: 40),
             title: a.name,
-            subtitle: tracksCount(a.tracks.length).toUpperCase(),
+            subtitle: tracksCount(a.tracks.length),
             onTap: () => openCollection(
               context,
               title: a.name,
-              subtitle: tracksCount(a.tracks.length).toUpperCase(),
+              subtitle: tracksCount(a.tracks.length),
               tracks: a.tracks,
               albumId: a.tracks.first.albumId,
             ),
@@ -162,6 +162,6 @@ class _GroupTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-    child: Text(text, style: captionStyle.copyWith(letterSpacing: 12 * 0.08)),
+    child: Text(text, style: labelStyle(color: WolnaColors.textFaint)),
   );
 }

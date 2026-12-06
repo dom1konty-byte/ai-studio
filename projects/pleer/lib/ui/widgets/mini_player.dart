@@ -5,14 +5,13 @@ import '../../app/theme.dart';
 import '../../state/player.dart';
 import '../screens/player_screen.dart';
 import 'cover_art.dart';
-import 'dot_progress.dart';
-import 'dot_text.dart';
 import 'play_pause_button.dart';
 import 'press_scale.dart';
 
 const coverHeroTag = 'player-cover';
 
-/// Мини-плеер внизу: тап или свайп вверх открывает полный плеер.
+/// Мини-плеер внизу, без фона: обложка 34, название, исполнитель, ❚❚.
+/// Тап или свайп вверх открывает полный плеер.
 class MiniPlayer extends ConsumerWidget {
   const MiniPlayer({super.key});
 
@@ -29,58 +28,30 @@ class MiniPlayer extends ConsumerWidget {
       onVerticalDragEnd: (d) {
         if ((d.primaryVelocity ?? 0) < -300) openPlayer(context);
       },
-      child: Container(
-        height: 64,
-        decoration: const BoxDecoration(
-          color: WolnaColors.bg,
-          border: Border(top: BorderSide(color: WolnaColors.line)),
-        ),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-              child: MiniDotProgress(total: item.duration),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 16, right: 8),
-                child: Row(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16, right: 4, top: 4, bottom: 4),
+          child: Row(
+            children: [
+              Hero(tag: coverHeroTag, child: CoverArt(albumId: albumId, size: 34)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Hero(
-                      tag: coverHeroTag,
-                      child: CoverArt(albumId: albumId, seed: item.album ?? item.title, size: 44),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          DotMatrixText(item.title, pitch: 16 / 7, marquee: true),
-                          const SizedBox(height: 4),
-                          Text(
-                            (item.artist ?? '').toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: mono(size: 11, color: WolnaColors.textDim, letterSpacing: 11 * 0.04),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PressScale(
-                      heavy: true,
-                      onTap: () => playing ? handler.pause() : handler.play(),
-                      child: SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: Center(child: PlayPauseIcon(playing: playing, size: 32)),
-                      ),
-                    ),
+                    Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: rowTitleStyle),
+                    Text(item.artist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
                   ],
                 ),
               ),
-            ),
-          ],
+              PressScale(
+                heavy: true,
+                onTap: () => playing ? handler.pause() : handler.play(),
+                child: SizedBox(width: 48, height: 48, child: Center(child: PlayPauseIcon(playing: playing, size: 28))),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -13,12 +13,9 @@ import 'package:pleer/state/player.dart';
 import 'package:pleer/state/playlists.dart';
 import 'package:pleer/state/settings.dart';
 import 'package:pleer/storage/prefs.dart';
-import 'package:pleer/ui/widgets/dot_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fakes.dart';
-
-Finder findDot(String text) => find.byWidgetPredicate((w) => w is DotMatrixText && w.text == text);
 
 void main() {
   late FakePlayerEngine engine;
@@ -64,10 +61,10 @@ void main() {
     await start(tester);
     await tester.tap(find.byIcon(Symbols.search_sharp));
     await tester.pumpAndSettle();
-    expect(find.text('ВВЕДИ НАЗВАНИЕ'), findsOneWidget);
+    expect(find.text('Введи название'), findsOneWidget);
     await tester.enterText(find.byType(EditableText), 'ника');
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('ВВЕДИ НАЗВАНИЕ'), findsOneWidget, reason: 'до 200 мс результаты не появляются');
+    expect(find.text('Введи название'), findsOneWidget, reason: 'до 200 мс результаты не появляются');
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pumpAndSettle();
     expect(find.text('Берег'), findsNothing);
@@ -77,28 +74,28 @@ void main() {
     await tester.enterText(find.byType(EditableText), 'яяя');
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
-    expect(find.text('НИЧЕГО НЕ НАЙДЕНО'), findsOneWidget);
+    expect(find.text('Ничего не найдено'), findsOneWidget);
   });
 
-  testWidgets('плейлисты: создать из вкладки, добавить трек из меню «⋮», открыть', (tester) async {
+  testWidgets('плейлисты: создать из вкладки, добавить трек из долгое нажатие, открыть', (tester) async {
     await start(tester);
-    await tester.tap(find.text('ПЛЕЙЛИСТЫ').last);
+    await tester.tap(find.text('Плейлисты').last);
     await tester.pumpAndSettle();
-    expect(find.text('ПЛЕЙЛИСТОВ ЕЩЁ НЕТ'), findsOneWidget);
+    expect(find.text('Плейлистов ещё нет'), findsOneWidget);
 
-    await tester.tap(find.text('+ НОВЫЙ'));
+    await tester.tap(find.text('+ Новый плейлист'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(EditableText), 'Дорога');
-    await tester.tap(find.text('СОЗДАТЬ'));
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Создать')));
     await tester.pumpAndSettle();
     expect(find.text('Дорога'), findsOneWidget);
-    expect(find.text('0 ТРЕКОВ'), findsOneWidget);
+    expect(find.text('0 треков'), findsOneWidget);
 
-    await tester.tap(find.text('МУЗЫКА'));
+    await tester.tap(find.text('Музыка'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Symbols.more_vert_sharp).first);
+    await tester.longPress(find.text('Берег'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ДОБАВИТЬ В ПЛЕЙЛИСТ'));
+    await tester.tap(find.text('Добавить в плейлист'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Дорога'));
     await tester.pumpAndSettle();
@@ -108,15 +105,15 @@ void main() {
   testWidgets('избранное: «В избранное» из меню трека, список на вкладке', (tester) async {
     await start(tester);
     expect(container.read(favoritesProvider), isEmpty);
-    await tester.tap(find.byIcon(Symbols.more_vert_sharp).first);
+    await tester.longPress(find.text('Берег'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('В ИЗБРАННОЕ'));
+    await tester.tap(find.text('В избранное'));
     await tester.pumpAndSettle();
     expect(container.read(favoritesProvider), hasLength(1));
 
-    await tester.tap(find.text('ИЗБРАННОЕ').last);
+    await tester.tap(find.text('Избранное').last);
     await tester.pumpAndSettle();
-    expect(find.text('ИЗБРАННОЕ ПУСТО'), findsNothing);
+    expect(find.text('Избранное пусто'), findsNothing);
   });
 
   testWidgets('очередь: шторка из плеера, тап играет, удаление', (tester) async {
@@ -124,12 +121,12 @@ void main() {
     await tester.tap(find.text('Сад'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(findDot('Сад'));
+    await tester.tap(find.text('Сад').last);
     await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Symbols.queue_music_sharp));
     await tester.pumpAndSettle();
-    expect(find.text('ДАЛЬШЕ'), findsOneWidget);
+    expect(find.text('Дальше'), findsOneWidget);
     expect(find.text('Ночь'), findsOneWidget);
 
     await tester.tap(find.text('Ночь'));
@@ -137,7 +134,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(engine.currentId, 3);
 
-    await tester.tap(find.text('ОЧИСТИТЬ'));
+    await tester.tap(find.text('Очистить'));
     await tester.pumpAndSettle();
     expect(handler.tracks.map((t) => t.id), [3]);
   });
@@ -151,8 +148,8 @@ void main() {
     await tester.tap(find.byType(Switch).first);
     await tester.pump();
     expect(prefs.getBool('animations'), isTrue);
-    expect(find.text('АНИМАЦИИ'), findsOneWidget);
-    expect(find.text('ПЕРЕСКАНИРОВАТЬ МУЗЫКУ'), findsOneWidget);
+    expect(find.text('Анимации'), findsOneWidget);
+    expect(find.text('Пересканировать музыку'), findsOneWidget);
     expect(find.textContaining(appVersion), findsOneWidget);
     await tester.tap(find.byType(Switch).first);
     await tester.pump();
@@ -161,7 +158,7 @@ void main() {
 
     await tester.tap(find.byType(Switch).last);
     await tester.pump();
-    expect(find.text('ЦВЕТНЫЕ ОБЛОЖКИ'), findsOneWidget);
+    expect(find.text('Цветные обложки'), findsOneWidget);
     expect(prefs.getBool('color_covers'), isTrue);
     expect(container.read(colorCoversProvider), isTrue);
   });

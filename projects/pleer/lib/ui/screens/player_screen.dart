@@ -10,8 +10,7 @@ import '../../app/theme.dart';
 import '../../models/track.dart';
 import '../../state/player.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/dot_progress.dart';
-import '../widgets/dot_text.dart';
+import '../widgets/seek_dots.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/play_pause_button.dart';
 import 'queue_sheet.dart';
@@ -111,62 +110,88 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
     final height = MediaQuery.sizeOf(context).height;
 
     return Scaffold(
-      body: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onVerticalDragUpdate: (d) => _drag.value = math.max(0, _drag.value + d.delta.dy),
-        onVerticalDragEnd: (d) => _onDragEnd(d, height),
-        child: AnimatedBuilder(
-          animation: _drag,
-          builder: (context, child) => Transform.translate(offset: Offset(0, _drag.value), child: child),
-          child: SafeArea(
-            child: item == null
-                ? const SizedBox.shrink()
-                : LayoutBuilder(
-                    builder: (context, c) {
-                      final wide = c.maxWidth > 600;
-                      final coverSize = wide
-                          ? math.min(320.0, c.maxHeight * 0.7)
-                          : math.max(120.0, math.min(c.maxWidth - 32, c.maxHeight - 380));
-                      final pager = _CoverPager(
-                        controller: _page,
-                        queue: queue,
-                        size: coverSize,
-                        width: wide ? math.min(c.maxWidth / 2, 420) : c.maxWidth,
-                        currentIndex: view?.index ?? handler.currentIndex,
-                        onPageChanged: (i) {
-                          if (!_programmatic && i != handler.currentIndex) handler.skipToQueueItem(i);
-                        },
-                      );
-                      final controls = _Controls(item: item, state: state, playing: playing);
-                      return Column(
-                        children: [
-                          const _Header(),
-                          Expanded(
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: wide ? 900 : 560),
-                                child: wide
-                                    ? Row(
-                                        children: [
-                                          Expanded(child: Center(child: pager)),
-                                          Expanded(child: Center(child: SingleChildScrollView(child: controls))),
-                                        ],
-                                      )
-                                    : SingleChildScrollView(
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [pager, const SizedBox(height: 16), controls],
+      body: SafeArea(
+        child: item == null
+            ? const SizedBox.shrink()
+            : LayoutBuilder(
+                builder: (context, c) {
+                  final wide = c.maxWidth > 600;
+                  final controls = _Controls(item: item, state: state, playing: playing);
+                  // Свайп вниз закрывает плеер только с шапки и обложки: управление и полоса времени свободны.
+                  Widget top(Widget child) => GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragUpdate: (d) => _drag.value = math.max(0, _drag.value + d.delta.dy),
+                    onVerticalDragEnd: (d) => _onDragEnd(d, height),
+                    child: child,
+                  );
+                  Widget pager(double size, double width) => _CoverPager(
+                    controller: _page,
+                    queue: queue,
+                    size: size,
+                    width: width,
+                    currentIndex: view?.index ?? handler.currentIndex,
+                    onPageChanged: (i) {
+                      if (!_programmatic && i != handler.currentIndex) handler.skipToQueueItem(i);
+                    },
+                  );
+                  final Widget body = wide
+                      ? ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 900),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: top(
+                                  Column(
+                                    children: [
+                                      const _Header(),
+                                      Expanded(
+                                        child: LayoutBuilder(
+                                          builder: (context, c) {
+                                            final size = math.max(0.0, math.min(c.maxWidth - 48, c.maxHeight - 16));
+                                            return Center(child: pager(size, c.maxWidth));
+                                          },
                                         ),
                                       ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
+                              Expanded(child: Center(child: SingleChildScrollView(child: controls))),
+                            ],
                           ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
-        ),
+                        )
+                      : ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: top(
+                                  Column(
+                                    children: [
+                                      const _Header(),
+                                      Expanded(
+                                        child: LayoutBuilder(
+                                          builder: (context, c) {
+                                            final size = math.max(0.0, math.min(c.maxWidth - 48, c.maxHeight - 16));
+                                            return Center(child: pager(size, c.maxWidth));
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              controls,
+                            ],
+                          ),
+                        );
+                  return AnimatedBuilder(
+                    animation: _drag,
+                    builder: (context, child) => Transform.translate(offset: Offset(0, _drag.value), child: child),
+                    child: Center(child: body),
+                  );
+                },
+              ),
       ),
     );
   }
@@ -179,19 +204,14 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        children: [
-          IconTapButton(
-            icon: Symbols.expand_more_sharp,
-            tooltip: 'Свернуть',
-            size: 32,
-            onTap: () => Navigator.of(context).maybePop(),
-          ),
-          Expanded(
-            child: Center(child: Text('ИГРАЕТ СЕЙЧАС', style: captionStyle.copyWith(letterSpacing: 12 * 0.08))),
-          ),
-          const SizedBox(width: 48),
-        ],
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: IconTapButton(
+          icon: Symbols.expand_more_sharp,
+          tooltip: 'Свернуть',
+          size: 28,
+          onTap: () => Navigator.of(context).maybePop(),
+        ),
       ),
     );
   }
@@ -225,7 +245,7 @@ class _CoverPager extends StatelessWidget {
         onPageChanged: onPageChanged,
         itemBuilder: (context, i) {
           final m = queue[i];
-          Widget cover = CoverArt(albumId: m.albumId, seed: m.album, size: size, cacheWidth: 640);
+          Widget cover = CoverArt(albumId: m.albumId, size: size, radius: WolnaRadius.coverBig);
           if (i == currentIndex) cover = Hero(tag: coverHeroTag, child: cover);
           return Center(child: cover);
         },
@@ -244,26 +264,54 @@ class _Controls extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final handler = ref.read(audioHandlerProvider);
+    final animations = ref.watch(animationsEnabledProvider);
     final shuffle = (state?.shuffleMode ?? AudioServiceShuffleMode.none) != AudioServiceShuffleMode.none;
     final repeat = state?.repeatMode ?? AudioServiceRepeatMode.none;
     final trackId = item.extras?['trackId'] as int?;
     final favorite = trackId != null && ref.watch(favoritesProvider).contains(trackId);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DotMatrixText(item.title, key: ValueKey(item.id), pitch: 4, maxLines: 2, typewriter: true),
           const SizedBox(height: 8),
-          Text(
-            (item.artist ?? '').toUpperCase(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: mono(size: 14, color: WolnaColors.textDim, letterSpacing: 14 * 0.04),
+          AnimatedSwitcher(
+            duration: scaled(Motion.fade, animations),
+            layoutBuilder: (cur, prev) => Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
+            child: Column(
+              key: ValueKey(item.id),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: titleStyle),
+                const SizedBox(height: 4),
+                Text(item.artist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: txt(size: 14, color: WolnaColors.textDim)),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
-          DotProgress(total: item.duration ?? Duration.zero, onSeek: handler.seek),
+          const SizedBox(height: 8),
+          SeekDots(total: item.duration ?? Duration.zero, onSeek: handler.seek),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              IconTapButton(
+                icon: Symbols.skip_previous_sharp,
+                tooltip: 'Предыдущий',
+                size: 32,
+                bright: true,
+                onTap: handler.skipToPrevious,
+              ),
+              PlayCircleButton(playing: playing, onTap: () => playing ? handler.pause() : handler.play()),
+              IconTapButton(
+                icon: Symbols.skip_next_sharp,
+                tooltip: 'Следующий',
+                size: 32,
+                bright: true,
+                onTap: handler.hasNext ? handler.skipToNext : null,
+              ),
+            ],
+          ),
           const SizedBox(height: 4),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -272,21 +320,7 @@ class _Controls extends ConsumerWidget {
                 icon: Symbols.shuffle_sharp,
                 tooltip: shuffle ? 'Перемешивание включено' : 'Перемешать',
                 active: shuffle,
-                onTap: () =>
-                    handler.setShuffleMode(shuffle ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all),
-              ),
-              IconTapButton(
-                icon: Symbols.skip_previous_sharp,
-                tooltip: 'Предыдущий',
-                size: 32,
-                onTap: handler.skipToPrevious,
-              ),
-              PlayCircleButton(playing: playing, onTap: () => playing ? handler.pause() : handler.play()),
-              IconTapButton(
-                icon: Symbols.skip_next_sharp,
-                tooltip: 'Следующий',
-                size: 32,
-                onTap: handler.hasNext ? handler.skipToNext : null,
+                onTap: () => handler.setShuffleMode(shuffle ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all),
               ),
               IconTapButton(
                 icon: repeat == AudioServiceRepeatMode.one ? Symbols.repeat_one_sharp : Symbols.repeat_sharp,
@@ -302,24 +336,16 @@ class _Controls extends ConsumerWidget {
                   AudioServiceRepeatMode.one => AudioServiceRepeatMode.none,
                 }),
               ),
-            ],
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
               IconTapButton(
                 icon: Symbols.favorite_sharp,
                 tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
                 active: favorite,
                 onTap: trackId == null ? null : () => ref.read(favoritesProvider.notifier).toggle(trackId),
               ),
-              IconTapButton(
-                icon: Symbols.queue_music_sharp,
-                tooltip: 'Очередь',
-                onTap: () => showQueue(context),
-              ),
+              IconTapButton(icon: Symbols.queue_music_sharp, tooltip: 'Очередь', onTap: () => showQueue(context)),
             ],
           ),
+          const SizedBox(height: 8),
         ],
       ),
     );

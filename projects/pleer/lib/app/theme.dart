@@ -1,103 +1,98 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Токены из docs/design.md («Точки, ч/б»).
+/// Токены из docs/design.md («Минимал + красная точка»).
 abstract final class WolnaColors {
   static const bg = Color(0xFF000000);
-  static const surface = Color(0xFF0D0D0D);
-  static const line = Color(0xFF222222);
+  static const surface = Color(0xFF121212);
   static const text = Color(0xFFFFFFFF);
   static const textDim = Color(0xFF8A8A8A);
+  static const textFaint = Color(0xFF666666);
   static const dotOff = Color(0xFF333333);
+  static const cover = Color(0xFF1A1A1A);
+  static const coverIcon = Color(0xFF444444);
   static const accent = Color(0xFFFF2B2B);
-  static const onAccent = Color(0xFF000000);
-  static const error = accent;
-  static const pressed = Color(0xFFD9D9D9);
+  static const onLight = Color(0xFF000000);
 }
 
 abstract final class WolnaRadius {
-  static const small = 4.0;
-  static const sheet = 8.0;
+  static const cover = 6.0;
+  static const coverBig = 8.0;
+  static const sheet = 16.0;
 }
 
-/// Длительности анимаций. Выключатель «Анимации» делает их нулевыми через [scaled].
+/// Длительности анимаций (все ≤ 250 мс). Выключатель «Анимации» делает их нулевыми через [scaled].
 abstract final class Motion {
   static const screen = Duration(milliseconds: 250);
-  static const hero = Duration(milliseconds: 280);
-  static const heroBack = Duration(milliseconds: 240);
-  static const blink = Duration(milliseconds: 600);
+  static const hero = Duration(milliseconds: 250);
+  static const heroBack = Duration(milliseconds: 220);
+  static const fade = Duration(milliseconds: 200);
+  static const blink = Duration(milliseconds: 1600);
 }
 
 /// Длительность с учётом выключателя «Анимации».
 Duration scaled(Duration d, bool animationsOn) => animationsOn ? d : Duration.zero;
 
-/// Ступенчатая кривая: [steps] скачков вместо плавного хода.
-class StepCurve extends Curve {
-  const StepCurve(this.steps);
+const fontFamily = 'Inter';
 
-  final int steps;
-
-  @override
-  double transformInternal(double t) => (t * steps).floor().clamp(0, steps) / steps;
-}
-
-const monoFamily = 'JetBrainsMono';
-
-/// Стиль JetBrains Mono нужной жирности (шрифт переменный: ось wght задаём явно).
-TextStyle mono({
-  double size = 15,
+/// Стиль Inter. Цифры всегда табличные (одной ширины), чтобы время не «прыгало».
+TextStyle txt({
+  double size = 14,
   int weight = 400,
   Color color = WolnaColors.text,
   double letterSpacing = 0,
   double? height,
 }) => TextStyle(
-  fontFamily: monoFamily,
+  fontFamily: fontFamily,
   fontSize: size,
   fontWeight: FontWeight.values[(weight ~/ 100) - 1],
-  fontVariations: [FontVariation.weight(weight.toDouble())],
   color: color,
   letterSpacing: letterSpacing,
   height: height,
+  fontFeatures: const [FontFeature.tabularFigures()],
 );
 
-/// Кнопки, вкладки: 13/500, верхний регистр (строки пишем сразу заглавными), разрядка +8%.
-TextStyle buttonStyle({Color color = WolnaColors.text}) => mono(size: 13, weight: 500, color: color, letterSpacing: 13 * 0.08);
+/// Заголовок экрана: 22, жирный.
+TextStyle get titleStyle => txt(size: 22, weight: 700);
 
-TextStyle get dimStyle => mono(size: 12, color: WolnaColors.textDim);
-TextStyle get timeStyle => mono(size: 12, color: WolnaColors.textDim);
-TextStyle get captionStyle => mono(size: 12, color: WolnaColors.textDim, letterSpacing: 12 * 0.04);
+/// Название в строке списка: 14.
+TextStyle get rowTitleStyle => txt(size: 14, weight: 500);
 
-const sheetBorder = BorderSide(color: WolnaColors.line);
+/// Подпись: 11, серый.
+TextStyle get dimStyle => txt(size: 11, color: WolnaColors.textDim);
+TextStyle get timeStyle => txt(size: 11, color: WolnaColors.textDim);
+
+/// Кнопки и вкладки-слова: 12, разрядка 1.
+TextStyle labelStyle({Color color = WolnaColors.text}) => txt(size: 12, weight: 500, color: color, letterSpacing: 1);
 
 ThemeData buildTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: WolnaColors.accent, brightness: Brightness.dark).copyWith(
     surface: WolnaColors.bg,
-    primary: WolnaColors.accent,
-    onPrimary: WolnaColors.onAccent,
+    primary: WolnaColors.text,
+    onPrimary: WolnaColors.onLight,
     onSurface: WolnaColors.text,
-    outlineVariant: WolnaColors.line,
     error: WolnaColors.accent,
     surfaceTint: Colors.transparent,
   );
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    fontFamily: monoFamily,
+    fontFamily: fontFamily,
     scaffoldBackgroundColor: WolnaColors.bg,
     splashFactory: NoSplash.splashFactory,
     highlightColor: const Color(0x14FFFFFF),
-    dividerColor: WolnaColors.line,
+    dividerColor: Colors.transparent,
   );
-  final shape4 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(WolnaRadius.small));
+  const pill = StadiumBorder();
   return base.copyWith(
-    textTheme: base.textTheme.apply(bodyColor: WolnaColors.text, displayColor: WolnaColors.text, fontFamily: monoFamily),
+    textTheme: base.textTheme.apply(bodyColor: WolnaColors.text, displayColor: WolnaColors.text, fontFamily: fontFamily),
     appBarTheme: const AppBarTheme(
       backgroundColor: WolnaColors.bg,
       elevation: 0,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
     ),
-    dividerTheme: const DividerThemeData(color: WolnaColors.line, thickness: 1, space: 1),
+    dividerTheme: const DividerThemeData(color: Colors.transparent, thickness: 0, space: 0),
     iconTheme: const IconThemeData(color: WolnaColors.text, weight: 300, size: 24),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
@@ -109,35 +104,22 @@ ThemeData buildTheme() {
     filledButtonTheme: FilledButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
-        shape: WidgetStatePropertyAll(shape4),
+        shape: const WidgetStatePropertyAll(pill),
         elevation: const WidgetStatePropertyAll(0),
-        textStyle: WidgetStatePropertyAll(buttonStyle()),
+        textStyle: WidgetStatePropertyAll(txt(size: 14, weight: 500)),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 24)),
-        foregroundColor: const WidgetStatePropertyAll(WolnaColors.onAccent),
+        foregroundColor: const WidgetStatePropertyAll(WolnaColors.onLight),
         backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.pressed) ? WolnaColors.pressed : WolnaColors.text,
+          (s) => s.contains(WidgetState.pressed) ? const Color(0xFFD9D9D9) : WolnaColors.text,
         ),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: ButtonStyle(
-        minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
-        shape: WidgetStatePropertyAll(shape4),
-        textStyle: WidgetStatePropertyAll(buttonStyle()),
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 24)),
-        foregroundColor: const WidgetStatePropertyAll(WolnaColors.text),
-        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-        side: WidgetStateProperty.resolveWith(
-          (s) => BorderSide(color: s.contains(WidgetState.pressed) ? WolnaColors.text : WolnaColors.line),
-        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-        shape: WidgetStatePropertyAll(shape4),
-        textStyle: WidgetStatePropertyAll(buttonStyle()),
+        shape: const WidgetStatePropertyAll(pill),
+        textStyle: WidgetStatePropertyAll(txt(size: 14, weight: 500)),
         foregroundColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.disabled) ? WolnaColors.dotOff : WolnaColors.text,
         ),
@@ -146,91 +128,58 @@ ThemeData buildTheme() {
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? WolnaColors.text : WolnaColors.textDim,
+        (s) => s.contains(WidgetState.selected) ? WolnaColors.onLight : WolnaColors.textDim,
       ),
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? WolnaColors.accent : WolnaColors.bg,
+        (s) => s.contains(WidgetState.selected) ? WolnaColors.text : WolnaColors.dotOff,
       ),
-      trackOutlineColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? WolnaColors.accent : WolnaColors.line,
-      ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-    ),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: WolnaColors.bg,
-      surfaceTintColor: Colors.transparent,
-      indicatorColor: Colors.transparent,
-      elevation: 0,
-      height: 64,
-      labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => mono(
-          size: 11,
-          weight: 500,
-          letterSpacing: 11 * 0.08,
-          color: s.contains(WidgetState.selected) ? WolnaColors.text : WolnaColors.textDim,
-        ),
-      ),
-    ),
-    tabBarTheme: TabBarThemeData(
-      dividerColor: WolnaColors.line,
-      dividerHeight: 1,
-      indicatorColor: Colors.transparent,
-      indicator: const BoxDecoration(),
-      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
-      tabAlignment: TabAlignment.start,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: WolnaColors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(WolnaRadius.sheet),
-        side: sheetBorder,
-      ),
-      titleTextStyle: mono(size: 16, weight: 500),
-      contentTextStyle: mono(size: 14, color: WolnaColors.textDim),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(WolnaRadius.sheet)),
+      titleTextStyle: txt(size: 18, weight: 700),
+      contentTextStyle: txt(size: 14, color: WolnaColors.textDim),
     ),
-    bottomSheetTheme: BottomSheetThemeData(
+    bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: WolnaColors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       modalBackgroundColor: WolnaColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(WolnaRadius.sheet)),
-        side: sheetBorder,
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(WolnaRadius.sheet))),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: WolnaColors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      textStyle: mono(size: 13, weight: 500, letterSpacing: 13 * 0.08),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(WolnaRadius.small), side: sheetBorder),
+      textStyle: txt(size: 14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
     listTileTheme: ListTileThemeData(
-      iconColor: WolnaColors.text,
+      iconColor: WolnaColors.textDim,
       textColor: WolnaColors.text,
-      titleTextStyle: mono(size: 14, weight: 500),
+      titleTextStyle: txt(size: 14, weight: 500),
       subtitleTextStyle: dimStyle,
     ),
     inputDecorationTheme: InputDecorationTheme(
-      hintStyle: mono(size: 14, color: WolnaColors.textDim),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(WolnaRadius.small), borderSide: const BorderSide(color: WolnaColors.line)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(WolnaRadius.small), borderSide: const BorderSide(color: WolnaColors.line)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(WolnaRadius.small), borderSide: const BorderSide(color: WolnaColors.text)),
+      hintStyle: txt(size: 14, color: WolnaColors.textDim),
+      filled: true,
+      fillColor: WolnaColors.cover,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
     ),
     textSelectionTheme: const TextSelectionThemeData(cursorColor: WolnaColors.text, selectionColor: Color(0x55FFFFFF)),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: WolnaColors.surface,
       elevation: 0,
-      contentTextStyle: mono(size: 13),
+      contentTextStyle: txt(size: 13),
       actionTextColor: WolnaColors.text,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(WolnaRadius.small),
-        side: const BorderSide(color: WolnaColors.line),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
   );
 }

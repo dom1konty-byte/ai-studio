@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
@@ -14,7 +13,7 @@ import '../widgets/row_tile.dart';
 import '../widgets/states.dart';
 import 'playlist_screen.dart';
 
-/// Вкладка «Плейлисты»: шапка с кнопкой «+ НОВЫЙ», ниже список.
+/// Вкладка «Плейлисты»: кнопка «+ Новый плейлист», ниже список. Меню — по долгому нажатию.
 class PlaylistsView extends ConsumerWidget {
   const PlaylistsView({super.key});
 
@@ -31,29 +30,26 @@ class PlaylistsView extends ConsumerWidget {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: Row(
-            children: [
-              Expanded(child: Text('ПЛЕЙЛИСТЫ', style: mono(size: 13, weight: 500, letterSpacing: 13 * 0.08))),
-              OutlinedButton(onPressed: create, child: const Text('+ НОВЫЙ')),
-            ],
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(onPressed: create, child: const Text('+ Новый плейлист')),
           ),
         ),
         Expanded(
           child: playlists.isEmpty
-              ? EmptyState(message: 'ПЛЕЙЛИСТОВ ЕЩЁ НЕТ', actionLabel: '+ СОЗДАТЬ', onAction: create)
+              ? EmptyState(message: 'Плейлистов ещё нет', actionLabel: 'Создать', onAction: create)
               : ListView.builder(
                   itemCount: playlists.length,
-                  itemExtent: 64,
                   itemBuilder: (context, i) {
                     final p = playlists[i];
                     final tracks = repo.byIds(p.trackIds);
                     return RowTile(
                       leading: PlaylistMosaic(tracks: tracks),
                       title: p.name,
-                      subtitle: tracksCount(tracks.length).toUpperCase(),
+                      subtitle: tracksCount(tracks.length),
                       onTap: () => pushScreen<void>(context, PlaylistScreen(playlistId: p.id)),
-                      trailing: _PlaylistMenu(playlist: p),
+                      onLongPress: () => _showPlaylistMenu(context, ref, p),
                     );
                   },
                 ),
@@ -65,7 +61,7 @@ class PlaylistsView extends ConsumerWidget {
 
 /// Мозаика 2x2 из обложек.
 class PlaylistMosaic extends StatelessWidget {
-  const PlaylistMosaic({super.key, required this.tracks, this.size = 48});
+  const PlaylistMosaic({super.key, required this.tracks, this.size = 40});
 
   final List<Track> tracks;
   final double size;
@@ -74,15 +70,14 @@ class PlaylistMosaic extends StatelessWidget {
   Widget build(BuildContext context) {
     final cell = size / 2;
     Widget at(int i) => i < tracks.length
-        ? CoverArt(albumId: tracks[i].albumId, seed: tracks[i].album, size: cell, radius: 0, cacheWidth: 96)
-        : SizedBox(width: cell, height: cell, child: const ColoredBox(color: WolnaColors.surface));
+        ? CoverArt(albumId: tracks[i].albumId, size: cell, radius: 0)
+        : SizedBox(width: cell, height: cell, child: const ColoredBox(color: WolnaColors.cover));
     return RepaintBoundary(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(WolnaRadius.small),
-        child: Container(
+        borderRadius: BorderRadius.circular(WolnaRadius.cover),
+        child: SizedBox(
           width: size,
           height: size,
-          foregroundDecoration: BoxDecoration(border: Border.all(color: WolnaColors.line)),
           child: Column(
             children: [
               Row(children: [at(0), at(1)]),
@@ -95,40 +90,56 @@ class PlaylistMosaic extends StatelessWidget {
   }
 }
 
-class _PlaylistMenu extends ConsumerWidget {
-  const _PlaylistMenu({required this.playlist});
-
-  final Playlist playlist;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return PopupMenuButton<String>(
-      tooltip: 'Меню плейлиста',
-      icon: const Icon(Symbols.more_vert_sharp, size: 24, weight: 300, color: WolnaColors.textDim),
-      onSelected: (v) async {
-        final controller = ref.read(playlistsProvider.notifier);
-        if (v == 'rename') {
-          final name = await promptName(context, title: 'Переименовать', initial: playlist.name, action: 'Готово');
-          if (name != null) controller.rename(playlist.id, name);
-        } else {
-          final ok = await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text('УДАЛИТЬ «${playlist.name.toUpperCase()}»?'),
-              content: const Text('Треки на телефоне останутся.'),
-              actions: [
-                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ОТМЕНА')),
-                TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('УДАЛИТЬ')),
-              ],
+/// Меню плейлиста по долгому нажатию: переименовать, удалить.
+Future<void> _showPlaylistMenu(BuildContext context, WidgetRef ref, Playlist playlist) {
+  final controller = ref.read(playlistsProvider.notifier);
+  return showAppSheet<void>(
+    context,
+    (sheet) => SafeArea(
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle),
+              ),
             ),
-          );
-          if (ok ?? false) controller.delete(playlist.id);
-        }
-      },
-      itemBuilder: (context) => const [
-        PopupMenuItem(value: 'rename', child: Text('ПЕРЕИМЕНОВАТЬ')),
-        PopupMenuItem(value: 'delete', child: Text('УДАЛИТЬ')),
-      ],
-    );
-  }
+            ListTile(
+              minTileHeight: 48,
+              title: const Text('Переименовать'),
+              onTap: () async {
+                Navigator.of(sheet).pop();
+                final name = await promptName(context, title: 'Переименовать', initial: playlist.name, action: 'Готово');
+                if (name != null) controller.rename(playlist.id, name);
+              },
+            ),
+            ListTile(
+              minTileHeight: 48,
+              title: const Text('Удалить'),
+              onTap: () async {
+                Navigator.of(sheet).pop();
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: Text('Удалить «${playlist.name}»?'),
+                    content: const Text('Треки на телефоне останутся.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Отмена')),
+                      TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Удалить')),
+                    ],
+                  ),
+                );
+                if (ok ?? false) controller.delete(playlist.id);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    ),
+  );
 }

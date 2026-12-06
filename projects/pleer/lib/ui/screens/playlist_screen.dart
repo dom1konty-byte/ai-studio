@@ -18,7 +18,7 @@ import '../widgets/states.dart';
 import '../widgets/track_list.dart';
 import 'playlists_view.dart';
 
-/// Содержимое плейлиста. «ПРАВИТЬ» включает перетаскивание, удаление треков и переименование.
+/// Содержимое плейлиста. «Править» включает перетаскивание, удаление треков и переименование.
 class PlaylistScreen extends ConsumerStatefulWidget {
   const PlaylistScreen({super.key, required this.playlistId});
 
@@ -54,11 +54,11 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                           final name = await promptName(context, title: 'Переименовать', initial: playlist.name, action: 'Готово');
                           if (name != null) controller.rename(playlist.id, name);
                         },
-                        icon: const Icon(Symbols.edit_sharp, weight: 300),
+                        icon: const Icon(Symbols.edit_sharp, size: 22, weight: 200),
                       ),
                     TextButton(
                       onPressed: playlist == null ? null : () => setState(() => _edit = !_edit),
-                      child: Text(_edit ? 'ГОТОВО' : 'ПРАВИТЬ'),
+                      child: Text(_edit ? 'Готово' : 'Править'),
                     ),
                   ],
                 ),
@@ -67,10 +67,10 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                   title: playlist?.name ?? '',
                   lines: ['${tracksCount(tracks.length)} · ${formatDuration(sumDuration(tracks))}'],
                 ),
-                Padding(padding: const EdgeInsets.all(16), child: PlayButtons(tracks: [...tracks])),
+                Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: PlayButtons(tracks: [...tracks])),
                 Expanded(
                   child: tracks.isEmpty
-                      ? const EmptyState(message: 'В ПЛЕЙЛИСТЕ ПУСТО. ДОБАВЬ ТРЕКИ ЧЕРЕЗ «⋮»')
+                      ? const EmptyState(message: 'В плейлисте пусто. Добавь треки: долгое нажатие на трек')
                       : _edit
                           ? _EditList(
                               tracks: [...tracks],
@@ -89,7 +89,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   }
 }
 
-/// Режим правки: ручка перетаскивания справа и «минус» слева. Поднятая строка: рамка 1px и фон surface, без тени.
+/// Режим правки: ручка перетаскивания справа и «минус» слева. Поднятая строка: фон surface, без тени.
 class _EditList extends StatelessWidget {
   const _EditList({required this.tracks, required this.onReorder, required this.onRemove});
 
@@ -102,14 +102,10 @@ class _EditList extends StatelessWidget {
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
       itemCount: tracks.length,
-      itemExtent: 64,
       onReorderStart: (_) => HapticFeedback.selectionClick(),
       onReorderItem: onReorder,
       proxyDecorator: (child, index, animation) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: WolnaColors.surface,
-          border: Border.all(color: WolnaColors.text),
-        ),
+        decoration: const BoxDecoration(color: WolnaColors.surface),
         child: child,
       ),
       itemBuilder: (context, i) {
@@ -117,31 +113,30 @@ class _EditList extends StatelessWidget {
         return Material(
           key: ValueKey(t.id),
           color: Colors.transparent,
-          child: SizedBox(
-            height: 64,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
             child: Row(
               children: [
                 IconButton(
                   tooltip: 'Убрать из плейлиста',
                   onPressed: () => onRemove(t.id),
-                  icon: const Icon(Symbols.remove_sharp, weight: 300, color: WolnaColors.accent),
+                  icon: const Icon(Symbols.remove_sharp, size: 22, weight: 200, color: WolnaColors.textDim),
                 ),
-                CoverArt(albumId: t.albumId, seed: t.album, size: 48),
+                CoverArt(albumId: t.albumId, size: 40),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono(size: 15, weight: 500)),
+                      Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: rowTitleStyle),
                       const SizedBox(height: 2),
-                      Text(t.artist.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: captionStyle),
+                      Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
                     ],
                   ),
                 ),
                 ReorderableDragStartListener(
                   index: i,
-                  child: const SizedBox(width: 48, height: 48, child: Icon(Symbols.drag_handle_sharp, weight: 300, color: WolnaColors.textDim)),
+                  child: const SizedBox(width: 48, height: 48, child: Icon(Symbols.drag_handle_sharp, size: 22, weight: 200, color: WolnaColors.textDim)),
                 ),
               ],
             ),

@@ -19,7 +19,6 @@ class TrackList extends ConsumerWidget {
     return ListView.builder(
       padding: EdgeInsets.only(bottom: bottomPadding),
       itemCount: tracks.length,
-      itemExtent: 64,
       itemBuilder: (context, i) => TrackTile(
         track: tracks[i],
         index: i,

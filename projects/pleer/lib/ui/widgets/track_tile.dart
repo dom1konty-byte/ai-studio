@@ -1,16 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../models/track.dart';
 import '../../state/player.dart';
-import '../format.dart';
 import 'blink.dart';
 import 'cover_art.dart';
 import 'stagger.dart';
 import 'track_menu.dart';
 
+/// Строка трека: обложка 40, название, исполнитель. У играющего справа красная точка.
+/// Меню трека — по долгому нажатию.
 class TrackTile extends ConsumerWidget {
   const TrackTile({
     super.key,
@@ -19,7 +19,6 @@ class TrackTile extends ConsumerWidget {
     this.selected = false,
     this.showMenu = true,
     this.index,
-    this.trailing,
     this.subtitle,
   });
 
@@ -27,16 +26,13 @@ class TrackTile extends ConsumerWidget {
   final VoidCallback onTap;
   final bool selected;
 
-  /// Кнопка «⋮» справа (и долгое нажатие).
+  /// Меню по долгому нажатию.
   final bool showMenu;
 
-  /// Номер строки для ступенчатого проявления (первые 8).
+  /// Номер строки для плавного проявления (первые 8).
   final int? index;
 
-  /// Свой виджет справа вместо времени и «⋮».
-  final Widget? trailing;
-
-  /// Своя подпись вместо «ИСПОЛНИТЕЛЬ · АЛЬБОМ».
+  /// Своя подпись вместо исполнителя.
   final String? subtitle;
 
   @override
@@ -44,63 +40,33 @@ class TrackTile extends ConsumerWidget {
     final playing = selected && ref.watch(isPlayingProvider);
     final row = Semantics(
       selected: selected,
-      child: Material(
-        color: selected ? WolnaColors.surface : Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: showMenu ? () => showTrackMenu(context, track) : null,
-          splashFactory: NoSplash.splashFactory,
-          highlightColor: WolnaColors.surface,
-          child: SizedBox(
-            height: 64,
-            child: Stack(
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: showMenu ? () => showTrackMenu(context, track) : null,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: WolnaColors.surface,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
               children: [
-                if (selected) const Positioned(left: 5, top: 29, child: BlinkDot()),
-                Padding(
-                  padding: EdgeInsets.only(left: 16, right: trailing != null || showMenu ? 0 : 16),
-                  child: Row(
+                CoverArt(albumId: track.albumId, size: 40),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      CoverArt(albumId: track.albumId, seed: track.album, size: 48),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              track.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: mono(size: 15, weight: 500, color: selected ? WolnaColors.accent : WolnaColors.text),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitle ?? '${track.artist} · ${track.album}'.toUpperCase(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: captionStyle,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (trailing != null)
-                        trailing!
-                      else ...[
-                        if (selected) DotEqualizer(playing: playing) else Text(formatDuration(track.duration), style: timeStyle),
-                        if (showMenu)
-                          IconButton(
-                            tooltip: 'Меню трека',
-                            onPressed: () => showTrackMenu(context, track),
-                            icon: const Icon(Symbols.more_vert_sharp, size: 24, weight: 300),
-                          )
-                        else
-                          const SizedBox(width: 4),
-                      ],
+                      Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: rowTitleStyle),
+                      const SizedBox(height: 2),
+                      Text(subtitle ?? track.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
                     ],
                   ),
                 ),
-                const Positioned(left: 76, right: 0, bottom: 0, child: SizedBox(height: 1, child: ColoredBox(color: WolnaColors.line))),
+                if (selected) ...[
+                  const SizedBox(width: 12),
+                  Semantics(label: playing ? 'Играет' : 'Пауза', child: BlinkDot(pulse: playing)),
+                ],
               ],
             ),
           ),

@@ -9,7 +9,6 @@ import '../../state/player.dart';
 import '../../state/session.dart';
 import '../format.dart';
 import '../routes.dart';
-import '../widgets/blink.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/row_tile.dart';
@@ -23,6 +22,7 @@ import 'search_screen.dart';
 import 'settings_screen.dart';
 
 const _sections = ['ТРЕКИ', 'АЛЬБОМЫ', 'АРТИСТЫ', 'ПАПКИ'];
+const _pages = ['Музыка', 'Плейлисты', 'Избранное'];
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -31,8 +31,7 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: _sections.length, vsync: this)..addListener(_onTab);
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _section = 0;
   int _page = 0;
 
@@ -45,36 +44,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     });
   }
 
-  void _onTab() {
-    if (_tabs.index != _section) setState(() => _section = _tabs.index);
-  }
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(libraryProvider);
-    // Файл не открылся: красная точка и сообщение в снэкбаре.
+    // Файл не открылся: сообщение в снэкбаре.
     ref.listen(failedTrackProvider, (_, next) {
       final t = next.value;
       if (t == null) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const BlinkDot(),
-                const SizedBox(width: 12),
-                Expanded(child: Text('Не удалось открыть «${t.title}»')),
-              ],
-            ),
-          ),
-        );
+      showInfo(context, 'Не удалось открыть «${t.title}»');
     });
     final currentId = ref.watch(mediaItemProvider.select((m) => m.value?.extras?['trackId'] as int?));
 
@@ -88,23 +65,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                 Padding(
                   padding: const EdgeInsets.only(left: 16, right: 4),
                   child: ScreenHeader(
-                    title: 'ВОЛНА',
+                    title: 'Волна',
+                    dot: true,
+                    size: 24,
                     actions: [
-                      IconButton(
-                        tooltip: 'Поиск',
-                        onPressed: () => pushScreen<void>(context, const SearchScreen()),
-                        icon: const Icon(Symbols.search_sharp, weight: 300),
-                      ),
-                      IconButton(
-                        tooltip: 'Недавнее',
-                        onPressed: () => pushScreen<void>(context, const RecentScreen()),
-                        icon: const Icon(Symbols.history_sharp, weight: 300),
-                      ),
-                      IconButton(
-                        tooltip: 'Настройки',
-                        onPressed: () => pushScreen<void>(context, const SettingsScreen()),
-                        icon: const Icon(Symbols.settings_sharp, weight: 300),
-                      ),
+                      _HeaderIcon(Symbols.search_sharp, 'Поиск', () => pushScreen<void>(context, const SearchScreen())),
+                      _HeaderIcon(Symbols.history_sharp, 'Недавнее', () => pushScreen<void>(context, const RecentScreen())),
+                      _HeaderIcon(Symbols.settings_sharp, 'Настройки', () => pushScreen<void>(context, const SettingsScreen())),
                     ],
                   ),
                 ),
@@ -119,31 +86,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                   ),
                 ),
                 const MiniPlayer(),
-                Container(
-                  decoration: const BoxDecoration(border: Border(top: BorderSide(color: WolnaColors.line))),
-                  child: NavigationBar(
-                    selectedIndex: _page,
-                    onDestinationSelected: (i) => setState(() => _page = i),
-                    labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                    destinations: const [
-                      NavigationDestination(
-                        icon: _NavIcon(Symbols.library_music_sharp, selected: false),
-                        selectedIcon: _NavIcon(Symbols.library_music_sharp, selected: true),
-                        label: 'МУЗЫКА',
-                      ),
-                      NavigationDestination(
-                        icon: _NavIcon(Symbols.queue_music_sharp, selected: false),
-                        selectedIcon: _NavIcon(Symbols.queue_music_sharp, selected: true),
-                        label: 'ПЛЕЙЛИСТЫ',
-                      ),
-                      NavigationDestination(
-                        icon: _NavIcon(Symbols.favorite_sharp, selected: false),
-                        selectedIcon: _NavIcon(Symbols.favorite_sharp, selected: true),
-                        label: 'ИЗБРАННОЕ',
-                      ),
-                    ],
-                  ),
-                ),
+                _BottomNav(selected: _page, onSelect: (i) => setState(() => _page = i)),
               ],
             ),
           ),
@@ -155,7 +98,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   Widget _musicPage(LibraryState library, int? currentId) {
     return Column(
       children: [
-        _SectionTabs(controller: _tabs, selected: _section),
+        _SectionTabs(selected: _section, onSelect: (i) => setState(() => _section = i)),
         Expanded(child: KeyedSubtree(key: ValueKey('${library.status}-$_section'), child: _body(library, currentId))),
       ],
     );
@@ -165,17 +108,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     if (library.isScanning && library.repository.isEmpty) return const ScanSkeleton();
     if (library.status == ScanStatus.failed && library.repository.isEmpty) {
       return EmptyState(
-        message: 'НЕ ПОЛУЧИЛОСЬ ПРОЧИТАТЬ МУЗЫКУ',
-        error: true,
-        actionLabel: 'СКАНИРОВАТЬ ЗАНОВО',
+        message: 'Не получилось прочитать музыку',
+        actionLabel: 'Сканировать заново',
         onAction: ref.read(libraryProvider.notifier).scan,
       );
     }
     final repo = library.repository;
     if (repo.isEmpty) {
       return EmptyState(
-        message: 'НЕТ ТРЕКОВ',
-        actionLabel: 'СКАНИРОВАТЬ ЗАНОВО',
+        message: 'Нет треков',
+        actionLabel: 'Сканировать заново',
         onAction: ref.read(libraryProvider.notifier).scan,
       );
     }
@@ -202,7 +144,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
               onTap: (c) => openCollection(
                 c,
                 title: a.name,
-                subtitle: tracksCount(a.tracks.length).toUpperCase(),
+                subtitle: tracksCount(a.tracks.length),
                 tracks: a.tracks,
                 albumId: a.tracks.first.albumId,
               ),
@@ -214,58 +156,96 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   }
 }
 
-/// Значок нижней навигации: активный белый с красной точкой 4dp над ним.
-class _NavIcon extends StatelessWidget {
-  const _NavIcon(this.icon, {required this.selected});
+/// Тонкий серый значок в шапке.
+class _HeaderIcon extends StatelessWidget {
+  const _HeaderIcon(this.icon, this.tooltip, this.onTap);
 
   final IconData icon;
-  final bool selected;
+  final String tooltip;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    alignment: Alignment.center,
-    children: [
-      Icon(icon, weight: 300, color: selected ? WolnaColors.text : WolnaColors.textDim),
-      if (selected) const Positioned(top: -6, child: BlinkDot(size: 4)),
-    ],
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onTap,
+    icon: Icon(icon, size: 22, weight: 200, color: WolnaColors.textDim),
   );
 }
 
-/// Вкладки разделов: активная белая с красной точкой слева, остальные серые; под рядом линия 1px.
-class _SectionTabs extends StatelessWidget {
-  const _SectionTabs({required this.controller, required this.selected});
+/// Нижняя навигация: только текст, активный белый.
+class _BottomNav extends StatelessWidget {
+  const _BottomNav({required this.selected, required this.onSelect});
 
-  final TabController controller;
   final int selected;
+  final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return TabBar(
-      controller: controller,
-      isScrollable: true,
-      tabAlignment: TabAlignment.start,
-      padding: const EdgeInsets.only(left: 8),
-      labelPadding: const EdgeInsets.symmetric(horizontal: 8),
-      indicatorColor: Colors.transparent,
-      indicator: const BoxDecoration(),
-      dividerColor: WolnaColors.line,
-      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-      splashFactory: NoSplash.splashFactory,
-      tabs: [
-        for (var i = 0; i < _sections.length; i++)
-          Tab(
-            height: 48,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(width: 6, child: i == selected ? const BlinkDot() : null),
-                const SizedBox(width: 6),
-                Text(_sections[i], style: buttonStyle(color: i == selected ? WolnaColors.text : WolnaColors.textDim)),
-              ],
+    return Row(
+      children: [
+        for (var i = 0; i < _pages.length; i++)
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: i == selected,
+              child: InkWell(
+                onTap: () => onSelect(i),
+                splashFactory: NoSplash.splashFactory,
+                highlightColor: Colors.transparent,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Center(
+                    child: Text(
+                      _pages[i],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: txt(size: 13, weight: 500, color: i == selected ? WolnaColors.text : WolnaColors.textFaint),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Вкладки разделов: текст 12 с разрядкой, активная белая, остальные #666. Без подчёркиваний и плашек.
+class _SectionTabs extends StatelessWidget {
+  const _SectionTabs({required this.selected, required this.onSelect});
+
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          for (var i = 0; i < _sections.length; i++)
+            Semantics(
+              button: true,
+              selected: i == selected,
+              child: InkWell(
+                onTap: () => onSelect(i),
+                splashFactory: NoSplash.splashFactory,
+                highlightColor: Colors.transparent,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Center(
+                      child: Text(_sections[i], style: labelStyle(color: i == selected ? WolnaColors.text : WolnaColors.textFaint)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -281,7 +261,6 @@ class _TracksList extends ConsumerWidget {
     final tracks = repo.tracks;
     return ListView.builder(
       itemCount: tracks.length,
-      itemExtent: 64,
       itemBuilder: (context, i) => TrackTile(
         track: tracks[i],
         index: i,
@@ -301,7 +280,7 @@ class _CardData {
   final void Function(BuildContext) onTap;
 }
 
-/// Сетка 2 колонки: обложка-квадрат, ниже название 13 caps и «N ТРЕКОВ».
+/// Сетка 2 колонки: обложка-квадрат, ниже название и «N треков». Высота подписи зависит от размера шрифта.
 class _CardsGrid extends StatelessWidget {
   const _CardsGrid({required this.cards});
 
@@ -309,6 +288,8 @@ class _CardsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final captionHeight = 8 + scaler.scale(14) * 1.4 + scaler.scale(11) * 1.4 + 2;
     return LayoutBuilder(
       builder: (context, c) {
         const pad = 16.0;
@@ -320,7 +301,7 @@ class _CardsGrid extends StatelessWidget {
             crossAxisCount: 2,
             mainAxisSpacing: gap,
             crossAxisSpacing: gap,
-            mainAxisExtent: cell + 60,
+            mainAxisExtent: cell + captionHeight,
           ),
           itemCount: cards.length,
           itemBuilder: (context, i) => _Card(data: cards[i], size: cell),
@@ -345,15 +326,10 @@ class _Card extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CoverArt(albumId: data.albumId, seed: data.title, size: size, cacheWidth: 360),
+          CoverArt(albumId: data.albumId, size: size),
           const SizedBox(height: 8),
-          Text(
-            data.title.toUpperCase(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: mono(size: 13, weight: 500, letterSpacing: 13 * 0.04),
-          ),
-          Text(tracksCount(data.count).toUpperCase(), style: captionStyle),
+          Text(data.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: rowTitleStyle),
+          Text(tracksCount(data.count), maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
         ],
       ),
     );
@@ -370,17 +346,12 @@ class _FoldersList extends StatelessWidget {
     final folders = repo.folders;
     return ListView.builder(
       itemCount: folders.length,
-      itemExtent: 64,
       itemBuilder: (context, i) {
         final f = folders[i];
         return RowTile(
-          leading: const SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(Symbols.folder_sharp, size: 28, weight: 300, color: WolnaColors.textDim),
-          ),
+          leading: const CoverPlaceholder(size: 40, icon: Symbols.folder_sharp),
           title: f.name,
-          subtitle: '${f.path} · ${tracksCount(f.tracks.length)}'.toUpperCase(),
+          subtitle: '${f.path} · ${tracksCount(f.tracks.length)}',
           onTap: () => openCollection(context, title: f.name, subtitle: f.path, tracks: f.tracks, albumId: null),
         );
       },

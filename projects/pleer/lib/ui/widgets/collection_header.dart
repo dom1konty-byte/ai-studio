@@ -2,22 +2,21 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
-import 'dot_text.dart';
 
-/// Шапка альбома, артиста, папки и плейлиста: обложка слева, название точками справа.
+/// Шапка альбома, артиста, папки и плейлиста: обложка слева, название и подписи справа.
+/// Высота не зафиксирована: растёт вместе с текстом.
 class CollectionHeader extends StatelessWidget {
-  const CollectionHeader({super.key, required this.cover, required this.title, required this.lines, this.actions = const []});
+  const CollectionHeader({super.key, required this.cover, required this.title, required this.lines});
 
   final Widget Function(double size) cover;
   final String title;
   final List<String> lines;
-  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
-        final size = (c.maxWidth - 32) * 0.45 < 160 ? (c.maxWidth - 32) * 0.45 : 160.0;
+        final size = ((c.maxWidth - 48) * 0.4).clamp(80.0, 140.0);
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
@@ -26,17 +25,13 @@ class CollectionHeader extends StatelessWidget {
               cover(size),
               const SizedBox(width: 16),
               Expanded(
-                child: SizedBox(
-                  height: size,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DotMatrixText(title, pitch: 24 / 7, maxLines: 3, typewriter: true),
-                      const Spacer(),
-                      for (final l in lines)
-                        Text(l.toUpperCase(), maxLines: 2, overflow: TextOverflow.ellipsis, style: captionStyle),
-                    ],
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: titleStyle),
+                    const SizedBox(height: 8),
+                    for (final l in lines) Text(l, maxLines: 2, overflow: TextOverflow.ellipsis, style: dimStyle),
+                  ],
                 ),
               ),
             ],
@@ -61,7 +56,7 @@ class BackBar extends StatelessWidget {
         IconButton(
           tooltip: 'Назад',
           onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(Symbols.arrow_back_sharp, weight: 300),
+          icon: const Icon(Symbols.arrow_back_sharp, weight: 200, size: 22),
         ),
         const Spacer(),
         ...actions,

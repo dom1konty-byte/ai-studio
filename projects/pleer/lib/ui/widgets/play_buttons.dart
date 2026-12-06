@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/track.dart';
 import '../../state/player.dart';
 
-/// Кнопки «ИГРАТЬ» и «ПЕРЕМЕШАТЬ» над списком.
+/// «Играть» (белая заливка) и «Перемешать» (текст) над списком.
 class PlayButtons extends ConsumerWidget {
   const PlayButtons({super.key, required this.tracks});
 
@@ -16,22 +16,31 @@ class PlayButtons extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final handler = ref.read(audioHandlerProvider);
     final enabled = tracks.isNotEmpty;
-    return Row(
-      children: [
-        Expanded(
-          child: FilledButton(
-            onPressed: enabled ? () => handler.playTracks(tracks, index: 0, shuffle: false) : null,
-            child: const Text('ИГРАТЬ'),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          FilledButton(
+            onPressed: enabled
+                ? () => handler.playTracks(tracks, index: 0, shuffle: false)
+                : null,
+            child: const Text('Играть'),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: OutlinedButton(
-            onPressed: enabled ? () => handler.playTracks(tracks, index: math.Random().nextInt(tracks.length), shuffle: true) : null,
-            child: const FittedBox(fit: BoxFit.scaleDown, child: Text('ПЕРЕМЕШАТЬ')),
+          TextButton(
+            onPressed: enabled
+                ? () => handler.playTracks(
+                    tracks,
+                    index: math.Random().nextInt(tracks.length),
+                    shuffle: true,
+                  )
+                : null,
+            child: const Text('Перемешать'),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

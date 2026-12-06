@@ -24,7 +24,7 @@ Future<void> openCollection(
   );
 }
 
-/// Содержимое альбома, исполнителя или папки: шапка, «ИГРАТЬ», «ПЕРЕМЕШАТЬ», список.
+/// Содержимое альбома, исполнителя или папки: шапка, «Играть», «Перемешать», список.
 class CollectionScreen extends ConsumerWidget {
   const CollectionScreen({
     super.key,
@@ -50,12 +50,12 @@ class CollectionScreen extends ConsumerWidget {
               children: [
                 const BackBar(),
                 CollectionHeader(
-                  cover: (size) => CoverArt(albumId: albumId, seed: title, size: size, cacheWidth: 480),
+                  cover: (size) => CoverArt(albumId: albumId, size: size),
                   title: title,
                   lines: [subtitle, '${tracksCount(tracks.length)} · ${formatDuration(sumDuration(tracks))}'],
                 ),
                 Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   child: PlayButtons(tracks: tracks),
                 ),
                 Expanded(child: TrackList(tracks: tracks)),

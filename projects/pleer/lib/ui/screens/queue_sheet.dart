@@ -5,7 +5,6 @@ import '../../app/theme.dart';
 import '../../models/track.dart';
 import '../../state/player.dart';
 import '../routes.dart';
-import '../widgets/blink.dart';
 import '../widgets/track_tile.dart';
 
 /// Очередь: шторка снизу на 85% высоты.
@@ -42,7 +41,7 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
             padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
             child: Row(
               children: [
-                Text('ДАЛЬШЕ', style: mono(size: 16, weight: 500, letterSpacing: 16 * 0.08)),
+                Text('Дальше', style: titleStyle),
                 const SizedBox(width: 12),
                 Text('${_items.length}', style: dimStyle),
                 const Spacer(),
@@ -54,15 +53,14 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
                           handler.clearUpcoming();
                         }
                       : null,
-                  child: const Text('ОЧИСТИТЬ'),
+                  child: const Text('Очистить'),
                 ),
               ],
             ),
           ),
-          const Divider(),
           Expanded(
             child: _items.isEmpty
-                ? Center(child: Text('ОЧЕРЕДЬ ПУСТА', style: mono(size: 13, weight: 500, letterSpacing: 13 * 0.08, color: WolnaColors.textDim)))
+                ? Center(child: Text('Очередь пуста', style: txt(size: 14, color: WolnaColors.textDim)))
                 : ListView.builder(
                     controller: scroll,
                     itemCount: _items.length,
@@ -73,7 +71,6 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
                         track: m,
                         selected: playing,
                         showMenu: false,
-                        subtitle: m.artist.toUpperCase(),
                         onTap: () => handler.skipToQueueItem(i),
                       );
                       if (playing) return KeyedSubtree(key: ValueKey(m.id), child: row);
@@ -97,7 +94,7 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
   }
 }
 
-/// Подсказка под строкой при свайпе: красная точка и «УБРАТЬ».
+/// Подсказка под строкой при свайпе: «Убрать».
 class _RemoveHint extends StatelessWidget {
   const _RemoveHint(this.alignment);
 
@@ -108,13 +105,6 @@ class _RemoveHint extends StatelessWidget {
     alignment: alignment,
     padding: const EdgeInsets.symmetric(horizontal: 24),
     color: WolnaColors.bg,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const BlinkDot(),
-        const SizedBox(width: 8),
-        Text('УБРАТЬ', style: buttonStyle(color: WolnaColors.accent)),
-      ],
-    ),
+    child: Text('Убрать', style: txt(size: 14, color: WolnaColors.textDim)),
   );
 }

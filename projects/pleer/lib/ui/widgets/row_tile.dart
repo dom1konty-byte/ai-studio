@@ -2,50 +2,41 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 
-/// Строка списка 64dp: значок или обложка слева, название и подпись, разделитель 1px.
+/// Строка списка: значок или обложка 40 слева, название и подпись. Без разделителей.
 class RowTile extends StatelessWidget {
-  const RowTile({super.key, required this.leading, required this.title, required this.subtitle, required this.onTap, this.trailing});
+  const RowTile({super.key, required this.leading, required this.title, required this.subtitle, required this.onTap, this.onLongPress});
 
   final Widget leading;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  final Widget? trailing;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        splashFactory: NoSplash.splashFactory,
-        highlightColor: WolnaColors.surface,
-        child: SizedBox(
-          height: 64,
-          child: Stack(
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: WolnaColors.surface,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 16, right: 4),
-                child: Row(
+              leading,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    leading,
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono(size: 15, weight: 500)),
-                          const SizedBox(height: 2),
-                          Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: captionStyle),
-                        ],
-                      ),
-                    ),
-                    ?trailing,
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: rowTitleStyle),
+                    const SizedBox(height: 2),
+                    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
                   ],
                 ),
               ),
-              const Positioned(left: 76, right: 0, bottom: 0, child: SizedBox(height: 1, child: ColoredBox(color: WolnaColors.line))),
             ],
           ),
         ),

@@ -18,8 +18,11 @@ class WolnaApp extends StatelessWidget {
       theme: buildTheme(),
       themeMode: ThemeMode.dark,
       darkTheme: buildTheme(),
-      // Один общий тикер для мигающих точек.
-      builder: (context, child) => BlinkScope(child: child ?? const SizedBox.shrink()),
+      // Один общий тикер для мягко мигающих точек.
+      builder: (context, child) => BlinkScope(
+        // Крупный системный шрифт растёт не больше чем на 30%: вёрстка не ломается.
+        child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child ?? const SizedBox.shrink()),
+      ),
       home: const _RootGate(),
     );
   }

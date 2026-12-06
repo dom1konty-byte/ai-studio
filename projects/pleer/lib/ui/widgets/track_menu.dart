@@ -9,7 +9,7 @@ import '../../state/player.dart';
 import '../../state/playlists.dart';
 import '../routes.dart';
 
-/// Меню трека «⋮»: в плейлист, играть следующим, избранное.
+/// Меню трека (долгое нажатие): в плейлист, играть следующим, избранное.
 Future<void> showTrackMenu(BuildContext context, Track track) {
   return showAppSheet<void>(context, (sheet) => _TrackMenu(track: track, parent: context));
 }
@@ -35,19 +35,19 @@ class _TrackMenu extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono(size: 15, weight: 500)),
+                  child: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle),
                 ),
               ),
-              _item(Symbols.playlist_add_sharp, 'ДОБАВИТЬ В ПЛЕЙЛИСТ', () {
+              _item(Symbols.playlist_add_sharp, 'Добавить в плейлист', () {
                 Navigator.of(context).pop();
                 if (parent.mounted) showPlaylistPicker(parent, track);
               }),
-              _item(Symbols.queue_play_next_sharp, 'ИГРАТЬ СЛЕДУЮЩИМ', () {
+              _item(Symbols.queue_play_next_sharp, 'Играть следующим', () {
                 Navigator.of(context).pop();
                 ref.read(audioHandlerProvider).playNext(track);
                 if (parent.mounted) showInfo(parent, 'Будет следующим');
               }),
-              _item(Symbols.favorite_sharp, fav ? 'УБРАТЬ ИЗ ИЗБРАННОГО' : 'В ИЗБРАННОЕ', () {
+              _item(Symbols.favorite_sharp, fav ? 'Убрать из избранного' : 'В избранное', () {
                 ref.read(favoritesProvider.notifier).toggle(track.id);
                 Navigator.of(context).pop();
               }, fill: fav),
@@ -61,7 +61,7 @@ class _TrackMenu extends ConsumerWidget {
 
   Widget _item(IconData icon, String label, VoidCallback onTap, {bool fill = false}) => ListTile(
         minTileHeight: 48,
-        leading: Icon(icon, weight: 300, fill: fill ? 1 : 0),
+        leading: Icon(icon, size: 22, weight: 200, fill: fill ? 1 : 0),
         title: Text(label),
         onTap: onTap,
       );
@@ -96,16 +96,16 @@ class _PlaylistPicker extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('ДОБАВИТЬ В ПЛЕЙЛИСТ', style: mono(size: 13, weight: 500, letterSpacing: 13 * 0.08, color: WolnaColors.textDim)),
+                    child: Text('Добавить в плейлист', style: titleStyle),
                   ),
                 ),
                 ListTile(
                   minTileHeight: 48,
-                  leading: const Icon(Symbols.add_sharp, weight: 300),
-                  title: const Text('НОВЫЙ ПЛЕЙЛИСТ'),
+                  leading: const Icon(Symbols.add_sharp, size: 22, weight: 200),
+                  title: const Text('Новый плейлист'),
                   onTap: () async {
                     Navigator.of(context).pop();
-                    final name = await promptName(parent, title: 'НОВЫЙ ПЛЕЙЛИСТ', action: 'Создать');
+                    final name = await promptName(parent, title: 'Новый плейлист', action: 'Создать');
                     if (name == null) return;
                     final p = controller.create(name);
                     controller.addTrack(p.id, track.id);
@@ -120,7 +120,7 @@ class _PlaylistPicker extends ConsumerWidget {
                       final p = playlists[i];
                       return ListTile(
                         minTileHeight: 48,
-                        leading: const Icon(Symbols.queue_music_sharp, weight: 300),
+                        leading: const Icon(Symbols.queue_music_sharp, size: 22, weight: 200),
                         title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                         onTap: () {
                           final added = controller.addTrack(p.id, track.id);

@@ -1,10 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../state/player.dart';
 
-/// Один общий «тикер» для всех мигающих точек (красная точка вкладки, эквалайзер, скан).
+/// Один общий «тикер» для всех мягко мигающих точек.
 /// Остановлен, когда выключен выключатель «Анимации» или приложение свёрнуто.
 class BlinkScope extends ConsumerStatefulWidget {
   const BlinkScope({super.key, required this.child});
@@ -67,76 +69,34 @@ class _BlinkInherited extends InheritedWidget {
   bool updateShouldNotify(_BlinkInherited old) => animation != old.animation;
 }
 
-/// Красная точка: мигает ступенчато (видна 75% цикла).
+/// Красная точка: мягко «дышит» (прозрачность 100% → 35% → 100%).
+/// На паузе ([pulse] = false) просто горит.
 class BlinkDot extends StatelessWidget {
-  const BlinkDot({super.key, this.size = 6, this.color = WolnaColors.accent});
+  const BlinkDot({super.key, this.size = 6, this.color = WolnaColors.accent, this.pulse = true});
 
   final double size;
   final Color color;
+  final bool pulse;
 
   @override
   Widget build(BuildContext context) {
     final t = BlinkScope.of(context);
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: t,
-        builder: (context, _) => SizedBox(
-          width: size,
-          height: size,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: t.value < 0.75 ? color : color.withValues(alpha: 0.2),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Играющий трек: три красные точки мигают по очереди, на паузе три серые.
-class DotEqualizer extends StatelessWidget {
-  const DotEqualizer({super.key, required this.playing});
-
-  final bool playing;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = BlinkScope.of(context);
-    return Semantics(
-      label: playing ? 'Играет' : 'Пауза',
-      excludeSemantics: true,
+    return ExcludeSemantics(
       child: RepaintBoundary(
         child: AnimatedBuilder(
           animation: t,
-          builder: (context, _) => CustomPaint(
-            size: const Size(16, 4),
-            painter: _EqPainter(playing ? (t.value * 3).floor().clamp(0, 2) : -1),
-          ),
+          builder: (context, _) {
+            final k = pulse ? 0.5 + 0.5 * math.cos(t.value * 2 * math.pi) : 1.0;
+            return SizedBox(
+              width: size,
+              height: size,
+              child: DecoratedBox(
+                decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.35 + 0.65 * k)),
+              ),
+            );
+          },
         ),
       ),
     );
   }
-}
-
-class _EqPainter extends CustomPainter {
-  _EqPainter(this.active);
-
-  final int active;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (var i = 0; i < 3; i++) {
-      final Color c = active < 0
-          ? WolnaColors.dotOff
-          : i == active
-              ? WolnaColors.accent
-              : WolnaColors.accent.withValues(alpha: 0.3);
-      canvas.drawCircle(Offset(2 + i * 6.0, 2), 2, Paint()..color = c);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_EqPainter old) => old.active != active;
 }

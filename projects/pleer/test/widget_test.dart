@@ -8,13 +8,9 @@ import 'package:pleer/state/library.dart';
 import 'package:pleer/state/permission.dart';
 import 'package:pleer/state/player.dart';
 import 'package:pleer/storage/prefs.dart';
-import 'package:pleer/ui/widgets/dot_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fakes.dart';
-
-/// Точечный заголовок (DotMatrixText) с нужным текстом.
-Finder findDot(String text) => find.byWidgetPredicate((w) => w is DotMatrixText && w.text == text);
 
 Widget buildApp({
   required FakePermissionService permission,
@@ -53,15 +49,15 @@ void main() {
     await tester.pumpWidget(buildApp(permission: permission, scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
 
-    expect(find.text('БЕЗ ДОСТУПА ВОЛНА НЕ НАЙДЁТ МУЗЫКУ'), findsOneWidget);
-    expect(find.text('ПОПРОБОВАТЬ СНОВА'), findsOneWidget);
-    expect(find.text('ОТКРЫТЬ НАСТРОЙКИ'), findsOneWidget);
+    expect(find.text('Без доступа Волна не найдёт музыку'), findsOneWidget);
+    expect(find.text('Попробовать снова'), findsOneWidget);
+    expect(find.text('Открыть настройки'), findsOneWidget);
 
-    await tester.tap(find.text('ПОПРОБОВАТЬ СНОВА'));
+    await tester.tap(find.text('Попробовать снова'));
     await tester.pumpAndSettle();
 
     expect(permission.requests, 1);
-    expect(findDot('ВОЛНА'), findsOneWidget);
+    expect(find.text('Волна'), findsOneWidget);
     expect(find.text('Первая песня'), findsOneWidget);
     expect(find.text('Вторая песня'), findsOneWidget);
   });
@@ -73,7 +69,7 @@ void main() {
     await tester.pumpWidget(buildApp(permission: permission, scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
     expect(scanner.scans, 0);
-    await tester.tap(find.text('ПОПРОБОВАТЬ СНОВА'));
+    await tester.tap(find.text('Попробовать снова'));
     await tester.pumpAndSettle();
     expect(scanner.scans, 1);
   });
@@ -83,7 +79,7 @@ void main() {
     await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler, prefs: prefs));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('СКАНИРУЮ…'), findsOneWidget);
+    expect(find.text('Сканирую…'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.text('Песня'), findsOneWidget);
@@ -93,9 +89,9 @@ void main() {
     final scanner = FakeScanner([]);
     await tester.pumpWidget(buildApp(permission: FakePermissionService(AccessStatus.granted), scanner: scanner, handler: handler, prefs: prefs));
     await tester.pumpAndSettle();
-    expect(find.text('НЕТ ТРЕКОВ'), findsOneWidget);
+    expect(find.text('Нет треков'), findsOneWidget);
     scanner.tracks = [makeTrack(1, title: 'Нашлась')];
-    await tester.tap(find.text('СКАНИРОВАТЬ ЗАНОВО'));
+    await tester.tap(find.text('Сканировать заново'));
     await tester.pumpAndSettle();
     expect(find.text('Нашлась'), findsOneWidget);
     expect(scanner.scans, 2);
@@ -110,12 +106,12 @@ void main() {
 
     await tester.tap(find.text('АЛЬБОМЫ'));
     await tester.pumpAndSettle();
-    expect(find.text('САД'), findsOneWidget);
+    expect(find.text('Сад'), findsOneWidget);
 
     await tester.tap(find.text('АРТИСТЫ'));
     await tester.pumpAndSettle();
-    expect(find.text('НИКА'), findsOneWidget);
-    expect(find.text('1 ТРЕК'), findsOneWidget);
+    expect(find.text('Ника'), findsOneWidget);
+    expect(find.text('1 трек'), findsOneWidget);
 
     await tester.tap(find.text('ПАПКИ'));
     await tester.pumpAndSettle();
@@ -132,17 +128,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(engine.currentId, 2);
     expect(engine.playing, isTrue);
-    // название в списке (текст) и в мини-плеере (точки)
-    expect(find.text('Песня Б'), findsOneWidget);
-    expect(findDot('Песня Б'), findsOneWidget);
+    // название в списке и в мини-плеере
+    expect(find.text('Песня Б'), findsNWidgets(2));
 
     await tester.tap(find.byType(AnimatedIcon).first);
     await tester.pump();
     expect(engine.playing, isFalse);
 
-    await tester.tap(findDot('Песня Б'));
+    await tester.tap(find.text('Песня Б').last);
     await tester.pumpAndSettle();
-    expect(find.text('ИГРАЕТ СЕЙЧАС'), findsOneWidget);
+    expect(find.byIcon(Symbols.expand_more_sharp), findsOneWidget);
     expect(find.byIcon(Symbols.skip_previous_sharp), findsOneWidget);
 
     await tester.tap(find.byIcon(Symbols.skip_previous_sharp));
@@ -152,6 +147,6 @@ void main() {
 
     await tester.tap(find.byIcon(Symbols.expand_more_sharp));
     await tester.pumpAndSettle();
-    expect(find.text('ИГРАЕТ СЕЙЧАС'), findsNothing);
+    expect(find.byIcon(Symbols.expand_more_sharp), findsNothing);
   });
 }
