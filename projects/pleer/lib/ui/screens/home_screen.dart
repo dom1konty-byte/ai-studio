@@ -24,7 +24,7 @@ import 'playlists_view.dart';
 import 'recent_screen.dart';
 import 'settings_screen.dart';
 
-const _sections = ['Треки', 'Альбомы', 'Исполнители', 'Папки'];
+const _sections = ['Треки', 'Альбомы', 'Артисты', 'Папки'];
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});

@@ -108,7 +108,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Сад'), findsOneWidget);
 
-    await tester.tap(find.text('Исполнители'));
+    await tester.tap(find.text('Артисты'));
     await tester.pumpAndSettle();
     expect(find.text('Ника'), findsOneWidget);
     expect(find.text('1 трек'), findsOneWidget);

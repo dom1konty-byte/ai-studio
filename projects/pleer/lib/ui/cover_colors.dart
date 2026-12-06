@@ -13,8 +13,8 @@ int stableHash(String s) {
 (Color, Color) placeholderColors(String seed) {
   final hue = (stableHash(seed) % 360).toDouble();
   return (
-    HSLColor.fromAHSL(1, hue, 0.45, 0.38).toColor(),
-    HSLColor.fromAHSL(1, hue, 0.45, 0.22).toColor(),
+    HSLColor.fromAHSL(1, hue, 0.55, 0.50).toColor(),
+    HSLColor.fromAHSL(1, (hue + 50) % 360, 0.50, 0.24).toColor(),
   );
 }
 
