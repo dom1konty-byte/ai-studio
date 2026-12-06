@@ -66,12 +66,15 @@ void main() {
     expect(find.text('79°C'), findsOneWidget);
     expect(find.text('20,4 из 32 ГБ'), findsOneWidget);
     expect(find.text('ДИСК C:'), findsOneWidget);
-    expect(find.text('18,4 Мбит/с ↓'), findsOneWidget);
-    expect(find.text('2,1 Мбит/с ↑'), findsOneWidget);
+    expect(find.text('18,4'), findsOneWidget);
+    expect(find.text('2,1 Мбит/с '), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_downward), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
     // управление и строка состояния
     expect(find.text('Блок'), findsOneWidget);
     expect(find.text('Выкл'), findsOneWidget);
-    expect(find.text('Колонки ⇄'), findsOneWidget);
+    expect(find.text('Колонки'), findsOneWidget);
+    expect(find.byIcon(Icons.swap_horiz), findsOneWidget);
     expect(find.text('Телефон 87%'), findsOneWidget);
     expect(find.byIcon(Icons.bolt), findsOneWidget);
     expect(find.text('DAMIR-PC · на связи'), findsOneWidget);
@@ -456,7 +459,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     final t = net.last;
-    expect(t.sent.single, {'t': 'pair', 'pin': '123456', 'device': 'Телефон'});
+    expect(t.sent.single, {'t': 'pair', 'pin': '123456', 'device': 'Телефон', 'cb': pairBinding('123456', 'abc123')});
     t.say({'t': 'paired', 'token': 'new-token'});
     await tester.pump();
     await tester.pump();
@@ -512,6 +515,41 @@ void main() {
     expect(disc.searches, 2);
   });
 
+  testWidgets('сертификат ПК изменился: «Подключите телефон заново», без «Повторить»', (tester) async {
+    _phone(tester);
+    final net = FakeNet()..cert = 'новый-сертификат';
+    await tester.pumpWidget(App(services: await makeServices(net: net)));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Сертификат ПК изменился'), findsOneWidget);
+    expect(find.textContaining('Подключите телефон заново'), findsOneWidget);
+    expect(find.text('Повторить'), findsNothing);
+    expect(find.text('Сменить ПК'), findsOneWidget);
+    expect(net.calls.length, 1, reason: 'вечного цикла попыток нет');
+  });
+
+  testWidgets('громкость: ползунок сразу показывает отправленное, mute — иконка вместо «×»', (tester) async {
+    _phone(tester);
+    final net = FakeNet();
+    await tester.pumpWidget(App(services: await makeServices(net: net)));
+    await tester.pump();
+    await tester.pump();
+    net.last.say(helloMsg());
+    net.last.say(catalogMsg());
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('62'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.volume_up_outlined));
+    await tester.pump();
+    expect(net.last.lastCmd('volume_mute')!['args'], {'muted': true});
+    expect(find.byIcon(Icons.volume_off_outlined), findsNWidgets(2), reason: 'кнопка и значок вместо числа');
+    expect(find.text('×'), findsNothing);
+    net.last.say({'t': 'audio', 'volume': 62, 'muted': true, 'current': 'd1', 'devices': []});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byIcon(Icons.volume_off_outlined), findsNWidgets(2));
+  });
+
   testWidgets('экран подключения не переполняется на 740×360', (tester) async {
     _phone(tester);
     final services = await makeServices(store: MemoryPcStore());
@@ -524,7 +562,7 @@ void main() {
     _phone(tester);
     final net = FakeNet();
     final conn = PcConnection(pc: testPc, factory: net.connect, deviceName: 'T')..start();
-    final ctl = PanelController(connection: conn, pcName: 'ОЧЕНЬ-ДЛИННОЕ-ИМЯ-КОМПЬЮТЕРА');
+    final ctl = PanelController(connection: conn);
     addTearDown(() {
       ctl.dispose();
       conn.dispose();

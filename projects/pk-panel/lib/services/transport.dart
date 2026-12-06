@@ -21,6 +21,13 @@ typedef TransportFactory = Future<PanelTransport> Function(String host, int port
 
 String certFingerprint(List<int> der) => sha256.convert(der).toString();
 
+/// Сертификат ПК не совпал с запомненным отпечатком (ПК переустановлен или это не он).
+class CertMismatchException implements Exception {
+  const CertMismatchException();
+  @override
+  String toString() => 'CertMismatchException';
+}
+
 class WsTransport implements PanelTransport {
   WsTransport._(this._ws, this.certSha256);
 
@@ -31,20 +38,25 @@ class WsTransport implements PanelTransport {
 
   static Future<PanelTransport> connect(String host, int port, {String? pinnedSha256}) async {
     String? seen;
+    var mismatch = false;
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 5)
       // Сертификат самоподписанный: доверяем только совпавшему отпечатку (при сопряжении запоминаем его).
       ..badCertificateCallback = (cert, h, p) {
         final fp = certFingerprint(cert.der);
         seen = fp;
-        return pinnedSha256 == null || fp == pinnedSha256;
+        final ok = pinnedSha256 == null || fp == pinnedSha256;
+        if (!ok) mismatch = true;
+        return ok;
       };
     try {
       final ws = await WebSocket.connect('wss://$host:$port/ws', customClient: client).timeout(const Duration(seconds: 8));
       ws.pingInterval = const Duration(seconds: 5);
+      client.close(); // клиент больше не нужен: открытое соединение живёт само
       return WsTransport._(ws, seen);
     } catch (_) {
       client.close(force: true);
+      if (mismatch) throw const CertMismatchException();
       rethrow;
     }
   }

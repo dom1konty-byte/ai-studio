@@ -63,36 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _editCity() async {
-    final ctl = TextEditingController(text: widget.settings.city);
-    final city = await showDialog<String>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: C.tile,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Город для погоды', style: TextStyle(fontSize: 20, color: C.text)),
-                const SizedBox(height: 8),
-                TextField(controller: ctl, autofocus: true, textInputAction: TextInputAction.done, onSubmitted: (v) => Navigator.pop(ctx, v)),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: SizedBox(height: 48, child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')))),
-                    const SizedBox(width: 8),
-                    Expanded(child: SizedBox(height: 48, child: FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Сохранить')))),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    final city = await showDialog<String>(context: context, builder: (_) => _CityDialog(initial: widget.settings.city));
     if (city != null) await widget.settings.setCity(city);
   }
 
@@ -214,6 +185,56 @@ class _Row extends StatelessWidget {
           ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
+      ),
+    );
+  }
+}
+
+/// Диалог города: сам владеет полем ввода и освобождает его при закрытии.
+class _CityDialog extends StatefulWidget {
+  const _CityDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_CityDialog> createState() => _CityDialogState();
+}
+
+class _CityDialogState extends State<_CityDialog> {
+  late final TextEditingController _ctl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: C.tile,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Город для погоды', style: TextStyle(fontSize: 20, color: C.text)),
+              const SizedBox(height: 8),
+              TextField(controller: _ctl, autofocus: true, textInputAction: TextInputAction.done, onSubmitted: (v) => Navigator.pop(context, v)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: SizedBox(height: 48, child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')))),
+                  const SizedBox(width: 8),
+                  Expanded(child: SizedBox(height: 48, child: FilledButton(onPressed: () => Navigator.pop(context, _ctl.text), child: const Text('Сохранить')))),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

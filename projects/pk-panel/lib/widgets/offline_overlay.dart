@@ -5,10 +5,11 @@ import '../theme.dart';
 
 /// Серая панель с плашкой по центру: «Нет связи с <ПК>» + «Повторить» и «Сменить ПК».
 class OfflineOverlay extends StatelessWidget {
-  const OfflineOverlay({super.key, required this.pcName, required this.link, required this.onRetry, required this.onChangePc});
+  const OfflineOverlay({super.key, required this.pcName, required this.link, this.problem, required this.onRetry, required this.onChangePc});
 
   final String pcName;
   final LinkStatus link;
+  final LinkProblem? problem;
   final VoidCallback onRetry;
   final VoidCallback onChangePc;
 
@@ -26,7 +27,12 @@ class OfflineOverlay extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                unauthorized ? '$pcName не узнал это устройство' : 'Нет связи с $pcName',
+                switch (problem) {
+                  _ when !unauthorized => 'Нет связи с $pcName',
+                  LinkProblem.certificate => 'Сертификат ПК изменился',
+                  LinkProblem.protocol => 'Версии не совпадают',
+                  _ => '$pcName не узнал это устройство',
+                },
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -34,7 +40,12 @@ class OfflineOverlay extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                unauthorized ? 'Подключите телефон заново: PIN в значке агента у часов' : 'Проверьте, что ПК включён и в той же сети Wi-Fi',
+                switch (problem) {
+                  _ when !unauthorized => 'Проверьте, что ПК включён и в той же сети Wi-Fi',
+                  LinkProblem.certificate => 'Подключите телефон заново: PIN в значке агента у часов',
+                  LinkProblem.protocol => 'Обновите приложение или агент на ПК',
+                  _ => 'Подключите телефон заново: PIN в значке агента у часов',
+                },
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

@@ -5,7 +5,14 @@ import '../models/pc.dart';
 import 'protocol.dart';
 import 'transport.dart';
 
-enum PairFailure { badPin, rejected, network }
+enum PairFailure {
+  badPin,
+  rejected,
+  network,
+
+  /// Канал закрыт без ответа агента.
+  noReply,
+}
 
 class PairException implements Exception {
   const PairException(this.failure, [this.detail = '']);
@@ -44,6 +51,10 @@ Future<PairedPc> pairWithPc({
       final m = parseServerMessage(text);
       switch (m) {
         case HelloMsg():
+          if (m.proto != supportedProto) {
+            if (!done.isCompleted) done.completeError(const PairException(PairFailure.rejected, 'proto'));
+            return;
+          }
           if (m.name.isNotEmpty) hello = m.name;
         case PairedMsg():
           if (!done.isCompleted) {
@@ -68,11 +79,11 @@ Future<PairedPc> pairWithPc({
       if (!done.isCompleted) done.completeError(const PairException(PairFailure.network));
     },
     onDone: () {
-      if (!done.isCompleted) done.completeError(const PairException(PairFailure.badPin, 'closed'));
+      if (!done.isCompleted) done.completeError(const PairException(PairFailure.noReply, 'closed'));
     },
   );
   try {
-    t.send(pairMessage(pin: pin, device: deviceName));
+    t.send(pairMessage(pin: pin, device: deviceName, certSha256: fp));
     return await done.future.timeout(timeout, onTimeout: () => throw const PairException(PairFailure.network, 'timeout'));
   } finally {
     unawaited(sub.cancel());

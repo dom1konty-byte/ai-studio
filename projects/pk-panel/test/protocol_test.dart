@@ -41,10 +41,18 @@ void main() {
       expect(jsonEncode(m).contains('SECRET'), isFalse);
     });
 
+    test('audio: разбор громкости, mute, устройства и списка', () {
+      final m = parseServerMessage('{"t":"audio","volume":41.6,"muted":true,"current":"d2","devices":[{"id":"d1","name":"A"},{"id":"d2","name":"B"},{"id":3}]}') as AudioMsg;
+      expect(m.audio.volume, 42);
+      expect(m.audio.muted, isTrue);
+      expect(m.audio.currentName, 'B');
+      expect(m.audio.devices.length, 2);
+    });
+
     test('cmd и pair', () {
       expect(jsonDecode(cmdMessage(3, 'volume_set', {'value': 40})), {'t': 'cmd', 'n': 3, 'action': 'volume_set', 'args': {'value': 40}});
       expect(jsonDecode(cmdMessage(4, 'lock')), {'t': 'cmd', 'n': 4, 'action': 'lock'});
-      expect(jsonDecode(pairMessage(pin: '123456', device: 'S8')), {'t': 'pair', 'pin': '123456', 'device': 'S8'});
+      expect(jsonDecode(pairMessage(pin: '123456', device: 'S8', certSha256: 'ff')), {'t': 'pair', 'pin': '123456', 'device': 'S8', 'cb': pairBinding('123456', 'ff')});
     });
 
     test('подтверждение выключения: mac = HMAC(token, "shutdown:"+nonce)', () {
@@ -149,17 +157,14 @@ void main() {
       expect((parseServerMessage('{"t":"media","media":null}') as MediaMsg).media, isNull);
     });
 
-    test('media: нет coverPng — обложка прежняя; coverPng:null — обложки нет; плоский вид тоже понятен', () {
+    test('media: нет coverPng — обложка прежняя; coverPng:null — обложки нет', () {
       final same = parseServerMessage('{"t":"media","media":{"title":"X"}}') as MediaMsg;
       expect(same.coverIncluded, isFalse);
       expect(same.media!.canPrev, isFalse);
       final none = parseServerMessage('{"t":"media","media":{"title":"X","coverPng":null}}') as MediaMsg;
       expect(none.coverIncluded, isTrue);
       expect(none.media!.cover, isNull);
-      final flat = parseServerMessage('{"t":"media","title":"Y","canNext":true}') as MediaMsg;
-      expect(flat.media!.title, 'Y');
-      expect(flat.media!.canNext, isTrue);
-      expect((parseServerMessage('{"t":"media","none":true}') as MediaMsg).media, isNull);
+      expect((parseServerMessage('{"t":"media","media":null}') as MediaMsg).media, isNull);
       expect((parseServerMessage('{"t":"media","media":{"title":"X","coverPng":"@@не base64"}}') as MediaMsg).media!.cover, isNull);
     });
 

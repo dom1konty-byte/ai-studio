@@ -38,6 +38,28 @@ class AudioState {
   final int volume;
   final bool muted;
 
+  AudioState copyWith({int? volume, bool? muted}) => AudioState(devices: devices, current: current, volume: volume ?? this.volume, muted: muted ?? this.muted);
+
+  /// Разбор `{devices:[{id,name}], current, volume, muted}` (внутри catalog.audio и само сообщение audio).
+  factory AudioState.fromJson(Map<Object?, Object?> a) {
+    final devs = <AudioDevice>[];
+    final raw = a['devices'];
+    if (raw is List) {
+      for (final d in raw) {
+        if (d is Map && d['id'] is String && d['name'] is String) {
+          devs.add(AudioDevice(id: d['id'] as String, name: d['name'] as String));
+        }
+      }
+    }
+    final vol = a['volume'];
+    return AudioState(
+      devices: devs,
+      current: a['current'] is String ? a['current'] as String : null,
+      volume: vol is num ? vol.round().clamp(0, 100) : 0,
+      muted: a['muted'] == true,
+    );
+  }
+
   String? get currentName {
     for (final d in devices) {
       if (d.id == current) return d.name;
@@ -73,26 +95,8 @@ class Catalog {
         tiles.add(Tile(id: id, name: name, kind: tileKindFrom(t['kind']), icon: icon, available: t['available'] != false));
       }
     }
-    var audio = const AudioState();
     final a = j['audio'];
-    if (a is Map) {
-      final devs = <AudioDevice>[];
-      final raw = a['devices'];
-      if (raw is List) {
-        for (final d in raw) {
-          if (d is Map && d['id'] is String && d['name'] is String) {
-            devs.add(AudioDevice(id: d['id'] as String, name: d['name'] as String));
-          }
-        }
-      }
-      final vol = a['volume'];
-      audio = AudioState(
-        devices: devs,
-        current: a['current'] is String ? a['current'] as String : null,
-        volume: vol is num ? vol.round().clamp(0, 100) : 0,
-        muted: a['muted'] == true,
-      );
-    }
+    final audio = a is Map ? AudioState.fromJson(a) : const AudioState();
     return Catalog(tiles: tiles, audio: audio);
   }
 }

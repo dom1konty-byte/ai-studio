@@ -22,7 +22,6 @@ class PowerConfirm {
 class PanelController extends ChangeNotifier {
   PanelController({
     required this.connection,
-    required this.pcName,
     this.refresh = const Duration(seconds: 1),
     DateTime Function()? now,
     this.tilePressDuration = const Duration(seconds: 2),
@@ -32,7 +31,6 @@ class PanelController extends ChangeNotifier {
   }
 
   final PcConnection connection;
-  final String pcName;
   final DateTime Function() _now;
   final Duration tilePressDuration;
 
@@ -51,6 +49,10 @@ class PanelController extends ChangeNotifier {
   StudioState? studio;
   DateTime? _lastStats;
   bool _disposed = false;
+  int? _optVolume;
+  bool? _optMuted;
+  Timer? _optVolumeTimer;
+  Timer? _optMutedTimer;
 
   /// Текст для снэкбара «Не удалось: …».
   Stream<String> get errors => _errors.stream;
@@ -59,7 +61,13 @@ class PanelController extends ChangeNotifier {
   bool get online => link == LinkStatus.online;
   bool get loading => link == LinkStatus.connecting && stats == null;
   List<Tile> get tiles => catalog?.tiles ?? const [];
-  AudioState get audio => catalog?.audio ?? const AudioState();
+  /// Звук с учётом только что отправленных значений (держим их, пока агент не подтвердит или не пройдёт 2,5 с).
+  AudioState get audio {
+    final base = catalog?.audio ?? const AudioState();
+    if (_optVolume == null && _optMuted == null) return base;
+    return base.copyWith(volume: _optVolume, muted: _optMuted);
+  }
+
   bool isPressed(String id) => _pressed.containsKey(id);
 
   void _onLink() => _notify();
@@ -76,6 +84,12 @@ class PanelController extends ChangeNotifier {
         }
       case CatalogMsg():
         catalog = m.catalog;
+        _audioConfirmed(m.catalog.audio);
+        _notify();
+      case AudioMsg():
+        final c = catalog;
+        catalog = Catalog(tiles: c?.tiles ?? const [], audio: m.audio);
+        _audioConfirmed(m.audio);
         _notify();
       case MediaMsg():
         final next = m.media;
@@ -88,6 +102,30 @@ class PanelController extends ChangeNotifier {
       default:
         break;
     }
+  }
+
+  /// Агент прислал звук: отправленное значение, совпавшее с ним, больше держать не нужно.
+  void _audioConfirmed(AudioState a) {
+    if (_optVolume == a.volume) _clearVolume();
+    if (_optMuted == a.muted) _clearMuted();
+  }
+
+  void _clearVolume() {
+    _optVolume = null;
+    _optVolumeTimer?.cancel();
+    _optVolumeTimer = null;
+  }
+
+  void _clearMuted() {
+    _optMuted = null;
+    _optMutedTimer?.cancel();
+    _optMutedTimer = null;
+  }
+
+  /// Принятое агентом значение записываем в локальное состояние.
+  void _setLocalAudio({int? volume, bool? muted}) {
+    final c = catalog;
+    catalog = Catalog(tiles: c?.tiles ?? const [], audio: (c?.audio ?? const AudioState()).copyWith(volume: volume, muted: muted));
   }
 
   void _notify() {
@@ -129,12 +167,42 @@ class PanelController extends ChangeNotifier {
 
   Future<void> setVolume(int value) async {
     if (!online) return;
-    await _request('изменить громкость', 'volume_set', {'value': value.clamp(0, 100)});
+    final v = value.clamp(0, 100);
+    _optVolume = v;
+    _optVolumeTimer?.cancel();
+    _optVolumeTimer = Timer(optimisticHold, () {
+      _optVolume = null;
+      _notify();
+    });
+    _notify();
+    final r = await _request('изменить громкость', 'volume_set', {'value': v});
+    if (_disposed) return;
+    if (r == null) {
+      if (_optVolume == v) _clearVolume();
+    } else {
+      _setLocalAudio(volume: v);
+    }
+    _notify();
   }
 
   Future<void> toggleMute() async {
     if (!online) return;
-    await _request('выключить звук', 'volume_mute', {'muted': !audio.muted});
+    final next = !audio.muted;
+    _optMuted = next;
+    _optMutedTimer?.cancel();
+    _optMutedTimer = Timer(optimisticHold, () {
+      _optMuted = null;
+      _notify();
+    });
+    _notify();
+    final r = await _request('выключить звук', 'volume_mute', {'muted': next});
+    if (_disposed) return;
+    if (r == null) {
+      if (_optMuted == next) _clearMuted();
+    } else {
+      _setLocalAudio(muted: next);
+    }
+    _notify();
   }
 
   Future<void> nextAudioDevice() async {
@@ -193,6 +261,8 @@ class PanelController extends ChangeNotifier {
     _disposed = true;
     connection.removeListener(_onLink);
     _sub.cancel();
+    _optVolumeTimer?.cancel();
+    _optMutedTimer?.cancel();
     for (final t in _pressed.values) {
       t.cancel();
     }

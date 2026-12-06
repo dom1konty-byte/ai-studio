@@ -50,6 +50,12 @@ class CatalogMsg extends ServerMessage {
   final Catalog catalog;
 }
 
+/// `{t:"audio", volume, muted, current, devices:[{id,name}]}` — изменения звука после входа.
+class AudioMsg extends ServerMessage {
+  const AudioMsg(this.audio);
+  final AudioState audio;
+}
+
 class ResultMsg extends ServerMessage {
   const ResultMsg({required this.n, required this.ok, this.error});
   final int n;
@@ -95,11 +101,12 @@ ServerMessage parseServerMessage(String text) {
       case 'authed':
         return const AuthedMsg();
       case 'media':
-        if (!m.containsKey('media')) return MediaMsg(MediaState.fromJson(m)); // плоский вид: поля прямо в сообщении, none:true — тишина
         final inner = m['media'];
         if (inner is! Map) return const MediaMsg(null);
         final fields = inner.cast<String, Object?>();
         return MediaMsg(MediaState.fromJson(fields), coverIncluded: fields.containsKey('coverPng'));
+      case 'audio':
+        return AudioMsg(AudioState.fromJson(m));
       case 'studio':
         return StudioMsg(StudioState.fromJson(m));
       case 'stats':
@@ -116,7 +123,7 @@ ServerMessage parseServerMessage(String text) {
         if (n is! int || nonce is! String) return const UnknownMsg();
         return ConfirmMsg(n: n, nonce: nonce, ttl: m['ttl'] is int ? m['ttl']! as int : 15);
       case 'error':
-        return ErrorMsg(m['error'] is String ? m['error']! as String : (m['code'] is String ? m['code']! as String : ''));
+        return ErrorMsg(m['error'] is String ? m['error']! as String : '');
     }
   } on FormatException {
     return const UnknownMsg();

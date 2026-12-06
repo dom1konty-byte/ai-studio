@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/messages.dart';
 import '../models/pc.dart';
+import 'discovery.dart';
 import 'protocol.dart';
 import 'transport.dart';
 
@@ -21,6 +22,18 @@ enum LinkStatus {
   unauthorized,
 }
 
+/// Почему связь остановлена в состоянии unauthorized.
+enum LinkProblem {
+  /// Агент не узнал токен.
+  token,
+
+  /// Сертификат ПК не совпал с запомненным отпечатком.
+  certificate,
+
+  /// Версия протокола агента не совпала с приложением.
+  protocol,
+}
+
 class RequestFailed implements Exception {
   const RequestFailed(this.reason);
   final String reason;
@@ -34,11 +47,22 @@ class PcConnection extends ChangeNotifier {
     required this.pc,
     required this.factory,
     required this.deviceName,
+    this.discovery,
+    this.onPcMoved,
     this.delays = reconnectDelays,
     this.requestTimeout = const Duration(seconds: 8),
+    this.rediscoverTimeout = const Duration(seconds: 6),
   });
 
-  final PairedPc pc;
+  /// Меняется, если ПК нашёлся по новому адресу.
+  PairedPc pc;
+
+  /// Повторный поиск ПК по agentId, если IP мог смениться.
+  final Discovery? discovery;
+
+  /// ПК нашёлся по новому адресу — сохранить (PcStore).
+  final Future<void> Function(PairedPc pc)? onPcMoved;
+  final Duration rediscoverTimeout;
   final TransportFactory factory;
   final String deviceName;
   final List<Duration> delays;
@@ -52,11 +76,17 @@ class PcConnection extends ChangeNotifier {
   StreamSubscription<String>? _sub;
   Timer? _retryTimer;
   int _attempt = 0;
+  int _failures = 0;
+  bool _searching = false;
+  LinkProblem? _problem;
   int _nextN = 1;
   bool _stopped = true;
   int _generation = 0;
 
   LinkStatus get status => _status;
+
+  /// Причина состояния unauthorized.
+  LinkProblem? get problem => _problem;
 
   /// Сообщения агента (кроме hello — он обрабатывается внутри).
   Stream<ServerMessage> get messages => _messages.stream;
@@ -64,6 +94,7 @@ class PcConnection extends ChangeNotifier {
   void start() {
     if (!_stopped) return;
     _stopped = false;
+    _problem = null;
     _connect();
   }
 
@@ -82,6 +113,9 @@ class PcConnection extends ChangeNotifier {
     PanelTransport t;
     try {
       t = await factory(pc.ip, pc.port, pinnedSha256: pc.certSha256);
+    } on CertMismatchException {
+      if (gen == _generation) _stopWith(LinkProblem.certificate);
+      return;
     } catch (_) {
       if (gen == _generation) _dropped();
       return;
@@ -107,14 +141,23 @@ class PcConnection extends ChangeNotifier {
     final msg = parseServerMessage(text);
     switch (msg) {
       case HelloMsg():
-        t.send(authMessage(device: deviceName, token: pc.token, nonce: msg.nonce));
+        if (msg.proto != supportedProto) {
+          _stopWith(LinkProblem.protocol);
+          return;
+        }
+        try {
+          t.send(authMessage(device: deviceName, token: pc.token, nonce: msg.nonce));
+        } catch (_) {
+          _dropped();
+        }
       case AuthedMsg() || StatsMsg() || CatalogMsg():
         if (_status != LinkStatus.online) {
           _attempt = 0;
+          _failures = 0;
           _setStatus(LinkStatus.online);
         }
         if (msg is! AuthedMsg) _messages.add(msg);
-      case MediaMsg() || StudioMsg():
+      case MediaMsg() || StudioMsg() || AudioMsg():
         _messages.add(msg);
       case ResultMsg():
         _pending.remove(msg.n)?.complete(msg);
@@ -125,9 +168,7 @@ class PcConnection extends ChangeNotifier {
       case ErrorMsg():
         if (_status != LinkStatus.online) {
           // Ошибка до входа: агент не принял наш токен.
-          _stopped = true;
-          _teardown();
-          _setStatus(LinkStatus.unauthorized);
+          _stopWith(LinkProblem.token);
         } else {
           _messages.add(msg);
         }
@@ -136,16 +177,58 @@ class PcConnection extends ChangeNotifier {
     }
   }
 
+  /// Остановка без повторов: нужно действие пользователя.
+  void _stopWith(LinkProblem p) {
+    _stopped = true;
+    _retryTimer?.cancel();
+    _teardown();
+    _problem = p;
+    _setStatus(LinkStatus.unauthorized);
+  }
+
   void _dropped() {
+    final wasOnline = _status == LinkStatus.online;
     _teardown();
     if (_stopped) return;
     _setStatus(LinkStatus.offline);
+    _failures = wasOnline ? 0 : _failures + 1;
+    if (_failures >= rediscoverAfterFailures && _failures % rediscoverAfterFailures == 0 && discovery != null) {
+      unawaited(_rediscover());
+    }
     final delay = delays[_attempt.clamp(0, delays.length - 1)];
     _attempt++;
     _retryTimer?.cancel();
     _retryTimer = Timer(delay, () {
       if (!_stopped) _connect();
     });
+  }
+
+  /// Ищет ПК с тем же agentId по UDP; нашёлся с другим адресом — запоминает и подключается сразу.
+  Future<void> _rediscover() async {
+    if (_searching) return;
+    _searching = true;
+    try {
+      final id = pc.agentId;
+      final found = await discovery!.discover().firstWhere((d) => d.agentId == id).timeout(rediscoverTimeout);
+      if (_stopped) return;
+      if (found.ip != pc.ip || found.port != pc.port) {
+        pc = PairedPc(agentId: pc.agentId, name: pc.name, ip: found.ip, port: found.port, certSha256: pc.certSha256, token: pc.token);
+        try {
+          await onPcMoved?.call(pc);
+        } catch (_) {
+          // Не сохранилось — подключаемся всё равно, адрес запомнится при следующем успехе.
+        }
+        if (_stopped) return;
+        _retryTimer?.cancel();
+        _attempt = 0;
+        _teardown();
+        _connect();
+      }
+    } catch (_) {
+      // Не нашли за отведённое время — продолжаем обычные повторы.
+    } finally {
+      _searching = false;
+    }
   }
 
   void _teardown() {

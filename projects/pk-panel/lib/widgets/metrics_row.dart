@@ -108,18 +108,24 @@ class NetMetric extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: _mbit(down), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w300, color: down == null ? C.muted : C.text)),
-                const TextSpan(text: ' Мбит/с ↓', style: TextStyle(fontSize: 10, color: C.muted)),
-              ],
-            ),
-            maxLines: 1,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(_mbit(down), maxLines: 1, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w300, color: down == null ? C.muted : C.text)),
+              const Text(' Мбит/с ', maxLines: 1, style: TextStyle(fontSize: 10, color: C.muted)),
+              const Icon(Icons.arrow_downward, size: 12, color: C.muted),
+            ],
           ),
         ),
         const SizedBox(height: 15),
-        Text('${_mbit(up)} Мбит/с ↑', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: C.muted)),
+        Row(
+          children: [
+            Flexible(child: Text('${_mbit(up)} Мбит/с ', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: C.muted))),
+            const Icon(Icons.arrow_upward, size: 13, color: C.muted),
+          ],
+        ),
       ],
     );
   }

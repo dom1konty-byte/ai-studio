@@ -50,8 +50,7 @@ class MediaState {
   /// «Исполнитель · программа», пустые части пропускаются.
   String get subtitle => [artist, app].where((s) => s.isNotEmpty).join(' · ');
 
-  static MediaState? fromJson(Map<String, Object?> j) {
-    if (j['none'] == true) return null;
+  static MediaState fromJson(Map<String, Object?> j) {
     Uint8List? cover;
     final png = j['coverPng'];
     if (png is String && png.isNotEmpty) {

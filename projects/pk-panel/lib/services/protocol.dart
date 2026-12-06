@@ -13,7 +13,21 @@ String hmacHex(String token, String data) {
 String authMessage({required String device, required String token, required String nonce}) =>
     jsonEncode({'t': 'auth', 'device': device, 'mac': hmacHex(token, nonce)});
 
-String pairMessage({required String pin, required String device}) => jsonEncode({'t': 'pair', 'pin': pin, 'device': device});
+/// Привязка PIN к сертификату (защита от подмены при сопряжении):
+/// cb = lower-hex(HMAC-SHA256(key = UTF-8(pin), UTF-8(отпечаток сертификата))), отпечаток — SHA-256 от DER, hex без двоеточий.
+String pairBinding(String pin, String certSha256) => Hmac(sha256, utf8.encode(pin)).convert(utf8.encode(certSha256)).toString();
+
+String pairMessage({required String pin, required String device, required String certSha256}) =>
+    jsonEncode({'t': 'pair', 'pin': pin, 'device': device, 'cb': pairBinding(pin, certSha256)});
+
+/// Версия протокола, которую понимает приложение.
+const supportedProto = 1;
+
+/// Через сколько подряд неудачных подключений искать ПК заново по UDP (мог смениться IP).
+const rediscoverAfterFailures = 3;
+
+/// Сколько держать отправленное значение громкости/mute, пока агент не подтвердил его сообщением audio.
+const optimisticHold = Duration(milliseconds: 2500);
 
 String cmdMessage(int n, String action, [Map<String, Object?>? args]) =>
     jsonEncode({'t': 'cmd', 'n': n, 'action': action, if (args != null) 'args': args});

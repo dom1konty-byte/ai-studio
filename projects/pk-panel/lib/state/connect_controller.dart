@@ -135,12 +135,19 @@ class ConnectController extends ChangeNotifier {
       pin = '';
       if (e.failure == PairFailure.network) {
         error = 'Нет связи с ${pc.name}';
+      } else if (e.failure == PairFailure.noReply) {
+        error = 'ПК не ответил. Проверьте, что в трее открыто «Подключить телефон»';
       } else {
         attempts++;
         shakes++;
         error = e.failure == PairFailure.badPin ? 'Неверный PIN' : pairErrorText(e.detail);
         if (attempts >= maxAttempts) _lock();
       }
+      _notify();
+    } catch (_) {
+      // onPaired (запись в хранилище) не удалась.
+      busy = false;
+      error = 'Не удалось сохранить ПК. Попробуйте ещё раз';
       _notify();
     }
   }
@@ -180,5 +187,6 @@ String pairErrorText(String code) => switch (code) {
       'pin_expired' => 'PIN устарел (2 минуты). Покажите новый в трее',
       'pairing_closed' => 'Окно PIN закрыто. Откройте «Подключить телефон» в трее',
       'too_many_devices' => 'Слишком много телефонов. Отключите старые в трее',
+      'proto' => 'Обновите приложение или агент на ПК: версии не совпадают',
       _ => 'ПК отклонил сопряжение',
     };

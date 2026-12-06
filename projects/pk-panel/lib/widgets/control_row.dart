@@ -84,7 +84,9 @@ class _ControlRowState extends State<ControlRow> {
                   ),
                   SizedBox(
                     width: 36,
-                    child: Text(a.muted ? '×' : '${vol.round()}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w300, color: C.text)),
+                    child: a.muted
+                        ? const Icon(Icons.volume_off_outlined, size: 18, color: C.error)
+                        : Text('${vol.round()}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w300, color: C.text)),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -101,7 +103,13 @@ class _ControlRowState extends State<ControlRow> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('Звук идёт на', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: C.muted)),
-                  Text('${a.currentName ?? '—'} ⇄', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: C.text)),
+                  Row(
+                    children: [
+                      Flexible(child: Text(a.currentName ?? '—', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: C.text))),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.swap_horiz, size: 16, color: C.muted),
+                    ],
+                  ),
                 ],
               ),
             ),

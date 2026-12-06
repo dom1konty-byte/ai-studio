@@ -64,7 +64,7 @@ class FakeNet {
       failNext--;
       throw StateError('нет сети');
     }
-    if (pinnedSha256 != null && pinnedSha256 != cert) throw StateError('отпечаток не совпал');
+    if (pinnedSha256 != null && pinnedSha256 != cert) throw const CertMismatchException();
     final t = FakeTransport(certSha256: cert);
     transports.add(t);
     return t;
@@ -77,10 +77,14 @@ class FakeDiscovery implements Discovery {
   final controller = StreamController<DiscoveredPc>.broadcast();
   int searches = 0;
 
+  /// Что ответит поиск сразу после подписки (как будто ПК нашёлся).
+  List<DiscoveredPc> reply = const [];
+
   @override
   Stream<DiscoveredPc> discover() {
     searches++;
-    return controller.stream;
+    if (reply.isEmpty) return controller.stream;
+    return Stream.fromIterable(reply).asBroadcastStream();
   }
 }
 

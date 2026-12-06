@@ -48,8 +48,9 @@ class _ShellState extends State<Shell> {
     final s = widget.services;
     _page = s.settings.lastPage;
     _pages = PageController(initialPage: _page);
-    _conn = widget.connection ?? PcConnection(pc: widget.pc, factory: s.transport, deviceName: s.deviceName);
-    _panel = PanelController(connection: _conn, pcName: widget.pc.name, refresh: Duration(seconds: s.settings.refreshSeconds), now: s.now);
+    _conn = widget.connection ??
+        PcConnection(pc: widget.pc, factory: s.transport, deviceName: s.deviceName, discovery: s.discovery, onPcMoved: s.store.save);
+    _panel = PanelController(connection: _conn, refresh: Duration(seconds: s.settings.refreshSeconds), now: s.now);
     _weather = WeatherController(service: s.weather, city: () => s.settings.city);
     _city = s.settings.city;
     s.settings.addListener(_onSettings);
@@ -124,16 +125,16 @@ class _ShellState extends State<Shell> {
     return ScaffoldMessenger(
       key: _messenger,
       child: Scaffold(
-        body: ListenableBuilder(
-          listenable: _panel,
-          builder: (context, _) {
-            final link = _panel.link;
-            final down = link == LinkStatus.offline || link == LinkStatus.unauthorized;
-            return Stack(
+        body: Stack(
               children: [
                 Column(
                   children: [
-                    PanelStatusBar(battery: s.battery, now: s.now, pcName: widget.pc.name, link: link, mainPage: _page == 0, loading: _panel.loading),
+                    // Строка состояния и оверлей перестраиваются только при смене связи/загрузки, а не на каждый stats.
+                    _Select<(LinkStatus, bool)>(
+                      listenable: _panel,
+                      select: () => (_panel.link, _panel.loading),
+                      builder: (context, v) => PanelStatusBar(battery: s.battery, now: s.now, pcName: widget.pc.name, link: v.$1, mainPage: _page == 0, loading: v.$2),
+                    ),
                     Expanded(
                       child: Stack(
                         children: [
@@ -144,15 +145,26 @@ class _ShellState extends State<Shell> {
                               s.settings.setLastPage(i);
                             },
                             children: [
-                              PanelPage(controller: _panel, weather: _weather, city: () => s.settings.city, now: s.now, onPower: _power),
-                              ButtonsPage(controller: _panel),
-                              StudioPage(controller: _panel),
+                              // Каждая страница слушает контроллер сама; PageView и оболочка на stats не перестраиваются.
+                              ListenableBuilder(
+                                listenable: _panel,
+                                builder: (_, __) => PanelPage(controller: _panel, weather: _weather, city: () => s.settings.city, now: s.now, onPower: _power),
+                              ),
+                              ListenableBuilder(listenable: _panel, builder: (_, __) => ButtonsPage(controller: _panel)),
+                              ListenableBuilder(listenable: _panel, builder: (_, __) => StudioPage(controller: _panel)),
                             ],
                           ),
-                          if (down)
-                            Positioned.fill(
-                              child: OfflineOverlay(pcName: widget.pc.name, link: link, onRetry: _panel.retry, onChangePc: widget.onChangePc),
+                          Positioned.fill(
+                            child: _Select<(LinkStatus, LinkProblem?)>(
+                              listenable: _panel,
+                              select: () => (_panel.link, _conn.problem),
+                              builder: (context, v) {
+                                final down = v.$1 == LinkStatus.offline || v.$1 == LinkStatus.unauthorized;
+                                if (!down) return const SizedBox.shrink();
+                                return OfflineOverlay(pcName: widget.pc.name, link: v.$1, problem: v.$2, onRetry: _panel.retry, onChangePc: widget.onChangePc);
+                              },
                             ),
+                          ),
                         ],
                       ),
                     ),
@@ -183,12 +195,57 @@ class _ShellState extends State<Shell> {
                   ),
                 ),
               ],
-            );
-          },
         ),
       ),
     );
   }
+}
+
+/// Перестраивает потомка, только когда выбранное значение изменилось (а не на каждое уведомление).
+class _Select<T> extends StatefulWidget {
+  const _Select({required this.listenable, required this.select, required this.builder});
+
+  final Listenable listenable;
+  final T Function() select;
+  final Widget Function(BuildContext context, T value) builder;
+
+  @override
+  State<_Select<T>> createState() => _SelectState<T>();
+}
+
+class _SelectState<T> extends State<_Select<T>> {
+  late T _value;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = widget.select();
+    widget.listenable.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(_Select<T> old) {
+    super.didUpdateWidget(old);
+    if (old.listenable != widget.listenable) {
+      old.listenable.removeListener(_changed);
+      widget.listenable.addListener(_changed);
+    }
+    _value = widget.select();
+  }
+
+  void _changed() {
+    final v = widget.select();
+    if (v != _value) setState(() => _value = v);
+  }
+
+  @override
+  void dispose() {
+    widget.listenable.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _value);
 }
 
 /// Диалог подтверждения: «Отмена» (основная, слева) и красная кнопка действия. Сам закрывается через ttl.
@@ -209,7 +266,9 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(widget.ttl, () {
+    // Агент ждёт ttl; закрываемся на секунду раньше, чтобы не нажать «Выключить» по просроченному коду.
+    final wait = widget.ttl - const Duration(seconds: 1);
+    _timer = Timer(wait.isNegative ? Duration.zero : wait, () {
       if (mounted) Navigator.of(context).pop(false);
     });
   }
