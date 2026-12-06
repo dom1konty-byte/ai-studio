@@ -30,6 +30,19 @@ void main() {
     });
   });
 
+  test('вход: {t:"authed"} переводит в онлайн ещё до каталога', () {
+    fakeAsync((fa) {
+      final net = FakeNet();
+      final c = _conn(net)..start();
+      fa.flushMicrotasks();
+      net.last.say(helloMsg('N1'));
+      net.last.say({'t': 'authed'});
+      fa.flushMicrotasks();
+      expect(c.status, LinkStatus.online);
+      c.dispose();
+    });
+  });
+
   test('сертификат не совпал: соединения нет, идут повторы', () {
     fakeAsync((fa) {
       final net = FakeNet()..cert = 'другой';
@@ -96,7 +109,7 @@ void main() {
       final c = _conn(net)..start();
       fa.flushMicrotasks();
       net.last.say(helloMsg());
-      net.last.say({'t': 'error', 'code': 'auth'});
+      net.last.say({'t': 'error', 'error': 'auth_failed'});
       fa.flushMicrotasks();
       expect(c.status, LinkStatus.unauthorized);
       fa.elapse(const Duration(minutes: 1));
@@ -265,7 +278,7 @@ void main() {
         });
         run();
         fa.flushMicrotasks();
-        net.last.say({'t': 'error', 'code': 'bad_pin'});
+        net.last.say({'t': 'error', 'error': 'bad_pin'});
         fa.flushMicrotasks();
         expect(f, PairFailure.badPin);
 
@@ -295,7 +308,7 @@ void main() {
           '123456'.split('').forEach(cc.addDigit);
           cc.submit();
           fa.flushMicrotasks();
-          net.last.say({'t': 'error', 'code': 'bad_pin'});
+          net.last.say({'t': 'error', 'error': 'bad_pin'});
           fa.flushMicrotasks();
         }
         expect(cc.locked, isTrue);

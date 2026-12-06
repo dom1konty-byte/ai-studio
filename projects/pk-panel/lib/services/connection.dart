@@ -108,11 +108,13 @@ class PcConnection extends ChangeNotifier {
     switch (msg) {
       case HelloMsg():
         t.send(authMessage(device: deviceName, token: pc.token, nonce: msg.nonce));
-      case StatsMsg() || CatalogMsg():
+      case AuthedMsg() || StatsMsg() || CatalogMsg():
         if (_status != LinkStatus.online) {
           _attempt = 0;
           _setStatus(LinkStatus.online);
         }
+        if (msg is! AuthedMsg) _messages.add(msg);
+      case MediaMsg() || StudioMsg():
         _messages.add(msg);
       case ResultMsg():
         _pending.remove(msg.n)?.complete(msg);

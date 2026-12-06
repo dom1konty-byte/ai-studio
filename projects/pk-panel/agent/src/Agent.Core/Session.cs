@@ -16,6 +16,10 @@ public sealed class AgentContext
     public required IAudioController Audio { get; init; }
     public required IPowerController Power { get; init; }
     public required ITileLauncher Launcher { get; init; }
+    /// <summary>«Что играет». Нет — команды media_* отвечают unsupported.</summary>
+    public MediaService? Media { get; init; }
+    /// <summary>«Студия». Нет — сообщение studio не отправляется.</summary>
+    public StudioService? Studio { get; init; }
     public IAgentLog Log { get; init; } = NullLog.Instance;
     public TimeProvider Time { get; init; } = TimeProvider.System;
 }
@@ -143,6 +147,7 @@ public sealed class ProtocolSession
         _ctx.Log.Info($"{_ip}: вход «{_ctx.Devices.NameOf(id)}»");
         o.Messages.Add(Ser(new { t = "authed" }));
         o.Messages.Add(BuildCatalog());
+        AddEntryMessages(o);
     }
 
     private void HandlePair(JsonElement root, SessionOutput o)
@@ -177,6 +182,7 @@ public sealed class ProtocolSession
         _ctx.Log.Info($"{_ip}: новый телефон «{_ctx.Devices.NameOf(paired.Value.Id)}»");
         o.Messages.Add(Ser(new { t = "paired", token = paired.Value.Token }));
         o.Messages.Add(BuildCatalog());
+        AddEntryMessages(o);
     }
 
     private void HandleCommand(JsonElement root, SessionOutput o)
@@ -268,6 +274,14 @@ public sealed class ProtocolSession
                 if (c.Action == "sleep") _ctx.Power.Sleep(); else _ctx.Power.Shutdown();
                 break;
             }
+            case MediaCommand mc:
+            {
+                if (_ctx.Media is null) { o.Messages.Add(Result(n, false, "unsupported")); break; }
+                var err = _ctx.Media.TryCommand(mc.Action);
+                if (err is not null) _ctx.Log.Warn($"{_ip}: медиа-команда {mc.Action} отклонена: {err}");
+                o.Messages.Add(Result(n, err is null, err));
+                break;
+            }
             case TileOpenCommand t:
             {
                 var tile = _ctx.Tiles.Find(t.Id);
@@ -297,7 +311,7 @@ public sealed class ProtocolSession
         return Ser(new
         {
             t = "catalog",
-            tiles = _ctx.Tiles.Tiles.Select(x => new { x.Id, x.Name, x.Kind, x.IconPng }).ToList(),
+            tiles = _ctx.Tiles.Tiles.Select(x => new { x.Id, x.Name, x.Kind, x.IconPng, Available = TileValidator.IsAvailable(x, _ctx.Tiles.Probe) }).ToList(),
             audio = new
             {
                 devices = a.Devices.Select(d => new { d.Id, d.Name }).ToList(),
@@ -306,6 +320,48 @@ public sealed class ProtocolSession
                 muted = a.Muted,
             },
         });
+    }
+
+    private string? _sentCoverKey;
+    private readonly object _mediaLock = new();
+
+    /// <summary>media и (если уже есть данные) studio сразу после входа.</summary>
+    private void AddEntryMessages(SessionOutput o)
+    {
+        if (_ctx.Media is not null) o.Messages.Add(BuildMedia(_ctx.Media.Current));
+        if (_ctx.Studio?.Last is { } snap) o.Messages.Add(BuildStudio(snap));
+    }
+
+    /// <summary>
+    /// {t:"media", media:{...}|null}. Поле coverPng есть, только когда этому телефону ещё не слали обложку
+    /// этой дорожки (смена дорожки или обложка появилась позже); значение null — обложки нет.
+    /// </summary>
+    public string BuildMedia(MediaState? m)
+    {
+        if (m is null)
+        {
+            lock (_mediaLock) _sentCoverKey = null;
+            return Ser(new { t = "media", media = (object?)null });
+        }
+        var dict = new Dictionary<string, object?>
+        {
+            ["title"] = m.Info.Title, ["artist"] = m.Info.Artist, ["app"] = m.Info.App, ["playing"] = m.Info.Playing,
+            ["position"] = m.Info.Position, ["duration"] = m.Info.Duration,
+            ["canPrev"] = m.Info.CanPrev, ["canNext"] = m.Info.CanNext, ["canPlayPause"] = m.Info.CanPlayPause, ["canSeek"] = m.Info.CanSeek,
+        };
+        lock (_mediaLock)
+        {
+            if (_sentCoverKey != m.CoverKey) { dict["coverPng"] = m.CoverPng; _sentCoverKey = m.CoverKey; }
+        }
+        return Ser(new { t = "media", media = dict });
+    }
+
+    public static string BuildStudio(StudioSnapshot s)
+    {
+        var gh = new Dictionary<string, object?> { ["ok"] = s.Gh.Ok };
+        if (s.Gh.Error is not null) gh["error"] = s.Gh.Error;
+        gh["runs"] = s.Gh.Runs;
+        return Ser(new { t = "studio", gh, projects = s.Projects, sessions = s.Sessions });
     }
 
     public static string BuildStats(StatsSnapshot s) =>

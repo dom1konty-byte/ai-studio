@@ -9,6 +9,11 @@ internal sealed class AgentSettings
     [JsonPropertyName("agentId")] public string AgentId { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
 
+    /// <summary>Репозиторий для «Студии» и обновлений, строго owner/name. Неверное значение игнорируется.</summary>
+    [JsonPropertyName("studioRepo")] public string? StudioRepo { get; set; }
+
+    [JsonIgnore] public string Repo => GhEndpoints.IsValidRepo(StudioRepo) ? StudioRepo! : GhEndpoints.DefaultRepo;
+
     public int Port => Discovery.TcpPort;
 
     public static AgentSettings LoadOrCreate()

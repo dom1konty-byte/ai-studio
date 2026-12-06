@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'weather.dart';
+
 class AppSettings extends ChangeNotifier {
   AppSettings(this._prefs);
 
@@ -9,13 +11,26 @@ class AppSettings extends ChangeNotifier {
   /// Частота обновления показателей на экране: 1 или 2 секунды.
   int get refreshSeconds => _prefs.getInt('refresh') == 2 ? 2 : 1;
 
-  /// Последняя открытая страница: 0 — Панель, 1 — Кнопки.
-  int get lastPage => _prefs.getInt('page') == 1 ? 1 : 0;
+  /// Последняя открытая страница: 0 — Главная, 1 — Кнопки, 2 — Студия.
+  int get lastPage => (_prefs.getInt('page') ?? 0).clamp(0, 2);
+
+  /// Город для погоды.
+  String get city {
+    final c = _prefs.getString('city')?.trim();
+    return c == null || c.isEmpty ? defaultCity : c;
+  }
 
   Future<void> setRefreshSeconds(int v) async {
     await _prefs.setInt('refresh', v == 2 ? 2 : 1);
     notifyListeners();
   }
 
-  Future<void> setLastPage(int v) => _prefs.setInt('page', v);
+  Future<void> setLastPage(int v) => _prefs.setInt('page', v.clamp(0, 2));
+
+  Future<void> setCity(String v) async {
+    final c = v.trim();
+    if (c.isEmpty || c == city) return;
+    await _prefs.setString('city', c);
+    notifyListeners();
+  }
 }

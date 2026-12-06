@@ -43,6 +43,9 @@ internal static class Program
             tiles.Load();
 
             var audio = new WinAudioController();
+            var media = new MediaService(new WinMediaBackend(log), TimeProvider.System, log);
+            var studio = new StudioService(new GhCli(log), new ClaudeSessionScanner(ClaudeSessionScanner.DefaultRoot(), TimeProvider.System, log),
+                () => settings.Repo, TimeProvider.System, log);
             using var sensors = new WinSensorProvider(log);
             var ctx = new AgentContext
             {
@@ -56,11 +59,16 @@ internal static class Program
                 Audio = audio,
                 Power = new WinPowerController(log),
                 Launcher = new ShellLauncher(log),
+                Media = media,
+                Studio = studio,
                 Log = log,
             };
 
             var host = new AgentHost(settings, ctx, sensors, audio, cert, log);
-            var tray = new TrayApp(host, log);
+            var updates = new UpdateManager(log, () => settings.Repo, AgentHost.Version);
+            var tray = new TrayApp(host, log, updates);
+            using var updatesCts = new CancellationTokenSource();
+            _ = Task.Run(() => updates.RunAsync(updatesCts.Token));
 
             try { Task.Run(() => host.StartAsync()).GetAwaiter().GetResult(); }
             catch (Exception e)
@@ -85,6 +93,7 @@ internal static class Program
 
             Application.Run(tray);
 
+            updatesCts.Cancel();
             udp.Dispose();
             quit?.Dispose();
             Task.Run(async () => await host.DisposeAsync()).Wait(TimeSpan.FromSeconds(5));

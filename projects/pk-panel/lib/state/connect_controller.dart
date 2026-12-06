@@ -138,7 +138,7 @@ class ConnectController extends ChangeNotifier {
       } else {
         attempts++;
         shakes++;
-        error = e.failure == PairFailure.badPin ? 'Неверный PIN' : 'ПК отклонил сопряжение';
+        error = e.failure == PairFailure.badPin ? 'Неверный PIN' : pairErrorText(e.detail);
         if (attempts >= maxAttempts) _lock();
       }
       _notify();
@@ -173,3 +173,12 @@ class ConnectController extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Текст для кода ошибки сопряжения от агента.
+String pairErrorText(String code) => switch (code) {
+      'pin_burned' => 'PIN сгорел после 5 ошибок. Откройте «Подключить телефон» в трее заново',
+      'pin_expired' => 'PIN устарел (2 минуты). Покажите новый в трее',
+      'pairing_closed' => 'Окно PIN закрыто. Откройте «Подключить телефон» в трее',
+      'too_many_devices' => 'Слишком много телефонов. Отключите старые в трее',
+      _ => 'ПК отклонил сопряжение',
+    };

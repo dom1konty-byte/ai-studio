@@ -44,6 +44,9 @@ internal sealed class AgentHost : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private WebApplication? _app;
     private string _audioSignature = "";
+    private string _tilesSignature = "";
+    private readonly SemaphoreSlim _mediaGate = new(1, 1);
+    private string? _mediaSignature;
 
     public AgentContext Context { get; }
     public AgentSettings Settings { get; }
@@ -59,6 +62,7 @@ internal sealed class AgentHost : IAsyncDisposable
         CertFingerprint = CertificateStore.Fingerprint(cert);
         ctx.Tiles.Changed += () => _ = BroadcastCatalogAsync();
         ctx.Devices.Changed += OnDevicesChanged;
+        if (ctx.Media is not null) ctx.Media.Changed += () => _ = PushMediaAsync(false);
     }
 
     public IReadOnlyList<ConnectedPhone> Connected() =>
@@ -115,6 +119,8 @@ internal sealed class AgentHost : IAsyncDisposable
 
         _ = Task.Run(StatsLoopAsync);
         _ = Task.Run(AudioWatchLoopAsync);
+        if (Context.Media is not null) _ = Task.Run(MediaLoopAsync);
+        if (Context.Studio is not null) _ = Task.Run(StudioLoopAsync);
     }
 
     private async Task HandleRequestAsync(HttpContext http)
@@ -192,6 +198,7 @@ internal sealed class AgentHost : IAsyncDisposable
                 live.Registered = true;
                 link.CancelAfter(Timeout.InfiniteTimeSpan); // вошли — таймаут входа снят
                 ConnectionsChanged?.Invoke();
+                _ = Task.Run(OnPhoneEnteredAsync);
             }
         }
     }
@@ -259,9 +266,13 @@ internal sealed class AgentHost : IAsyncDisposable
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         try
         {
+            _tilesSignature = Context.Tiles.AvailabilitySignature();
             _audioSignature = AudioSignature();
+            var tick = 0;
             while (await timer.WaitForNextTickAsync(_stop.Token))
             {
+                // Файлы и папки плиток проверяем раз в 10 с: новое значение available уходит в catalog.
+                if (++tick % 5 == 0) _tilesSignature = Context.Tiles.AvailabilitySignature();
                 var sig = AudioSignature();
                 if (sig == _audioSignature) continue;
                 _audioSignature = sig;
@@ -271,10 +282,86 @@ internal sealed class AgentHost : IAsyncDisposable
         catch (OperationCanceledException) { }
     }
 
+    // ---------- «Что играет» и «Студия» ----------
+
+    private bool AnyRegistered() => _live.Values.Any(l => l.Registered);
+
+    private async Task MediaLoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+                if (AnyRegistered()) await PushMediaAsync(false);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>Опросить сессии и разослать media: при любом изменении, а пока играет — каждую секунду (позиция).</summary>
+    private async Task PushMediaAsync(bool force)
+    {
+        var media = Context.Media;
+        if (media is null || !AnyRegistered()) return;
+        try
+        {
+            await _mediaGate.WaitAsync(_stop.Token);
+            try
+            {
+                var st = await media.PollAsync(_stop.Token);
+                string sig = st is null ? "" :
+                    $"{st.TrackKey}|{st.CoverKey}|{st.Info.Playing}|{st.Info.CanPrev}{st.Info.CanNext}{st.Info.CanPlayPause}{st.Info.CanSeek}|{(int)st.Info.Duration}"
+                    + (st.Info.Playing ? "" : "|" + (int)st.Info.Position);
+                var changed = force || sig != _mediaSignature;
+                _mediaSignature = sig;
+                if (!changed && !(st?.Info.Playing ?? false)) return;
+                foreach (var l in _live.Values.Where(l => l.Registered))
+                    _ = SendAsync(l, l.Session.BuildMedia(st), false, _stop.Token);
+            }
+            finally { _mediaGate.Release(); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { _log.Warn("Медиа: " + e.Message); }
+    }
+
+    private async Task StudioLoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+                if (AnyRegistered()) await RefreshStudioAsync();
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task RefreshStudioAsync()
+    {
+        var studio = Context.Studio;
+        if (studio is null) return;
+        try
+        {
+            var snap = await studio.RefreshAsync(_stop.Token);
+            var json = ProtocolSession.BuildStudio(snap);
+            foreach (var l in _live.Values.Where(l => l.Registered))
+                _ = SendAsync(l, json, false, _stop.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { _log.Warn("Студия: " + e.Message); FileLog.Crash("studio", e); }
+    }
+
+    /// <summary>Телефон вошёл: сразу свежие media и (если данные старше 10 с) studio.</summary>
+    private async Task OnPhoneEnteredAsync()
+    {
+        await PushMediaAsync(true);
+        var last = Context.Studio?.Last;
+        if (Context.Studio is not null && (last is null || DateTimeOffset.UtcNow - last.At > TimeSpan.FromSeconds(10)))
+            await RefreshStudioAsync();
+    }
+
     private string AudioSignature()
     {
         var s = _audio.GetState();
-        return string.Join("|", s.Devices.Select(d => d.Id + "=" + d.Name)) + "#" + s.Current + "#" + s.Volume + "#" + s.Muted;
+        return string.Join("|", s.Devices.Select(d => d.Id + "=" + d.Name)) + "#" + s.Current + "#" + s.Volume + "#" + s.Muted + "#" + _tilesSignature;
     }
 
     private async Task BroadcastCatalogAsync()

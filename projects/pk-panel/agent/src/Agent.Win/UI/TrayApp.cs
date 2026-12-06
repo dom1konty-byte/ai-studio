@@ -10,12 +10,14 @@ internal sealed class TrayApp : ApplicationContext
     private readonly IAgentLog _log;
     private readonly NotifyIcon _icon;
     private readonly SynchronizationContext _ui;
+    private readonly UpdateManager _updates;
+    private bool _installing;
     private PinForm? _pinForm;
     private TilesForm? _tilesForm;
 
-    public TrayApp(AgentHost host, IAgentLog log)
+    public TrayApp(AgentHost host, IAgentLog log, UpdateManager updates)
     {
-        _host = host; _log = log;
+        _host = host; _log = log; _updates = updates;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
         var menu = new ContextMenuStrip();
@@ -28,6 +30,11 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true,
         };
         _icon.DoubleClick += (_, _) => ShowTiles();
+        _icon.BalloonTipClicked += (_, _) => { if (_updates.Pending is { } o) ConfirmUpdate(o); };
+        _updates.Available += o => Post(() =>
+        {
+            _icon.ShowBalloonTip(10000, "ПК-панель", $"Доступно обновление {o.Version}. Нажмите, чтобы установить.", ToolTipIcon.Info);
+        });
         Rebuild(menu);
     }
 
@@ -41,6 +48,8 @@ internal sealed class TrayApp : ApplicationContext
         var head = new ToolStripMenuItem($"ПК-панель · порт {_host.Settings.Port}") { Enabled = false };
         menu.Items.Add(head);
         menu.Items.Add(new ToolStripSeparator());
+        if (_updates.Pending is { } upd)
+            menu.Items.Add($"Доступно обновление {upd.Version} — установить…", null, (_, _) => ConfirmUpdate(upd));
         menu.Items.Add("Показать PIN для нового телефона", null, (_, _) => ShowPin());
         menu.Items.Add("Настройки плиток…", null, (_, _) => ShowTiles());
 
@@ -69,6 +78,27 @@ internal sealed class TrayApp : ApplicationContext
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => ExitApp());
+    }
+
+    /// <summary>Подтверждение в трее, затем скачивание и тихая установка. Установщик сам закроет агента и запустит новую версию.</summary>
+    private void ConfirmUpdate(UpdateOffer offer)
+    {
+        if (_installing) return;
+        if (MessageBox.Show($"Доступно обновление {offer.Version}. Установить?\n\nАгент ненадолго перезапустится.", "ПК-панель",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        _installing = true;
+        Notify("Скачиваю обновление…");
+        _ = Task.Run(async () =>
+        {
+            var ok = false;
+            try { ok = await _updates.InstallAsync(offer, CancellationToken.None); }
+            catch (Exception e) { _log.Warn("Обновление не установлено: " + e.Message); FileLog.Crash("update-install", e); }
+            Post(() =>
+            {
+                _installing = false;
+                if (!ok) Notify("Обновление не удалось. Подробности в agent.log.");
+            });
+        });
     }
 
     private void ShowPin()

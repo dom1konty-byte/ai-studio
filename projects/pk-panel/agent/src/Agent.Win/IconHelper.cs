@@ -27,6 +27,10 @@ internal static class IconHelper
                 using var bmp = ico.ToBitmap();
                 return ToPng128(bmp);
             }
+            // Крупная иконка из оболочки (128×128, с прозрачностью), как в проводнике.
+            using (var big = Native.ShellIcon.Get(path, Size))
+                if (big is not null) return ToPng128(big);
+            // Запасной путь: маленькая иконка 32×32.
             using var assoc = Icon.ExtractAssociatedIcon(path);
             if (assoc is null) return null;
             using var b = assoc.ToBitmap();
@@ -44,9 +48,44 @@ internal static class IconHelper
             case TileKinds.Steam:
                 var id = t.Target[(t.Target.LastIndexOf('/') + 1)..];
                 var cover = SteamLocator.FindCoverFile(id);
-                return cover is null ? null : FromFile(cover);
+                return cover is null ? null : FromCover(cover);
             default: return null;
         }
+    }
+
+    /// <summary>Обложка игры: пропорции сохраняются, большая сторона не больше 256 (если PNG слишком тяжёлый — 192, затем 128).</summary>
+    public static string? FromCover(string path)
+    {
+        try
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length > 20 * 1024 * 1024) return null;
+            using var img = Image.FromFile(path);
+            foreach (var max in new[] { 256, 192, 128 })
+            {
+                var png = ToPngFit(img, max);
+                if (png.Length <= TileValidator.MaxIconBase64Length - 20_000) return png;
+            }
+            return ToPngFit(img, 128);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>PNG в base64, большая сторона не больше max, пропорции сохраняются, маленькие не увеличиваются.</summary>
+    public static string ToPngFit(Image src, int max)
+    {
+        var (w, h) = ImageMath.FitWithin(src.Width, src.Height, max);
+        using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Transparent);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(src, 0, 0, w, h);
+        }
+        using var ms = new MemoryStream();
+        bmp.Save(ms, ImageFormat.Png);
+        return Convert.ToBase64String(ms.ToArray());
     }
 
     public static string ToPng128(Image src)

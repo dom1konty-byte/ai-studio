@@ -3,6 +3,7 @@ import 'battery.dart';
 import 'pc_store.dart';
 import 'settings.dart';
 import 'transport.dart';
+import 'weather.dart';
 
 /// Всё внешнее (сеть, хранилище, батарея, время) в одном месте — в тестах подменяется.
 class AppServices {
@@ -12,6 +13,7 @@ class AppServices {
     required this.transport,
     required this.battery,
     required this.settings,
+    required this.weather,
     this.now = DateTime.now,
     this.deviceName = 'Телефон',
   });
@@ -21,6 +23,7 @@ class AppServices {
   final TransportFactory transport;
   final BatterySource battery;
   final AppSettings settings;
+  final WeatherService weather;
   final DateTime Function() now;
   final String deviceName;
 }

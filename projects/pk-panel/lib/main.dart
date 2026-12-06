@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +12,7 @@ import 'services/discovery.dart';
 import 'services/pc_store.dart';
 import 'services/settings.dart';
 import 'services/transport.dart';
+import 'services/weather.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -25,6 +27,7 @@ Future<void> main() async {
       transport: WsTransport.connect,
       battery: RealBatterySource(),
       settings: AppSettings(prefs),
+      weather: WeatherService(client: http.Client(), prefs: prefs),
     ),
   ));
 }

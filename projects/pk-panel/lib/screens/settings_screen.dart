@@ -62,6 +62,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (ok == true) widget.onLogout();
   }
 
+  Future<void> _editCity() async {
+    final ctl = TextEditingController(text: widget.settings.city);
+    final city = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: C.tile,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Город для погоды', style: TextStyle(fontSize: 20, color: C.text)),
+                const SizedBox(height: 8),
+                TextField(controller: ctl, autofocus: true, textInputAction: TextInputAction.done, onSubmitted: (v) => Navigator.pop(ctx, v)),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(child: SizedBox(height: 48, child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')))),
+                    const SizedBox(width: 8),
+                    Expanded(child: SizedBox(height: 48, child: FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Сохранить')))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (city != null) await widget.settings.setCity(city);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.settings;
@@ -97,6 +131,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           title: widget.pc.name,
                           subtitle: '${widget.pc.ip}:${widget.pc.port}',
                           trailing: OutlinedButton(onPressed: widget.onChangePc, child: const Text('Сменить ПК')),
+                        ),
+                        const _Section('Погода'),
+                        _Row(
+                          title: 'Город для погоды',
+                          subtitle: 'Погода из интернета телефона',
+                          trailing: OutlinedButton(onPressed: _editCity, child: Text(s.city)),
                         ),
                         const _Section('PIN'),
                         const _Row(

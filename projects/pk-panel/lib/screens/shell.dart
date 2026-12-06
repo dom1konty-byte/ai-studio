@@ -6,16 +6,17 @@ import '../models/pc.dart';
 import '../services/app_services.dart';
 import '../services/connection.dart';
 import '../state/panel_controller.dart';
+import '../state/weather_controller.dart';
 import '../theme.dart';
 import '../widgets/offline_overlay.dart';
 import '../widgets/page_dots.dart';
 import '../widgets/status_bar.dart';
 import 'buttons_page.dart';
-import 'menu_screen.dart';
 import 'panel_page.dart';
 import 'settings_screen.dart';
+import 'studio_page.dart';
 
-/// Рабочая оболочка: строка состояния, страницы Панель ↔ Кнопки (свайп), точки, меню.
+/// Рабочая оболочка: строка состояния с шестерёнкой, 3 страницы свайпом (Главная, Кнопки, Студия), точки.
 class Shell extends StatefulWidget {
   const Shell({super.key, required this.pc, required this.services, required this.onChangePc, required this.onLogout, this.connection});
 
@@ -34,8 +35,10 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   late final PcConnection _conn;
   late final PanelController _panel;
+  late final WeatherController _weather;
   late final PageController _pages;
   late int _page;
+  late String _city;
   StreamSubscription<String>? _errSub;
   final _messenger = GlobalKey<ScaffoldMessengerState>();
 
@@ -47,18 +50,28 @@ class _ShellState extends State<Shell> {
     _pages = PageController(initialPage: _page);
     _conn = widget.connection ?? PcConnection(pc: widget.pc, factory: s.transport, deviceName: s.deviceName);
     _panel = PanelController(connection: _conn, pcName: widget.pc.name, refresh: Duration(seconds: s.settings.refreshSeconds), now: s.now);
+    _weather = WeatherController(service: s.weather, city: () => s.settings.city);
+    _city = s.settings.city;
     s.settings.addListener(_onSettings);
     _errSub = _panel.errors.listen(_showError);
     _conn.start();
   }
 
-  void _onSettings() => _panel.refresh = Duration(seconds: widget.services.settings.refreshSeconds);
+  void _onSettings() {
+    final st = widget.services.settings;
+    _panel.refresh = Duration(seconds: st.refreshSeconds);
+    if (st.city != _city) {
+      _city = st.city;
+      _weather.cityChanged();
+    }
+  }
 
   @override
   void dispose() {
     widget.services.settings.removeListener(_onSettings);
     _errSub?.cancel();
     _panel.dispose();
+    _weather.dispose();
     _conn.dispose();
     _pages.dispose();
     super.dispose();
@@ -70,46 +83,23 @@ class _ShellState extends State<Shell> {
       ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 3)));
   }
 
-  void _goto(int page) {
-    _pages.animateToPage(page, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-  }
-
-  Future<void> _openMenu() async {
-    final choice = await Navigator.of(context).push<MenuChoice>(
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => MenuScreen(
-          battery: widget.services.battery,
-          now: widget.services.now,
-          pcName: widget.pc.name,
-          link: _conn.status,
-          currentPage: _page,
+        builder: (ctx) => SettingsScreen(
+          pc: widget.pc,
+          settings: widget.services.settings,
+          onChangePc: () {
+            Navigator.of(ctx).pop();
+            widget.onChangePc();
+          },
+          onLogout: () {
+            Navigator.of(ctx).pop();
+            widget.onLogout();
+          },
         ),
       ),
     );
-    if (!mounted || choice == null) return;
-    switch (choice) {
-      case MenuChoice.panel:
-        _goto(0);
-      case MenuChoice.buttons:
-        _goto(1);
-      case MenuChoice.settings:
-        await Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (ctx) => SettingsScreen(
-              pc: widget.pc,
-              settings: widget.services.settings,
-              onChangePc: () {
-                Navigator.of(ctx).pop();
-                widget.onChangePc();
-              },
-              onLogout: () {
-                Navigator.of(ctx).pop();
-                widget.onLogout();
-              },
-            ),
-          ),
-        );
-    }
   }
 
   Future<void> _power(String action) async {
@@ -139,31 +129,59 @@ class _ShellState extends State<Shell> {
           builder: (context, _) {
             final link = _panel.link;
             final down = link == LinkStatus.offline || link == LinkStatus.unauthorized;
-            return Column(
+            return Stack(
               children: [
-                PanelStatusBar(battery: s.battery, now: s.now, pcName: widget.pc.name, link: link, onMenu: _openMenu, loading: _panel.loading),
-                Expanded(
-                  child: Stack(
-                    children: [
-                      PageView(
-                        controller: _pages,
-                        onPageChanged: (i) {
-                          setState(() => _page = i);
-                          s.settings.setLastPage(i);
-                        },
+                Column(
+                  children: [
+                    PanelStatusBar(battery: s.battery, now: s.now, pcName: widget.pc.name, link: link, mainPage: _page == 0, loading: _panel.loading),
+                    Expanded(
+                      child: Stack(
                         children: [
-                          PanelPage(controller: _panel, onPower: _power),
-                          ButtonsPage(controller: _panel),
+                          PageView(
+                            controller: _pages,
+                            onPageChanged: (i) {
+                              setState(() => _page = i);
+                              s.settings.setLastPage(i);
+                            },
+                            children: [
+                              PanelPage(controller: _panel, weather: _weather, city: () => s.settings.city, now: s.now, onPower: _power),
+                              ButtonsPage(controller: _panel),
+                              StudioPage(controller: _panel),
+                            ],
+                          ),
+                          if (down)
+                            Positioned.fill(
+                              child: OfflineOverlay(pcName: widget.pc.name, link: link, onRetry: _panel.retry, onChangePc: widget.onChangePc),
+                            ),
                         ],
                       ),
-                      if (down)
-                        Positioned.fill(
-                          child: OfflineOverlay(pcName: widget.pc.name, link: link, onRetry: _panel.retry, onChangePc: widget.onChangePc),
+                    ),
+                    PageDots(count: 3, index: _page),
+                  ],
+                ),
+                // Шестерёнка в углу строки состояния; зона нажатия 48×48 выходит за высоту строки.
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  width: 48,
+                  height: 48,
+                  child: Semantics(
+                    button: true,
+                    label: 'Настройки',
+                    child: Tooltip(
+                      message: 'Настройки',
+                      child: InkResponse(
+                        onTap: _openSettings,
+                        radius: 26,
+                        child: const Column(
+                          children: [
+                            SizedBox(height: 30, child: Center(child: Icon(Icons.settings_outlined, size: 20, color: C.muted))),
+                          ],
                         ),
-                    ],
+                      ),
+                    ),
                   ),
                 ),
-                PageDots(count: 2, index: _page),
               ],
             );
           },

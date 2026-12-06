@@ -12,6 +12,7 @@ public sealed record LockCommand : AgentCommand;
 public sealed record PowerRequestCommand(string Action) : AgentCommand;
 public sealed record PowerConfirmCommand(string Action, string Nonce, string Mac) : AgentCommand;
 public sealed record TileOpenCommand(string Id) : AgentCommand;
+public sealed record MediaCommand(MediaAction Action) : AgentCommand;
 
 public sealed record CommandParseResult(AgentCommand? Command, string? Error)
 {
@@ -88,6 +89,13 @@ public static class CommandParser
                 if (nonce is null || mac is null || nonce.Length != 32 || mac.Length != 64) return CommandParseResult.Fail(BadArgs);
                 return CommandParseResult.Ok(new PowerConfirmCommand(action[..^"_confirm".Length], nonce, mac));
             }
+
+            case "media_prev":
+            case "media_playpause":
+            case "media_next":
+            case "media_seek_fwd20":
+                MediaService.TryParseAction(action, out var mediaAction);
+                return NoArgs() ? CommandParseResult.Ok(new MediaCommand(mediaAction)) : CommandParseResult.Fail(BadArgs);
 
             case "tile_open":
                 if (!Exactly("id")) return CommandParseResult.Fail(BadArgs);

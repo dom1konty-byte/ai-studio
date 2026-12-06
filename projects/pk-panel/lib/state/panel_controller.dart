@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/catalog.dart';
+import '../models/media.dart';
 import '../models/messages.dart';
 import '../models/stats.dart';
+import '../models/studio.dart';
 import '../services/connection.dart';
+import '../services/protocol.dart';
 
 /// Запрос подтверждения выключения/сна от агента.
 class PowerConfirm {
@@ -42,6 +45,10 @@ class PanelController extends ChangeNotifier {
 
   Stats? stats;
   Catalog? catalog;
+
+  /// Что играет; null — тишина или данных ещё нет.
+  MediaState? media;
+  StudioState? studio;
   DateTime? _lastStats;
   bool _disposed = false;
 
@@ -70,6 +77,14 @@ class PanelController extends ChangeNotifier {
       case CatalogMsg():
         catalog = m.catalog;
         _notify();
+      case MediaMsg():
+        final next = m.media;
+        // Обложка приходит один раз на дорожку: если поля нет, оставляем прежнюю.
+        media = next != null && !m.coverIncluded ? next.withCover(media?.cover) : next;
+        _notify();
+      case StudioMsg():
+        studio = m.studio;
+        _notify();
       default:
         break;
     }
@@ -79,15 +94,19 @@ class PanelController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  void _fail(String what) {
-    if (!_errors.isClosed) _errors.add('Не удалось: $what');
+  void _fail(String what, [String? code]) {
+    final reason = resultErrorReason(code);
+    if (!_errors.isClosed) _errors.add('Не удалось: $what${reason.isEmpty ? '' : ' — $reason'}');
   }
+
+  /// Текущее время для экранов (относительные подписи в «Студии»).
+  DateTime get now => _now();
 
   Future<ServerMessage?> _request(String what, String action, [Map<String, Object?>? args]) async {
     try {
       final r = await connection.request(action, args);
       if (r is ResultMsg && !r.ok) {
-        _fail(what);
+        _fail(what, r.error);
         return null;
       }
       return r;
@@ -123,6 +142,23 @@ class PanelController extends ChangeNotifier {
     await _request('сменить устройство звука', 'audio_device_next');
   }
 
+  Future<void> mediaPrev() async {
+    if (online && (media?.canPrev ?? false)) await _request('переключить трек', MediaAction.prev);
+  }
+
+  Future<void> mediaNext() async {
+    if (online && (media?.canNext ?? false)) await _request('переключить трек', MediaAction.next);
+  }
+
+  Future<void> mediaPlayPause() async {
+    if (online && (media?.canPlayPause ?? false)) await _request('пауза/воспроизведение', MediaAction.playPause);
+  }
+
+  /// «+20»: перемотка на 20 секунд вперёд.
+  Future<void> mediaSeekForward() async {
+    if (online && (media?.canSeek ?? false)) await _request('перемотать', MediaAction.seekForward20);
+  }
+
   Future<void> lock() async {
     if (!online) return;
     await _request('заблокировать ПК', 'lock');
@@ -144,7 +180,7 @@ class PanelController extends ChangeNotifier {
     final what = c.action == 'shutdown' ? 'выключить ПК' : 'отправить ПК в сон';
     try {
       final r = await connection.confirm(action: c.action, nonce: c.nonce);
-      if (r is ResultMsg && !r.ok) _fail(what);
+      if (r is ResultMsg && !r.ok) _fail(what, r.error);
     } on RequestFailed {
       _fail(what);
     }

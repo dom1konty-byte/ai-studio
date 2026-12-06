@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 /// Цвета из docs/design.md (вариант C2).
 abstract class C {
-  static const bg = Color(0xFF141516);
-  static const bar = Color(0xFF0D0F10);
+  static const bg = Color(0xFF111213);
+  static const line = Color(0xFF222426);
+  static const icon = Color(0xFF121314);
+  static const bar = Color(0xFF0E0F10);
   static const tile = Color(0xFF1C1E20);
   static const tilePressed = Color(0xFF26292C);
   static const text = Color(0xFFE8E6E1);

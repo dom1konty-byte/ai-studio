@@ -14,7 +14,7 @@ class PanelStatusBar extends StatefulWidget {
     required this.now,
     required this.pcName,
     required this.link,
-    this.onMenu,
+    this.mainPage = false,
     this.loading = false,
   });
 
@@ -22,7 +22,9 @@ class PanelStatusBar extends StatefulWidget {
   final DateTime Function() now;
   final String pcName;
   final LinkStatus link;
-  final VoidCallback? onMenu;
+
+  /// Главная: слева имя ПК (часы и дата крупно на самой странице), связь без «таблетки».
+  final bool mainPage;
 
   /// Тонкая линия прогресса под строкой (первое подключение).
   final bool loading;
@@ -63,7 +65,7 @@ class _PanelStatusBarState extends State<PanelStatusBar> {
     final color = online ? C.ok : (connecting ? C.muted : C.error);
     final label = online ? '${widget.pcName} · на связи' : (connecting ? '${widget.pcName} · подключение…' : '${widget.pcName} · нет связи');
     return Material(
-      color: C.bar,
+      color: widget.mainPage ? C.bg : C.bar,
       child: SizedBox(
         height: 30,
         child: Stack(
@@ -71,29 +73,15 @@ class _PanelStatusBarState extends State<PanelStatusBar> {
             Row(
               children: [
                 const SizedBox(width: 8),
-                if (widget.onMenu != null)
-                  Semantics(
-                    button: true,
-                    label: 'Меню',
-                    child: InkWell(
-                      onTap: widget.onMenu,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        height: 26,
-                        constraints: const BoxConstraints(minWidth: 72),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: C.tile, borderRadius: BorderRadius.circular(14)),
-                        child: const Text('☰ Меню', style: TextStyle(fontSize: 12, color: C.text)),
-                      ),
-                    ),
+                if (widget.mainPage)
+                  Text(widget.pcName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: C.muted))
+                else ...[
+                  Text(formatTime(_t), style: const TextStyle(fontSize: 18, color: C.text, fontWeight: FontWeight.w400)),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(formatDate(_t), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: C.muted)),
                   ),
-                const SizedBox(width: 8),
-                Text(formatTime(_t), style: const TextStyle(fontSize: 18, color: C.text, fontWeight: FontWeight.w400)),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(formatDate(_t), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: C.muted)),
-                ),
+                ],
                 const Spacer(),
                 Text(
                   _bat.level == null ? 'Телефон —' : 'Телефон ${_bat.level}%',
@@ -105,7 +93,7 @@ class _PanelStatusBarState extends State<PanelStatusBar> {
                   height: 22,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(11)),
+                  decoration: BoxDecoration(color: widget.mainPage ? null : color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(11)),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -123,7 +111,8 @@ class _PanelStatusBarState extends State<PanelStatusBar> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                // Место под шестерёнку настроек (её рисует и нажимает оболочка, зона 48×48).
+                const SizedBox(width: 48),
               ],
             ),
             if (widget.loading)

@@ -58,8 +58,7 @@ Future<PairedPc> pairWithPc({
           }
         case ErrorMsg():
           if (!done.isCompleted) {
-            final bad = m.code.contains('pin') || m.code.contains('bad');
-            done.completeError(PairException(bad ? PairFailure.badPin : PairFailure.rejected, m.code));
+            done.completeError(PairException(m.code == 'bad_pin' ? PairFailure.badPin : PairFailure.rejected, m.code));
           }
         default:
           break;

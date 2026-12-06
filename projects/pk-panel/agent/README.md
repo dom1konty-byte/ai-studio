@@ -7,3 +7,6 @@
 - Exe: `dotnet publish src/Agent.Win -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish` (только на Windows).
 - Установщик: `installer/setup.iss` (Inno Setup 6, `iscc /DAppVersion=1.0.0 /DPublishDir=..\publish setup.iss`); `PawnIO_setup.exe` положить рядом с `setup.iss`.
 - Файлы агента на ПК: `%APPDATA%\PkPanel` (tiles.json, devices.json, settings.json, cert.pfx, agent.log, crash.log). `PkPanelAgent.exe --quit` закрывает работающий агент.
+
+- Новое в 1.1: «Что играет» (WinRT, TFM `net10.0-windows10.0.19041.0`), «Студия» (`gh api` + сессии Claude Code), `available` у плиток, автообновление, иконки 128 px из оболочки и обложки Steam до 256 px. Протокол — `docs/architecture.md`, раздел «Уточнения протокола».
+- Для «Студии» на ПК нужен GitHub CLI в Program Files (`winget install GitHub.cli`) и `gh auth login`. Для автообновления релиз `pk-panel-agent-vX.Y.Z` должен содержать `setup.exe` и `setup.exe.sha256`.

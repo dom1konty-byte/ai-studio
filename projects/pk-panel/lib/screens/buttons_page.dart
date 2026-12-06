@@ -3,27 +3,25 @@ import 'package:material_ui/material_ui.dart';
 import '../state/panel_controller.dart';
 import '../widgets/tile_card.dart';
 
-/// Страница «Кнопки»: только плитки, сетка 5×3, дальше листается вниз.
+/// Страница «Кнопки» (вариант Y): 3×2 на экран, больше — прокрутка вниз.
 class ButtonsPage extends StatelessWidget {
   const ButtonsPage({super.key, required this.controller});
 
   final PanelController controller;
 
-  static const columns = 5;
-  static const rows = 3;
+  static const columns = 3;
+  static const rows = 2;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final tiles = c.tiles;
-    final empty = c.catalog != null && tiles.isEmpty;
-    final showAdd = c.catalog != null && tiles.length < columns * rows;
-    final count = tiles.length + (showAdd ? 1 : 0);
+    if (c.catalog != null && tiles.isEmpty) return const EmptyTiles();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
       child: LayoutBuilder(
         builder: (context, box) {
-          const gap = 6.0;
+          const gap = 10.0;
           final w = (box.maxWidth - gap * (columns - 1)) / columns;
           final h = (box.maxHeight - gap * (rows - 1)) / rows;
           return GridView.builder(
@@ -33,18 +31,10 @@ class ButtonsPage extends StatelessWidget {
               crossAxisSpacing: gap,
               childAspectRatio: w / h,
             ),
-            itemCount: count,
+            itemCount: tiles.length,
             itemBuilder: (context, i) {
-              if (i < tiles.length) {
-                final t = tiles[i];
-                return TileCard(tile: t, pressed: c.isPressed(t.id), enabled: c.online, onTap: () => c.openTile(t));
-              }
-              return AddTileCard(
-                empty: empty,
-                onTap: () => ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(const SnackBar(content: Text('Плитки добавляются в агенте на ПК: значок у часов → «Настройки плиток»'), duration: Duration(seconds: 3))),
-              );
+              final t = tiles[i];
+              return TileCard(tile: t, pressed: c.isPressed(t.id), enabled: c.online, onTap: () => c.openTile(t));
             },
           );
         },

@@ -54,13 +54,13 @@ class _ControlRowState extends State<ControlRow> {
     final vol = _drag ?? a.volume.toDouble();
     final en = widget.enabled;
     return SizedBox(
-      height: 52,
+      height: 56,
       child: Row(
         children: [
           Expanded(
             flex: 3,
-            child: Container(
-              decoration: BoxDecoration(color: C.tile, borderRadius: BorderRadius.circular(12)),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 4),
               child: Row(
                 children: [
                   IconButton(
@@ -91,7 +91,7 @@ class _ControlRowState extends State<ControlRow> {
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 12),
           Expanded(
             flex: 2,
             child: _Btn(
@@ -119,19 +119,16 @@ class _ControlRowState extends State<ControlRow> {
 }
 
 class _Btn extends StatelessWidget {
-  const _Btn({required this.child, required this.onTap, this.color = C.tile});
+  const _Btn({required this.child, required this.onTap});
 
   final Widget child;
   final VoidCallback? onTap;
-  final Color color;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: child)),
+      color: Colors.transparent,
+      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: child)),
     );
   }
 }
@@ -146,16 +143,16 @@ class _Small extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? C.error : C.text;
+    final base = danger ? C.error : C.text;
+    final color = onTap == null ? base.withValues(alpha: 0.4) : base;
     return SizedBox(
       width: 64,
       child: _Btn(
         onTap: onTap,
-        color: danger ? C.dangerBg : C.tile,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 20, color: color),
+            Icon(icon, size: 24, color: color),
             Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: color)),
           ],
         ),

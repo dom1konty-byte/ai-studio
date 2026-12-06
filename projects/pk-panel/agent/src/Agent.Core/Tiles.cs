@@ -33,6 +33,14 @@ public static partial class TileValidator
 
     public static bool IsValidId(string? id) => id is not null && IdRegex().IsMatch(id);
 
+    /// <summary>Есть ли на ПК то, что открывает плитка. url и steam — всегда да; app — файл; folder — папка.</summary>
+    public static bool IsAvailable(Tile t, IFileProbe probe) => t.Kind switch
+    {
+        TileKinds.App => probe.FileExists(t.Target),
+        TileKinds.Folder => probe.DirectoryExists(t.Target),
+        _ => true,
+    };
+
     public static string SteamUrl(string appId) => "steam://rungameid/" + appId;
 
     /// <summary>Возвращает текст ошибки или null, если плитка допустима.</summary>
@@ -125,6 +133,13 @@ public sealed class TileCatalog
     public IReadOnlyList<Tile> Tiles
     {
         get { lock (_lock) { return _tiles.Select(t => t.Clone()).ToList(); } }
+    }
+
+    /// <summary>Строка «id=0/1», меняется, когда файл или папка плитки появились или исчезли.</summary>
+    public string AvailabilitySignature()
+    {
+        var tiles = Tiles;
+        return string.Join("|", tiles.Select(t => t.Id + "=" + (TileValidator.IsAvailable(t, _probe) ? "1" : "0")));
     }
 
     public Tile? Find(string id)
