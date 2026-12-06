@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/theme.dart';
 import '../state/player.dart';
 
-/// Переход между экранами: сдвиг справа на 24dp + проявление, 300 мс, easeOutCubic.
+/// Переход между экранами: сдвиг справа на 24dp + проявление, 250 мс, easeOutCubic.
 /// Выключатель «Анимации» делает переход мгновенным.
 Future<T?> pushScreen<T>(BuildContext context, Widget screen) {
   final on = ProviderScope.containerOf(context).read(animationsEnabledProvider);
@@ -33,7 +33,7 @@ Future<T?> pushScreen<T>(BuildContext context, Widget screen) {
 void showInfo(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text, style: const TextStyle(color: WolnaColors.text)), duration: const Duration(seconds: 2)));
+    ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
 }
 
 /// Диалог с полем имени (создание и переименование плейлиста). Отмена возвращает null.
@@ -42,29 +42,30 @@ Future<String?> promptName(BuildContext context, {required String title, String 
   return showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(title),
+      title: Text(title.toUpperCase()),
       content: TextField(
         controller: controller,
         autofocus: true,
         textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(hintText: 'Название'),
+        style: mono(size: 15),
+        decoration: const InputDecoration(hintText: 'НАЗВАНИЕ'),
         onSubmitted: (v) => Navigator.of(context).pop(v),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Отмена')),
-        TextButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(action)),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('ОТМЕНА')),
+        TextButton(onPressed: () => Navigator.of(context).pop(controller.text), child: Text(action.toUpperCase())),
       ],
     ),
   );
 }
 
-/// Стеклянная шторка снизу.
-Future<T?> showGlassSheet<T>(BuildContext context, WidgetBuilder builder) {
+/// Шторка снизу: surface, рамка 1px, радиус 8.
+Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder) {
   return showModalBottomSheet<T>(
     context: context,
-    backgroundColor: Colors.transparent,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: false,
     builder: builder,
   );
 }

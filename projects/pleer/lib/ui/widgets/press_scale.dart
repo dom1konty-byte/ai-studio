@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Нажатие с лёгкой отдачей: сжатие до 0.94 и вибро.
+/// Нажатие: сжатие до 0.96 за 80 мс и вибро-тик. Неактивно: прозрачность 0.38.
 class PressScale extends StatefulWidget {
   const PressScale({super.key, required this.child, required this.onTap, this.heavy = false, this.enabled = true});
 
@@ -38,9 +38,8 @@ class _PressScaleState extends State<PressScale> {
               }
             : null,
         child: AnimatedScale(
-          scale: _down ? 0.94 : 1,
-          duration: Duration(milliseconds: _down ? 90 : 160),
-          curve: _down ? Curves.easeOut : Curves.easeOutBack,
+          scale: _down ? 0.96 : 1,
+          duration: const Duration(milliseconds: 80),
           child: widget.child,
         ),
       ),

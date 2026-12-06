@@ -4,14 +4,28 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/library.dart';
 import '../../state/recent.dart';
-import '../widgets/glass_panel.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/states.dart';
 import '../widgets/track_list.dart';
 
-/// Недавно игравшие (до 50). «Очистить» в меню.
+/// Недавно игравшие (до 50). «ОЧИСТИТЬ» с подтверждением.
 class RecentScreen extends ConsumerWidget {
   const RecentScreen({super.key});
+
+  Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('ОЧИСТИТЬ НЕДАВНЕЕ?'),
+        content: const Text('Треки на телефоне останутся.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ОТМЕНА')),
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('ОЧИСТИТЬ')),
+        ],
+      ),
+    );
+    if (ok ?? false) ref.read(recentProvider.notifier).clear();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -21,41 +35,33 @@ class RecentScreen extends ConsumerWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  Row(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Row(
                     children: [
                       IconButton(
                         tooltip: 'Назад',
                         onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Symbols.arrow_back_rounded, weight: 300),
+                        icon: const Icon(Symbols.arrow_back_sharp, weight: 300),
                       ),
-                      const Expanded(child: Text('Недавнее', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600))),
-                      PopupMenuButton<String>(
-                        tooltip: 'Меню',
-                        icon: const Icon(Symbols.more_vert_rounded, weight: 300),
-                        onSelected: (_) => ref.read(recentProvider.notifier).clear(),
-                        itemBuilder: (context) => [
-                          PopupMenuItem(value: 'clear', enabled: tracks.isNotEmpty, child: const Text('Очистить')),
-                        ],
-                      ),
+                      const Expanded(child: SizedBox.shrink()),
+                      if (tracks.isNotEmpty) TextButton(onPressed: () => _confirmClear(context, ref), child: const Text('ОЧИСТИТЬ')),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: GlassPanel(
-                      child: tracks.isEmpty
-                          ? const EmptyState(message: 'Пока ничего не играло', icon: Symbols.history_rounded)
-                          : TrackList(tracks: tracks),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const MiniPlayer(),
-                  const SizedBox(height: 12),
-                ],
-              ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: ScreenHeader(title: 'НЕДАВНЕЕ'),
+                ),
+                Expanded(
+                  child: tracks.isEmpty
+                      ? const EmptyState(message: 'ПОКА НИЧЕГО НЕ ИГРАЛО')
+                      : TrackList(tracks: tracks),
+                ),
+                const MiniPlayer(),
+              ],
             ),
           ),
         ),

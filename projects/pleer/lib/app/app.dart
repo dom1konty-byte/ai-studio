@@ -1,12 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../state/cover.dart';
 import '../state/permission.dart';
-import '../state/player.dart';
 import '../ui/screens/home_screen.dart';
 import '../ui/screens/permission_screen.dart';
-import '../ui/widgets/blob_background.dart';
+import '../ui/widgets/blink.dart';
 import 'theme.dart';
 
 class WolnaApp extends StatelessWidget {
@@ -20,18 +18,8 @@ class WolnaApp extends StatelessWidget {
       theme: buildTheme(),
       themeMode: ThemeMode.dark,
       darkTheme: buildTheme(),
-      // Один фон на всё приложение, под навигатором.
-      builder: (context, child) => Stack(
-        fit: StackFit.expand,
-        children: [
-          // Перестраивается только фон, а не всё MaterialApp.
-          Consumer(
-            builder: (context, ref, _) =>
-                BlobBackground(colors: ref.watch(blobColorsProvider), animate: ref.watch(animationsEnabledProvider)),
-          ),
-          if (child != null) child,
-        ],
-      ),
+      // Один общий тикер для мигающих точек.
+      builder: (context, child) => BlinkScope(child: child ?? const SizedBox.shrink()),
       home: const _RootGate(),
     );
   }

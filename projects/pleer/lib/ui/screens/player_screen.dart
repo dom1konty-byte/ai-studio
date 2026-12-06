@@ -9,14 +9,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../models/track.dart';
 import '../../state/player.dart';
-import '../format.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/glass_panel.dart';
+import '../widgets/dot_progress.dart';
+import '../widgets/dot_text.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/play_pause_button.dart';
 import 'queue_sheet.dart';
 import '../../state/favorites.dart';
-import '../widgets/press_scale.dart';
 
 /// Открывает полный плеер: панель выезжает снизу, обложка летит из мини-плеера (Hero).
 Future<void> openPlayer(BuildContext context) {
@@ -55,26 +54,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
   late final PageController _page = PageController(
     initialPage: math.max(0, ref.read(audioHandlerProvider).currentIndex),
   );
-  late final AnimationController _glow = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 4),
-    value: 0.5,
-  );
-
   // Смещение шторки при свайпе вниз (в пикселях).
   late final AnimationController _drag = AnimationController.unbounded(vsync: this, value: 0);
   bool _programmatic = false;
 
   @override
-  void initState() {
-    super.initState();
-    if (ref.read(animationsEnabledProvider)) _glow.repeat(reverse: true);
-  }
-
-  @override
   void dispose() {
     _page.dispose();
-    _glow.dispose();
     _drag.dispose();
     super.dispose();
   }
@@ -139,13 +125,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
                     builder: (context, c) {
                       final wide = c.maxWidth > 600;
                       final coverSize = wide
-                          ? math.min(320.0, c.maxHeight * 0.6)
-                          : math.max(120.0, math.min(math.min(230.0, c.maxWidth * 0.64), c.maxHeight - 450));
+                          ? math.min(320.0, c.maxHeight * 0.7)
+                          : math.max(120.0, math.min(c.maxWidth - 32, c.maxHeight - 380));
                       final pager = _CoverPager(
                         controller: _page,
                         queue: queue,
                         size: coverSize,
-                        glow: _glow,
+                        width: wide ? math.min(c.maxWidth / 2, 420) : c.maxWidth,
                         currentIndex: view?.index ?? handler.currentIndex,
                         onPageChanged: (i) {
                           if (!_programmatic && i != handler.currentIndex) handler.skipToQueueItem(i);
@@ -163,14 +149,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with TickerProvider
                                     ? Row(
                                         children: [
                                           Expanded(child: Center(child: pager)),
-                                          Expanded(
-                                            child: Center(child: SingleChildScrollView(child: controls)),
-                                          ),
+                                          Expanded(child: Center(child: SingleChildScrollView(child: controls))),
                                         ],
                                       )
-                                    : Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [pager, const SizedBox(height: 24), controls],
+                                    : SingleChildScrollView(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [pager, const SizedBox(height: 16), controls],
+                                        ),
                                       ),
                               ),
                             ),
@@ -192,24 +178,19 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
           IconTapButton(
-            icon: Symbols.keyboard_arrow_down_rounded,
+            icon: Symbols.expand_more_sharp,
             tooltip: 'Свернуть',
             size: 32,
             onTap: () => Navigator.of(context).maybePop(),
           ),
-          const Expanded(
-            child: Center(child: Text('Сейчас играет', style: dimStyle)),
+          Expanded(
+            child: Center(child: Text('ИГРАЕТ СЕЙЧАС', style: captionStyle.copyWith(letterSpacing: 12 * 0.08))),
           ),
-          IconTapButton(
-            icon: Symbols.queue_music_rounded,
-            tooltip: 'Очередь',
-            size: 28,
-            onTap: () => showQueue(context),
-          ),
+          const SizedBox(width: 48),
         ],
       ),
     );
@@ -221,7 +202,7 @@ class _CoverPager extends StatelessWidget {
     required this.controller,
     required this.queue,
     required this.size,
-    required this.glow,
+    required this.width,
     required this.currentIndex,
     required this.onPageChanged,
   });
@@ -229,46 +210,22 @@ class _CoverPager extends StatelessWidget {
   final PageController controller;
   final List<Track> queue;
   final double size;
-  final Animation<double> glow;
+  final double width;
   final int currentIndex;
   final ValueChanged<int> onPageChanged;
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
     return SizedBox(
-      width: math.min(width, size + 120),
-      height: size + 48,
+      width: width,
+      height: size,
       child: PageView.builder(
         controller: controller,
         itemCount: queue.length,
         onPageChanged: onPageChanged,
         itemBuilder: (context, i) {
           final m = queue[i];
-          Widget cover = AnimatedBuilder(
-            animation: glow,
-            child: CoverArt(
-              albumId: m.albumId,
-              seed: m.album,
-              size: size,
-              radius: WolnaRadius.bigCover,
-              cacheWidth: 640,
-            ),
-            builder: (context, child) {
-              final accent = Theme.of(context).colorScheme.primary;
-              final pulse = 0.2 + 0.15 * Curves.easeInOut.transform(glow.value);
-              return DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(WolnaRadius.bigCover),
-                  boxShadow: [
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 32, offset: const Offset(0, 16)),
-                    BoxShadow(color: accent.withValues(alpha: pulse), blurRadius: 40),
-                  ],
-                ),
-                child: child,
-              );
-            },
-          );
+          Widget cover = CoverArt(albumId: m.albumId, seed: m.album, size: size, cacheWidth: 640);
           if (i == currentIndex) cover = Hero(tag: coverHeroTag, child: cover);
           return Center(child: cover);
         },
@@ -292,103 +249,47 @@ class _Controls extends ConsumerWidget {
     final trackId = item.extras?['trackId'] as int?;
     final favorite = trackId != null && ref.watch(favoritesProvider).contains(trackId);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            switchInCurve: Curves.easeOut,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: SlideTransition(
-                position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(anim),
-                child: child,
-              ),
-            ),
-            child: Column(
-              key: ValueKey(item.id),
-              children: [
-                Text(
-                  item.title,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  item.artist ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, color: WolnaColors.textDim),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          _SeekBar(total: item.duration ?? Duration.zero, onSeek: handler.seek),
+          DotMatrixText(item.title, key: ValueKey(item.id), pitch: 4, maxLines: 2, typewriter: true),
           const SizedBox(height: 8),
+          Text(
+            (item.artist ?? '').toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: mono(size: 14, color: WolnaColors.textDim, letterSpacing: 14 * 0.04),
+          ),
+          const SizedBox(height: 4),
+          DotProgress(total: item.duration ?? Duration.zero, onSeek: handler.seek),
+          const SizedBox(height: 4),
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconTapButton(
-                icon: Symbols.skip_previous_rounded,
-                tooltip: 'Предыдущий',
-                size: 32,
-                onTap: handler.skipToPrevious,
-              ),
-              const SizedBox(width: 16),
-              PressScale(
-                heavy: true,
-                onTap: () => playing ? handler.pause() : handler.play(),
-                child: Semantics(
-                  button: true,
-                  label: playing ? 'Пауза' : 'Играть',
-                  child: GlassPanel(
-                    blur: false,
-                    radius: 28,
-                    color: WolnaColors.glassSel,
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: Center(child: PlayPauseIcon(playing: playing)),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              IconTapButton(
-                icon: Symbols.skip_next_rounded,
-                tooltip: 'Следующий',
-                size: 32,
-                onTap: handler.hasNext ? handler.skipToNext : null,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const _VolumeRow(),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconTapButton(
-                icon: Symbols.shuffle_rounded,
+                icon: Symbols.shuffle_sharp,
                 tooltip: shuffle ? 'Перемешивание включено' : 'Перемешать',
                 active: shuffle,
                 onTap: () =>
                     handler.setShuffleMode(shuffle ? AudioServiceShuffleMode.none : AudioServiceShuffleMode.all),
               ),
-              const SizedBox(width: 32),
               IconTapButton(
-                icon: Symbols.favorite_rounded,
-                tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
-                active: favorite,
-                onTap: trackId == null ? null : () => ref.read(favoritesProvider.notifier).toggle(trackId),
+                icon: Symbols.skip_previous_sharp,
+                tooltip: 'Предыдущий',
+                size: 32,
+                onTap: handler.skipToPrevious,
               ),
-              const SizedBox(width: 32),
+              PlayCircleButton(playing: playing, onTap: () => playing ? handler.pause() : handler.play()),
               IconTapButton(
-                icon: repeat == AudioServiceRepeatMode.one ? Symbols.repeat_one_rounded : Symbols.repeat_rounded,
+                icon: Symbols.skip_next_sharp,
+                tooltip: 'Следующий',
+                size: 32,
+                onTap: handler.hasNext ? handler.skipToNext : null,
+              ),
+              IconTapButton(
+                icon: repeat == AudioServiceRepeatMode.one ? Symbols.repeat_one_sharp : Symbols.repeat_sharp,
                 tooltip: switch (repeat) {
                   AudioServiceRepeatMode.none => 'Повтор выключен',
                   AudioServiceRepeatMode.one => 'Повтор трека',
@@ -403,84 +304,24 @@ class _Controls extends ConsumerWidget {
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SeekBar extends ConsumerStatefulWidget {
-  const _SeekBar({required this.total, required this.onSeek});
-
-  final Duration total;
-  final Future<void> Function(Duration) onSeek;
-
-  @override
-  ConsumerState<_SeekBar> createState() => _SeekBarState();
-}
-
-class _SeekBarState extends ConsumerState<_SeekBar> {
-  double? _dragMs;
-
-  @override
-  Widget build(BuildContext context) {
-    final totalMs = math.max(1, widget.total.inMilliseconds).toDouble();
-    final pos = ref.watch(positionProvider).value ?? Duration.zero;
-    final value = (_dragMs ?? pos.inMilliseconds.toDouble()).clamp(0.0, totalMs);
-    return Column(
-      children: [
-        Slider(
-          value: value,
-          max: totalMs,
-          onChanged: (v) => setState(() => _dragMs = v),
-          onChangeEnd: (v) async {
-            await widget.onSeek(Duration(milliseconds: v.round()));
-            if (mounted) setState(() => _dragMs = null);
-          },
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(formatDuration(Duration(milliseconds: value.round())), style: timeStyle),
-              Text(formatDuration(widget.total), style: timeStyle),
+              IconTapButton(
+                icon: Symbols.favorite_sharp,
+                tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
+                active: favorite,
+                onTap: trackId == null ? null : () => ref.read(favoritesProvider.notifier).toggle(trackId),
+              ),
+              IconTapButton(
+                icon: Symbols.queue_music_sharp,
+                tooltip: 'Очередь',
+                onTap: () => showQueue(context),
+              ),
             ],
           ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Громкость плеера (не системная): volume_down, тонкий слайдер, volume_up.
-class _VolumeRow extends ConsumerStatefulWidget {
-  const _VolumeRow();
-
-  @override
-  ConsumerState<_VolumeRow> createState() => _VolumeRowState();
-}
-
-class _VolumeRowState extends ConsumerState<_VolumeRow> {
-  late double _value = ref.read(audioHandlerProvider).volume;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(Symbols.volume_down_rounded, size: 24, weight: 300, color: WolnaColors.textDim),
-        Expanded(
-          child: Slider(
-            value: _value,
-            semanticFormatterCallback: (v) => 'Громкость ${(v * 100).round()}%',
-            onChanged: (v) {
-              setState(() => _value = v);
-              ref.read(audioHandlerProvider).setVolume(v);
-            },
-          ),
-        ),
-        const Icon(Symbols.volume_up_rounded, size: 24, weight: 300, color: WolnaColors.textDim),
-      ],
+        ],
+      ),
     );
   }
 }

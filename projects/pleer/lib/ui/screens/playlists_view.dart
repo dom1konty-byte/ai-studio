@@ -7,17 +7,14 @@ import '../../models/playlist.dart';
 import '../../models/track.dart';
 import '../../state/library.dart';
 import '../../state/playlists.dart';
-import '../../state/recent.dart';
 import '../format.dart';
 import '../routes.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/glass_panel.dart';
 import '../widgets/row_tile.dart';
 import '../widgets/states.dart';
 import 'playlist_screen.dart';
-import 'recent_screen.dart';
 
-/// Вкладка «Плейлисты»: первая строка «Недавнее», дальше плейлисты, кнопка «Новый».
+/// Вкладка «Плейлисты»: шапка с кнопкой «+ НОВЫЙ», ниже список.
 class PlaylistsView extends ConsumerWidget {
   const PlaylistsView({super.key});
 
@@ -25,84 +22,48 @@ class PlaylistsView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final playlists = ref.watch(playlistsProvider);
     final repo = ref.watch(libraryProvider).repository;
-    final recentCount = repo.byIds(ref.watch(recentProvider)).length;
 
-    return GlassPanel(
-      child: Stack(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(WolnaRadius.panel),
-            child: Column(
-              children: [
-                const SizedBox(height: 8),
-                RowTile(
-                  leading: const SizedBox(width: 48, height: 48, child: Icon(Symbols.history_rounded, size: 28, weight: 300, color: WolnaColors.textDim)),
-                  title: 'Недавнее',
-                  subtitle: tracksCount(recentCount),
-                  onTap: () => pushScreen<void>(context, const RecentScreen()),
-                ),
-                Expanded(
-                  child: playlists.isEmpty
-                      ? const EmptyState(message: 'Плейлистов пока нет', icon: Symbols.queue_music_rounded)
-                      : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 80),
-                          itemCount: playlists.length,
-                          itemExtent: 64,
-                          itemBuilder: (context, i) {
-                            final p = playlists[i];
-                            final tracks = repo.byIds(p.trackIds);
-                            return RowTile(
-                              leading: PlaylistMosaic(tracks: tracks),
-                              title: p.name,
-                              subtitle: tracksCount(tracks.length),
-                              onTap: () => pushScreen<void>(context, PlaylistScreen(playlistId: p.id)),
-                              trailing: _PlaylistMenu(playlist: p),
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
+    Future<void> create() async {
+      final name = await promptName(context, title: 'Новый плейлист', action: 'Создать');
+      if (name != null) ref.read(playlistsProvider.notifier).create(name);
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            children: [
+              Expanded(child: Text('ПЛЕЙЛИСТЫ', style: mono(size: 13, weight: 500, letterSpacing: 13 * 0.08))),
+              OutlinedButton(onPressed: create, child: const Text('+ НОВЫЙ')),
+            ],
           ),
-          Positioned(
-            right: 12,
-            bottom: 12,
-            child: GlassPanel(
-              blur: false,
-              radius: 24,
-              color: WolnaColors.glassSel,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () async {
-                    final name = await promptName(context, title: 'Новый плейлист', action: 'Создать');
-                    if (name != null) ref.read(playlistsProvider.notifier).create(name);
+        ),
+        Expanded(
+          child: playlists.isEmpty
+              ? EmptyState(message: 'ПЛЕЙЛИСТОВ ЕЩЁ НЕТ', actionLabel: '+ СОЗДАТЬ', onAction: create)
+              : ListView.builder(
+                  itemCount: playlists.length,
+                  itemExtent: 64,
+                  itemBuilder: (context, i) {
+                    final p = playlists[i];
+                    final tracks = repo.byIds(p.trackIds);
+                    return RowTile(
+                      leading: PlaylistMosaic(tracks: tracks),
+                      title: p.name,
+                      subtitle: tracksCount(tracks.length).toUpperCase(),
+                      onTap: () => pushScreen<void>(context, PlaylistScreen(playlistId: p.id)),
+                      trailing: _PlaylistMenu(playlist: p),
+                    );
                   },
-                  child: const SizedBox(
-                    height: 48,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Symbols.add_rounded, weight: 300),
-                          SizedBox(width: 8),
-                          Text('Новый', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    ),
-                  ),
                 ),
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// Мозаика 2x2 из обложек (48dp).
+/// Мозаика 2x2 из обложек.
 class PlaylistMosaic extends StatelessWidget {
   const PlaylistMosaic({super.key, required this.tracks, this.size = 48});
 
@@ -114,13 +75,14 @@ class PlaylistMosaic extends StatelessWidget {
     final cell = size / 2;
     Widget at(int i) => i < tracks.length
         ? CoverArt(albumId: tracks[i].albumId, seed: tracks[i].album, size: cell, radius: 0, cacheWidth: 96)
-        : SizedBox(width: cell, height: cell, child: ColoredBox(color: Colors.white.withValues(alpha: 0.06)));
+        : SizedBox(width: cell, height: cell, child: const ColoredBox(color: WolnaColors.surface));
     return RepaintBoundary(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(size / 4),
-        child: SizedBox(
+        borderRadius: BorderRadius.circular(WolnaRadius.small),
+        child: Container(
           width: size,
           height: size,
+          foregroundDecoration: BoxDecoration(border: Border.all(color: WolnaColors.line)),
           child: Column(
             children: [
               Row(children: [at(0), at(1)]),
@@ -142,7 +104,7 @@ class _PlaylistMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return PopupMenuButton<String>(
       tooltip: 'Меню плейлиста',
-      icon: const Icon(Symbols.more_vert_rounded, size: 22, weight: 300, color: WolnaColors.textDim),
+      icon: const Icon(Symbols.more_vert_sharp, size: 24, weight: 300, color: WolnaColors.textDim),
       onSelected: (v) async {
         final controller = ref.read(playlistsProvider.notifier);
         if (v == 'rename') {
@@ -152,11 +114,11 @@ class _PlaylistMenu extends ConsumerWidget {
           final ok = await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
-              title: Text('Удалить «${playlist.name}»?'),
+              title: Text('УДАЛИТЬ «${playlist.name.toUpperCase()}»?'),
               content: const Text('Треки на телефоне останутся.'),
               actions: [
-                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Отмена')),
-                TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Удалить')),
+                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ОТМЕНА')),
+                TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('УДАЛИТЬ')),
               ],
             ),
           );
@@ -164,8 +126,8 @@ class _PlaylistMenu extends ConsumerWidget {
         }
       },
       itemBuilder: (context) => const [
-        PopupMenuItem(value: 'rename', child: Text('Переименовать')),
-        PopupMenuItem(value: 'delete', child: Text('Удалить')),
+        PopupMenuItem(value: 'rename', child: Text('ПЕРЕИМЕНОВАТЬ')),
+        PopupMenuItem(value: 'delete', child: Text('УДАЛИТЬ')),
       ],
     );
   }

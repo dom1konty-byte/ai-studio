@@ -8,11 +8,10 @@ import '../../state/favorites.dart';
 import '../../state/player.dart';
 import '../../state/playlists.dart';
 import '../routes.dart';
-import 'glass_panel.dart';
 
 /// Меню трека «⋮»: в плейлист, играть следующим, избранное.
 Future<void> showTrackMenu(BuildContext context, Track track) {
-  return showGlassSheet<void>(context, (sheet) => _TrackMenu(track: track, parent: context));
+  return showAppSheet<void>(context, (sheet) => _TrackMenu(track: track, parent: context));
 }
 
 class _TrackMenu extends ConsumerWidget {
@@ -26,9 +25,9 @@ class _TrackMenu extends ConsumerWidget {
     final fav = ref.watch(favoritesProvider).contains(track.id);
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: GlassPanel(
-          color: sheetColor,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Material(
+          color: Colors.transparent,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -36,19 +35,19 @@ class _TrackMenu extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  child: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono(size: 15, weight: 500)),
                 ),
               ),
-              _item(Symbols.playlist_add_rounded, 'Добавить в плейлист', () {
+              _item(Symbols.playlist_add_sharp, 'ДОБАВИТЬ В ПЛЕЙЛИСТ', () {
                 Navigator.of(context).pop();
                 if (parent.mounted) showPlaylistPicker(parent, track);
               }),
-              _item(Symbols.queue_play_next_rounded, 'Играть следующим', () {
+              _item(Symbols.queue_play_next_sharp, 'ИГРАТЬ СЛЕДУЮЩИМ', () {
                 Navigator.of(context).pop();
                 ref.read(audioHandlerProvider).playNext(track);
                 if (parent.mounted) showInfo(parent, 'Будет следующим');
               }),
-              _item(Symbols.favorite_rounded, fav ? 'Убрать из избранного' : 'В избранное', () {
+              _item(Symbols.favorite_sharp, fav ? 'УБРАТЬ ИЗ ИЗБРАННОГО' : 'В ИЗБРАННОЕ', () {
                 ref.read(favoritesProvider.notifier).toggle(track.id);
                 Navigator.of(context).pop();
               }, fill: fav),
@@ -70,7 +69,7 @@ class _TrackMenu extends ConsumerWidget {
 
 /// Выбор плейлиста для трека (или создание нового).
 Future<void> showPlaylistPicker(BuildContext context, Track track) {
-  return showGlassSheet<void>(context, (sheet) => _PlaylistPicker(track: track, parent: context));
+  return showAppSheet<void>(context, (sheet) => _PlaylistPicker(track: track, parent: context));
 }
 
 class _PlaylistPicker extends ConsumerWidget {
@@ -85,25 +84,28 @@ class _PlaylistPicker extends ConsumerWidget {
     final controller = ref.read(playlistsProvider.notifier);
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: GlassPanel(
-          color: sheetColor,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Material(
+          color: Colors.transparent,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Align(alignment: Alignment.centerLeft, child: Text('Добавить в плейлист', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('ДОБАВИТЬ В ПЛЕЙЛИСТ', style: mono(size: 13, weight: 500, letterSpacing: 13 * 0.08, color: WolnaColors.textDim)),
+                  ),
                 ),
                 ListTile(
                   minTileHeight: 48,
-                  leading: const Icon(Symbols.add_rounded, weight: 300),
-                  title: const Text('Новый плейлист'),
+                  leading: const Icon(Symbols.add_sharp, weight: 300),
+                  title: const Text('НОВЫЙ ПЛЕЙЛИСТ'),
                   onTap: () async {
                     Navigator.of(context).pop();
-                    final name = await promptName(parent, title: 'Новый плейлист', action: 'Создать');
+                    final name = await promptName(parent, title: 'НОВЫЙ ПЛЕЙЛИСТ', action: 'Создать');
                     if (name == null) return;
                     final p = controller.create(name);
                     controller.addTrack(p.id, track.id);
@@ -118,7 +120,7 @@ class _PlaylistPicker extends ConsumerWidget {
                       final p = playlists[i];
                       return ListTile(
                         minTileHeight: 48,
-                        leading: const Icon(Symbols.queue_music_rounded, weight: 300),
+                        leading: const Icon(Symbols.queue_music_sharp, weight: 300),
                         title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                         onTap: () {
                           final added = controller.addTrack(p.id, track.id);

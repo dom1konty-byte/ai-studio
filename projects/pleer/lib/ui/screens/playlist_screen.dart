@@ -9,15 +9,16 @@ import '../../models/track.dart';
 import '../../state/library.dart';
 import '../../state/playlists.dart';
 import '../format.dart';
+import '../routes.dart';
+import '../widgets/collection_header.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/glass_panel.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/play_buttons.dart';
 import '../widgets/states.dart';
 import '../widgets/track_list.dart';
 import 'playlists_view.dart';
 
-/// Содержимое плейлиста. Кнопка «править» включает перетаскивание и удаление треков.
+/// Содержимое плейлиста. «ПРАВИТЬ» включает перетаскивание, удаление треков и переименование.
 class PlaylistScreen extends ConsumerStatefulWidget {
   const PlaylistScreen({super.key, required this.playlistId});
 
@@ -42,55 +43,44 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
+            child: Column(
+              children: [
+                BackBar(
+                  actions: [
+                    if (_edit && playlist != null)
                       IconButton(
-                        tooltip: 'Назад',
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Symbols.arrow_back_rounded, weight: 300),
+                        tooltip: 'Переименовать',
+                        onPressed: () async {
+                          final name = await promptName(context, title: 'Переименовать', initial: playlist.name, action: 'Готово');
+                          if (name != null) controller.rename(playlist.id, name);
+                        },
+                        icon: const Icon(Symbols.edit_sharp, weight: 300),
                       ),
-                      Expanded(
-                        child: Text(playlist?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
-                      ),
-                      IconButton(
-                        tooltip: _edit ? 'Готово' : 'Править',
-                        onPressed: playlist == null ? null : () => setState(() => _edit = !_edit),
-                        icon: Icon(_edit ? Symbols.check_rounded : Symbols.edit_rounded, weight: 300),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      PlaylistMosaic(tracks: tracks, size: 96),
-                      const SizedBox(width: 16),
-                      Expanded(child: Text('${tracksCount(tracks.length)} · ${formatDuration(sumDuration(tracks))}', style: dimStyle)),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  PlayButtons(tracks: [...tracks]),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: GlassPanel(
-                      child: tracks.isEmpty
-                          ? const EmptyState(message: 'В плейлисте пусто. Добавь треки через «⋮» у трека', icon: Symbols.queue_music_rounded)
-                          : _edit
-                              ? _EditList(
-                                  tracks: [...tracks],
-                                  onReorder: (o, n) => controller.reorder(widget.playlistId, o, n),
-                                  onRemove: (id) => controller.removeTrack(widget.playlistId, id),
-                                )
-                              : TrackList(tracks: [...tracks]),
+                    TextButton(
+                      onPressed: playlist == null ? null : () => setState(() => _edit = !_edit),
+                      child: Text(_edit ? 'ГОТОВО' : 'ПРАВИТЬ'),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  const MiniPlayer(),
-                  const SizedBox(height: 12),
-                ],
-              ),
+                  ],
+                ),
+                CollectionHeader(
+                  cover: (size) => PlaylistMosaic(tracks: tracks, size: size),
+                  title: playlist?.name ?? '',
+                  lines: ['${tracksCount(tracks.length)} · ${formatDuration(sumDuration(tracks))}'],
+                ),
+                Padding(padding: const EdgeInsets.all(16), child: PlayButtons(tracks: [...tracks])),
+                Expanded(
+                  child: tracks.isEmpty
+                      ? const EmptyState(message: 'В ПЛЕЙЛИСТЕ ПУСТО. ДОБАВЬ ТРЕКИ ЧЕРЕЗ «⋮»')
+                      : _edit
+                          ? _EditList(
+                              tracks: [...tracks],
+                              onReorder: (o, n) => controller.reorder(widget.playlistId, o, n),
+                              onRemove: (id) => controller.removeTrack(widget.playlistId, id),
+                            )
+                          : TrackList(tracks: [...tracks]),
+                ),
+                const MiniPlayer(),
+              ],
             ),
           ),
         ),
@@ -99,7 +89,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   }
 }
 
-/// Режим правки: ручки перетаскивания и «минус» у каждой строки. Строка при подъёме: масштаб 1.03, тень.
+/// Режим правки: ручка перетаскивания справа и «минус» слева. Поднятая строка: рамка 1px и фон surface, без тени.
 class _EditList extends StatelessWidget {
   const _EditList({required this.tracks, required this.onReorder, required this.onRemove});
 
@@ -109,69 +99,55 @@ class _EditList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(WolnaRadius.panel),
-      child: ReorderableListView.builder(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        buildDefaultDragHandles: false,
-        itemCount: tracks.length,
-        itemExtent: 64,
-        onReorderStart: (_) => HapticFeedback.selectionClick(),
-        onReorderItem: onReorder,
-        proxyDecorator: (child, index, animation) => AnimatedBuilder(
-          animation: animation,
-          builder: (context, child) {
-            final t = Curves.easeOut.transform(animation.value);
-            return Transform.scale(
-              scale: 1 + 0.03 * t,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Color.lerp(Colors.transparent, const Color(0xFF3A3842), t),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.4 * t), blurRadius: 24 * t, offset: Offset(0, 8 * t))],
-                ),
-                child: child,
-              ),
-            );
-          },
-          child: child,
+    return ReorderableListView.builder(
+      buildDefaultDragHandles: false,
+      itemCount: tracks.length,
+      itemExtent: 64,
+      onReorderStart: (_) => HapticFeedback.selectionClick(),
+      onReorderItem: onReorder,
+      proxyDecorator: (child, index, animation) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: WolnaColors.surface,
+          border: Border.all(color: WolnaColors.text),
         ),
-        itemBuilder: (context, i) {
-          final t = tracks[i];
-          return SizedBox(
-            key: ValueKey(t.id),
-            height: 64,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Убрать из плейлиста',
-                    onPressed: () => onRemove(t.id),
-                    icon: const Icon(Symbols.remove_circle_outline_rounded, weight: 300, color: WolnaColors.error),
-                  ),
-                  CoverArt(albumId: t.albumId, seed: t.album, size: 48),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                        Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: dimStyle),
-                      ],
-                    ),
-                  ),
-                  ReorderableDragStartListener(
-                    index: i,
-                    child: const SizedBox(width: 48, height: 48, child: Icon(Symbols.drag_handle_rounded, weight: 300, color: WolnaColors.textDim)),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+        child: child,
       ),
+      itemBuilder: (context, i) {
+        final t = tracks[i];
+        return Material(
+          key: ValueKey(t.id),
+          color: Colors.transparent,
+          child: SizedBox(
+            height: 64,
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Убрать из плейлиста',
+                  onPressed: () => onRemove(t.id),
+                  icon: const Icon(Symbols.remove_sharp, weight: 300, color: WolnaColors.accent),
+                ),
+                CoverArt(albumId: t.albumId, seed: t.album, size: 48),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono(size: 15, weight: 500)),
+                      const SizedBox(height: 2),
+                      Text(t.artist.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: captionStyle),
+                    ],
+                  ),
+                ),
+                ReorderableDragStartListener(
+                  index: i,
+                  child: const SizedBox(width: 48, height: 48, child: Icon(Symbols.drag_handle_sharp, weight: 300, color: WolnaColors.textDim)),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -1,20 +1,53 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
-import 'glass_panel.dart';
+import '../../state/player.dart';
+import 'blink.dart';
+import 'dot_grid.dart';
+import 'dot_text.dart';
 
-/// Сканирование: 6 мерцающих строк-скелетов и подпись.
-class ScanSkeleton extends StatefulWidget {
+/// Заголовок экрана: точечный текст 32, при желании кнопка «назад» и действия справа.
+class ScreenHeader extends StatelessWidget {
+  const ScreenHeader({super.key, required this.title, this.back = false, this.actions = const [], this.pitch = 32 / 7, this.maxLines = 1});
+
+  final String title;
+  final bool back;
+  final List<Widget> actions;
+  final double pitch;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          if (back)
+            IconButton(
+              tooltip: 'Назад',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Symbols.arrow_back_sharp, weight: 300),
+            ),
+          Expanded(child: DotMatrixText(title, pitch: pitch, typewriter: true, maxLines: maxLines)),
+          ...actions,
+        ],
+      ),
+    );
+  }
+}
+
+/// Сканирование: ряд из 12 точек, по нему бежит белая, подпись снизу.
+class ScanSkeleton extends ConsumerStatefulWidget {
   const ScanSkeleton({super.key});
 
   @override
-  State<ScanSkeleton> createState() => _ScanSkeletonState();
+  ConsumerState<ScanSkeleton> createState() => _ScanSkeletonState();
 }
 
-class _ScanSkeletonState extends State<ScanSkeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
-    ..repeat(reverse: true);
+class _ScanSkeletonState extends ConsumerState<ScanSkeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 960));
 
   @override
   void dispose() {
@@ -24,106 +57,78 @@ class _ScanSkeletonState extends State<ScanSkeleton> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Align(alignment: Alignment.centerLeft, child: Text('Ищу музыку…', style: dimStyle)),
-        ),
-        Expanded(
-          child: AnimatedBuilder(
+    final on = ref.watch(animationsEnabledProvider);
+    if (on && !_c.isAnimating) _c.repeat();
+    if (!on && _c.isAnimating) _c.stop();
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedBuilder(
             animation: _c,
             builder: (context, _) {
-              final alpha = 0.04 + 0.04 * _c.value;
-              Widget bar(double w, double h) => Container(
-                    width: w,
-                    height: h,
-                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: alpha), borderRadius: BorderRadius.circular(6)),
-                  );
-              return ListView(
-                physics: const NeverScrollableScrollPhysics(),
+              final idx = (_c.value * 12).floor().clamp(0, 11);
+              return Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (var i = 0; i < 6; i++)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(color: Colors.white.withValues(alpha: alpha), borderRadius: BorderRadius.circular(12)),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [bar(160, 14), const SizedBox(height: 8), bar(100, 10)]),
-                        ],
-                      ),
+                  for (var i = 0; i < 12; i++)
+                    Container(
+                      width: 6,
+                      height: 6,
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: i == idx ? WolnaColors.text : WolnaColors.dotOff),
                     ),
                 ],
               );
             },
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.message, this.actionLabel, this.onAction, this.icon = Symbols.music_off_rounded});
-
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: WolnaColors.textDim, weight: 300),
-            const SizedBox(height: 16),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: WolnaColors.textDim)),
-            if (actionLabel != null) ...[
-              const SizedBox(height: 16),
-              GlassButton(label: actionLabel!, onPressed: onAction),
-            ],
-          ],
-        ),
+          const SizedBox(height: 16),
+          Text('СКАНИРУЮ…', style: mono(size: 13, letterSpacing: 13 * 0.08)),
+        ],
       ),
     );
   }
 }
 
-/// Широкая стеклянная кнопка высотой 48.
-class GlassButton extends StatelessWidget {
-  const GlassButton({super.key, required this.label, required this.onPressed, this.expand = false});
+class EmptyState extends StatelessWidget {
+  const EmptyState({super.key, required this.message, this.actionLabel, this.onAction, this.error = false, this.lit = const {}});
 
-  final String label;
-  final VoidCallback? onPressed;
-  final bool expand;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  /// Ошибка: красная точка и текст рядом.
+  final bool error;
+  final Set<int> lit;
 
   @override
   Widget build(BuildContext context) {
-    return GlassPanel(
-      blur: false,
-      radius: 24,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: 48, minWidth: expand ? double.infinity : 160),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-              ),
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DotFrame(lit: lit),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (error) ...[const BlinkDot(), const SizedBox(width: 8)],
+                Flexible(
+                  child: Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: mono(size: 13, weight: 500, letterSpacing: 13 * 0.08),
+                  ),
+                ),
+              ],
             ),
-          ),
+            if (actionLabel != null) ...[
+              const SizedBox(height: 24),
+              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+            ],
+          ],
         ),
       ),
     );
