@@ -1,0 +1,180 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/pc.dart';
+import '../services/settings.dart';
+import '../theme.dart';
+
+const appVersion = '1.0.0';
+
+/// Настройки: компьютер, PIN, панель, выход.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, required this.pc, required this.settings, required this.onChangePc, required this.onLogout});
+
+  final PairedPc pc;
+  final AppSettings settings;
+  final VoidCallback onChangePc;
+  final VoidCallback onLogout;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  Future<void> _logout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: C.tile,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Выйти?', style: TextStyle(fontSize: 20, color: C.text)),
+                const SizedBox(height: 6),
+                const Text('Телефон забудет этот ПК. Чтобы вернуться, понадобится новый PIN.', style: TextStyle(fontSize: 13, color: C.muted)),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(child: SizedBox(height: 48, child: FilledButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: C.error, foregroundColor: Colors.black),
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Выйти'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok == true) widget.onLogout();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings;
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            SizedBox(
+              height: 56,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Назад',
+                    constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  const Text('Настройки', style: TextStyle(fontSize: 20, color: C.text)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: ListenableBuilder(
+                    listenable: s,
+                    builder: (context, _) => ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      children: [
+                        const _Section('Компьютер'),
+                        _Row(
+                          title: widget.pc.name,
+                          subtitle: '${widget.pc.ip}:${widget.pc.port}',
+                          trailing: OutlinedButton(onPressed: widget.onChangePc, child: const Text('Сменить ПК')),
+                        ),
+                        const _Section('PIN'),
+                        const _Row(
+                          title: 'PIN показывает значок агента у часов на ПК',
+                          subtitle: 'Он нужен только при подключении. Чтобы привязать телефон заново — «Сменить ПК».',
+                        ),
+                        const _Section('Панель'),
+                        _Row(
+                          title: 'Обновление показателей',
+                          trailing: SegmentedButton<int>(
+                            showSelectedIcon: false,
+                            segments: const [ButtonSegment(value: 1, label: Text('1 с')), ButtonSegment(value: 2, label: Text('2 с'))],
+                            selected: {s.refreshSeconds},
+                            onSelectionChanged: (v) => s.setRefreshSeconds(v.first),
+                          ),
+                        ),
+                        const _Row(title: 'Температура', trailing: Text('°C', style: TextStyle(fontSize: 16, color: C.muted))),
+                        const _Section('Аккаунт'),
+                        _Row(
+                          title: 'Выйти',
+                          subtitle: 'Забыть ПК и PIN',
+                          trailing: OutlinedButton(
+                            style: OutlinedButton.styleFrom(foregroundColor: C.error),
+                            onPressed: _logout,
+                            child: const Text('Выйти'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 28, child: Center(child: Text('ПК-панель, версия $appVersion', style: TextStyle(fontSize: 12, color: C.muted)))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      Padding(padding: const EdgeInsets.fromLTRB(4, 14, 4, 4), child: Text(text.toUpperCase(), style: const TextStyle(fontSize: 11, color: C.muted, letterSpacing: 1)));
+}
+
+class _Row extends StatelessWidget {
+  const _Row({required this.title, this.subtitle, this.trailing});
+
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(color: C.tile, borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 15, color: C.text)),
+                if (subtitle != null) Text(subtitle!, style: const TextStyle(fontSize: 12, color: C.muted)),
+              ],
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        ],
+      ),
+    );
+  }
+}

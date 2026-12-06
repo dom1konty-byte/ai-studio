@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pk_panel/main.dart';
 
+import 'support/fakes.dart';
+
 const _enabled = bool.fromEnvironment('SCREENSHOTS');
 
 Future<void> _loadFonts() async {
@@ -29,11 +31,18 @@ Future<void> _loadFonts() async {
 void main() {
   testWidgets('скриншот главного экрана', skip: !_enabled, (tester) async {
     await _loadFonts();
-    tester.view.physicalSize = const Size(720, 1280);
+    tester.view.physicalSize = const Size(1480, 720);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const App());
-    await tester.pumpAndSettle();
+    final net = FakeNet();
+    await tester.pumpWidget(App(services: await makeServices(net: net)));
+    await tester.pump();
+    await tester.pump();
+    net.last.say(helloMsg());
+    net.last.say(catalogMsg());
+    net.last.say(statsMsg());
+    await tester.pump();
+    await tester.pump();
     await expectLater(find.byType(MaterialApp).first, matchesGoldenFile('../build/telegram/screenshot.png'));
   });
 }

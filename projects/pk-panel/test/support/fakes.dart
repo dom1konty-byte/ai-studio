@@ -1,0 +1,137 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:pk_panel/models/pc.dart';
+import 'package:pk_panel/services/app_services.dart';
+import 'package:pk_panel/services/battery.dart';
+import 'package:pk_panel/services/discovery.dart';
+import 'package:pk_panel/services/pc_store.dart';
+import 'package:pk_panel/services/settings.dart';
+import 'package:pk_panel/services/transport.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const testPc = PairedPc(agentId: 'a1', name: 'DAMIR-PC', ip: '192.168.1.10', port: 47800, certSha256: 'abc123', token: 'tok-secret');
+
+/// Фейковый канал: тест сам «говорит» от имени агента и читает, что отправил телефон.
+class FakeTransport implements PanelTransport {
+  FakeTransport({this.certSha256 = 'abc123'});
+
+  final _in = StreamController<String>();
+  final sent = <Map<String, Object?>>[];
+  bool closed = false;
+
+  @override
+  final String? certSha256;
+
+  @override
+  Stream<String> get incoming => _in.stream;
+
+  @override
+  void send(String text) => sent.add(jsonDecode(text) as Map<String, Object?>);
+
+  @override
+  Future<void> close() async {
+    closed = true;
+    if (!_in.isClosed) await _in.close();
+  }
+
+  void say(Object message) => _in.add(message is String ? message : jsonEncode(message));
+
+  /// Обрыв со стороны агента.
+  void drop() => _in.close();
+
+  Map<String, Object?>? lastCmd([String? action]) {
+    for (final m in sent.reversed) {
+      if (m['t'] == 'cmd' && (action == null || m['action'] == action)) return m;
+    }
+    return null;
+  }
+}
+
+/// Фабрика: каждый вызов отдаёт следующий FakeTransport или бросает ошибку, если [failNext] > 0.
+class FakeNet {
+  final transports = <FakeTransport>[];
+  final calls = <({String host, int port, String? pinned})>[];
+  int failNext = 0;
+  String cert = 'abc123';
+
+  Future<PanelTransport> connect(String host, int port, {String? pinnedSha256}) async {
+    calls.add((host: host, port: port, pinned: pinnedSha256));
+    if (failNext > 0) {
+      failNext--;
+      throw StateError('нет сети');
+    }
+    if (pinnedSha256 != null && pinnedSha256 != cert) throw StateError('отпечаток не совпал');
+    final t = FakeTransport(certSha256: cert);
+    transports.add(t);
+    return t;
+  }
+
+  FakeTransport get last => transports.last;
+}
+
+class FakeDiscovery implements Discovery {
+  final controller = StreamController<DiscoveredPc>.broadcast();
+  int searches = 0;
+
+  @override
+  Stream<DiscoveredPc> discover() {
+    searches++;
+    return controller.stream;
+  }
+}
+
+Future<AppServices> makeServices({
+  FakeNet? net,
+  FakeDiscovery? discovery,
+  PcStore? store,
+  DateTime? now,
+  Map<String, Object> prefs = const {},
+}) async {
+  SharedPreferences.setMockInitialValues(prefs);
+  final p = await SharedPreferences.getInstance();
+  final time = now ?? DateTime(2026, 12, 6, 23, 41);
+  return AppServices(
+    store: store ?? MemoryPcStore(testPc),
+    discovery: discovery ?? FakeDiscovery(),
+    transport: (net ?? FakeNet()).connect,
+    battery: const FakeBatterySource(),
+    settings: AppSettings(p),
+    now: () => time,
+  );
+}
+
+Map<String, Object?> helloMsg([String nonce = 'n0nce']) => {'t': 'hello', 'proto': 1, 'agent': '1.0.0', 'name': 'DAMIR-PC', 'nonce': nonce};
+
+Map<String, Object?> statsMsg({double cpu = 34, double? gpuTemp = 79}) => {
+      't': 'stats',
+      'cpu': {'load': cpu, 'temp': 58},
+      'gpu': {'load': 88, 'temp': gpuTemp, 'memUsed': 4e9, 'memTotal': 8e9},
+      'ram': {'used': 20.4 * 1073741824, 'total': 32 * 1073741824},
+      'disks': [
+        {'name': 'C:', 'active': 6, 'free': 200 * 1073741824, 'total': 500 * 1073741824},
+      ],
+      'net': {'down': 18.4e6 / 8, 'up': 2.1e6 / 8},
+    };
+
+Map<String, Object?> catalogMsg({int tiles = 7, bool missingLast = false}) {
+  const kinds = ['steam', 'steam', 'app', 'app', 'url', 'folder', 'folder', 'steam'];
+  return {
+    't': 'catalog',
+    'tiles': [
+      for (var i = 0; i < tiles; i++)
+        {'id': 't$i', 'name': ['Dota 2', 'Cyberpunk', 'Chrome', 'Spotify', 'YouTube', 'Загрузки', 'Проекты', 'CS2'][i % 8] + (i >= 8 ? ' $i' : ''), 'kind': kinds[i % 8], 'iconPng': '', if (missingLast && i == tiles - 1) 'available': false},
+    ],
+    'audio': {
+      'devices': [
+        {'id': 'd1', 'name': 'Колонки'},
+        {'id': 'd2', 'name': 'Наушники'},
+      ],
+      'current': 'd1',
+      'volume': 62,
+      'muted': false,
+    },
+  };
+}
+
+const testDiscovered = DiscoveredPc(agentId: 'a1', name: 'DAMIR-PC', ip: '192.168.1.10', port: 47800);
