@@ -57,7 +57,7 @@ body{zoom:2;width:740px;height:360px;overflow:hidden;background:#141516;color:#e
 .tile.press{outline:2px solid var(--c);filter:none;background:#26292c}
 .tile.off{border-left-color:#3a3d3f}
 .tile.add{border-left:2px dashed #3a3d3f}
-</style><style>
+.cw{flex:2.25;flex-direction:row;align-items:center;gap:22px}.wsep{width:1px;align-self:stretch;background:#2a2c2e}.wxi{display:flex;align-items:center;gap:12px}.wxi svg{width:44px;height:44px;stroke:#e0bf5f;fill:none;stroke-width:1.5}.wxi b{font-size:32px;font-weight:300;display:block}.wxi small{color:#a8a49c;font-size:11px;display:block;margin-top:2px}</style><style>
 .pg{height:334px;padding:10px 12px 6px;display:flex;flex-direction:column;gap:8px}
 .dots{display:flex;justify-content:center;gap:6px;height:6px}.dots i{width:6px;height:6px;border-radius:3px;background:#3a3d3f}.dots i.on{background:#ece9e4;width:16px}
 .top{display:flex;gap:10px;height:116px}
@@ -106,8 +106,7 @@ body{zoom:2;width:740px;height:360px;overflow:hidden;background:#141516;color:#e
 </div>
 <div class="pg">
 <div class="top">
- <div class="clockbig"><span class="h">23:41</span><span class="d">суббота, 6 декабря</span></div>
- <div class="wx"><svg><use href="#cloud"/></svg><span><b>−4°</b><small>Облачно · Казань</small><small>завтра −7° / −2°</small></span></div>
+ <div class="clockbig cw"><span class="cl"><span class="h">23:41</span><span class="d">суббота, 6 декабря</span></span><span class="wsep"></span><span class="wxi"><svg><use href="#cloud"/></svg><span><b>−4°</b><small>Облачно</small><small>завтра −7° / −2°</small></span></span></div>
  <div class="np"><div class="cov"><svg><use href="#note"/></svg></div><span><b>Что играет <span class="v2">позже</span></b><small>Spotify · исполнитель — трек</small><span class="pc"><svg><use href="#prev"/></svg><svg><use href="#play"/></svg><svg><use href="#next"/></svg></span></span></div>
 </div>
 <div class="gauges"><div class="gg"><span class="l">CPU</span><b>34<u>%</u></b><div class="bar"><i class="" style="width:34%"></i></div><span class="t">58°C</span></div><div class="gg"><span class="l">GPU</span><b>88<u>%</u></b><div class="bar"><i class="hot" style="width:88%"></i></div><span class="t hot">79°C</span></div><div class="gg"><span class="l">ОЗУ</span><b>64<u>%</u></b><div class="bar"><i class="" style="width:64%"></i></div><span class="t">20,4 из 32 ГБ</span></div><div class="gg"><span class="l">ДИСК C:</span><b>6<u>%</u></b><div class="bar"><i class="" style="width:6%"></i></div><span class="t">41°C</span></div><div class="gg"><span class="l">СЕТЬ</span><b>18,4<u> Мбит/с ↓</u></b><span class="t">2,1 Мбит/с ↑</span></div></div>
@@ -119,4 +118,4 @@ body{zoom:2;width:740px;height:360px;overflow:hidden;background:#141516;color:#e
    <div class="btn pw"><svg><use href="#pwr"/></svg>Выкл</div>
   </div>
 <div class="dots"><i class="on"></i><i></i><i></i></div></div>
-</body></html>
+<style>.clockbig.cw{flex:2.25;flex-direction:row;align-items:center;justify-content:flex-start;gap:24px;padding:12px 22px}.cw .cl{display:flex;flex-direction:column}.cw .wxi>span{display:flex;flex-direction:column}</style></body></html>
