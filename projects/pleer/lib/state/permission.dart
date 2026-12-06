@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -11,7 +14,17 @@ abstract class PermissionService {
 }
 
 class DevicePermissionService implements PermissionService {
-  // Permission.audio на Android 13+ — READ_MEDIA_AUDIO, на старых — READ_EXTERNAL_STORAGE.
+  // Android 13+ (SDK 33): READ_MEDIA_AUDIO = Permission.audio.
+  // Android 12 и старше: READ_EXTERNAL_STORAGE = Permission.storage
+  // (Permission.audio там всегда «denied» — так было на Samsung S8 / Android 9).
+  int? _sdk;
+
+  Future<Permission> _musicPermission() async {
+    if (!Platform.isAndroid) return Permission.audio;
+    _sdk ??= (await DeviceInfoPlugin().androidInfo).version.sdkInt;
+    return _sdk! >= 33 ? Permission.audio : Permission.storage;
+  }
+
   static AccessStatus _map(PermissionStatus s) => switch (s) {
         PermissionStatus.granted || PermissionStatus.limited => AccessStatus.granted,
         PermissionStatus.permanentlyDenied => AccessStatus.permanentlyDenied,
@@ -19,13 +32,13 @@ class DevicePermissionService implements PermissionService {
       };
 
   @override
-  Future<AccessStatus> status() async => _map(await Permission.audio.status);
+  Future<AccessStatus> status() async => _map(await (await _musicPermission()).status);
 
   @override
   Future<AccessStatus> request() async {
-    final audio = await Permission.audio.request();
-    if (audio.isGranted) {
-      // Уведомление нужно для управления из шторки. Отказ не мешает играть.
+    final audio = await (await _musicPermission()).request();
+    if (audio.isGranted && (_sdk ?? 33) >= 33) {
+      // Уведомление (Android 13+) нужно для управления из шторки. Отказ не мешает играть.
       await Permission.notification.request();
     }
     return _map(audio);
