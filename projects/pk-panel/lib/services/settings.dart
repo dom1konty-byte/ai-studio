@@ -34,6 +34,22 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Кнопки «−20 / +20» в плеере. По умолчанию включены.
+  bool get showSeek => _prefs.getBool('showSeek') ?? true;
+
+  /// Кнопки «предыдущее / следующее» в плеере. По умолчанию включены.
+  bool get showSkip => _prefs.getBool('showSkip') ?? true;
+
+  Future<void> setShowSeek(bool v) async {
+    await _prefs.setBool('showSeek', v);
+    notifyListeners();
+  }
+
+  Future<void> setShowSkip(bool v) async {
+    await _prefs.setBool('showSkip', v);
+    notifyListeners();
+  }
+
   /// Через сколько минут без касаний включать часы: 0 — выкл, 1, 5, 10. По умолчанию 5.
   int get idleMinutes {
     final v = _prefs.getInt('idleMinutes') ?? 5;

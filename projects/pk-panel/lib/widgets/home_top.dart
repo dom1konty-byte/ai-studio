@@ -152,6 +152,9 @@ class NowPlayingBlock extends StatelessWidget {
     required this.onPlayPause,
     required this.onNext,
     required this.onSeek,
+    required this.onSeekBack,
+    this.showSeek = true,
+    this.showSkip = true,
   });
 
   final MediaState? media;
@@ -160,6 +163,9 @@ class NowPlayingBlock extends StatelessWidget {
   final VoidCallback onPlayPause;
   final VoidCallback onNext;
   final VoidCallback onSeek;
+  final VoidCallback onSeekBack;
+  final bool showSeek;
+  final bool showSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -213,33 +219,49 @@ class NowPlayingBlock extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, color: C.muted),
                 ),
               const SizedBox(height: 4),
-              Row(
-                children: [
-                  _MediaBtn(
-                    tooltip: 'Предыдущий',
-                    icon: Icons.skip_previous,
-                    onTap: online && (m?.canPrev ?? false) ? onPrev : null,
-                  ),
-                  _MediaBtn(
-                    tooltip: (m?.playing ?? false) ? 'Пауза' : 'Играть',
-                    icon: (m?.playing ?? false)
-                        ? Icons.pause
-                        : Icons.play_arrow,
-                    onTap: online && (m?.canPlayPause ?? false)
-                        ? onPlayPause
-                        : null,
-                  ),
-                  _MediaBtn(
-                    tooltip: 'Следующий',
-                    icon: Icons.skip_next,
-                    onTap: online && (m?.canNext ?? false) ? onNext : null,
-                  ),
-                  _MediaBtn(
-                    tooltip: 'Вперёд на 20 секунд',
-                    label: '+20',
-                    onTap: online && (m?.canSeek ?? false) ? onSeek : null,
-                  ),
-                ],
+              // 6 кнопок по 40 dp на узкой панели: если места мало — слегка уменьшаются.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    if (showSeek)
+                      _MediaBtn(
+                        tooltip: 'Назад на 20 секунд',
+                        label: '−20',
+                        onTap: online && (m?.canSeek ?? false)
+                            ? onSeekBack
+                            : null,
+                      ),
+                    if (showSkip)
+                      _MediaBtn(
+                        tooltip: 'Предыдущий',
+                        icon: Icons.skip_previous,
+                        onTap: online && (m?.canPrev ?? false) ? onPrev : null,
+                      ),
+                    _MediaBtn(
+                      tooltip: (m?.playing ?? false) ? 'Пауза' : 'Играть',
+                      icon: (m?.playing ?? false)
+                          ? Icons.pause
+                          : Icons.play_arrow,
+                      onTap: online && (m?.canPlayPause ?? false)
+                          ? onPlayPause
+                          : null,
+                    ),
+                    if (showSkip)
+                      _MediaBtn(
+                        tooltip: 'Следующий',
+                        icon: Icons.skip_next,
+                        onTap: online && (m?.canNext ?? false) ? onNext : null,
+                      ),
+                    if (showSeek)
+                      _MediaBtn(
+                        tooltip: 'Вперёд на 20 секунд',
+                        label: '+20',
+                        onTap: online && (m?.canSeek ?? false) ? onSeek : null,
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -280,8 +302,8 @@ class _MediaBtn extends StatelessWidget {
         onTap: onTap,
         radius: 24,
         child: SizedBox(
-          width: 48,
-          height: 48,
+          width: 40,
+          height: 40,
           child: Center(
             child: icon != null
                 ? Icon(icon, size: 28, color: color)

@@ -14,6 +14,8 @@ import 'package:pk_panel/services/protocol.dart';
 import 'package:pk_panel/state/weather_controller.dart';
 import 'package:pk_panel/state/panel_controller.dart';
 
+import 'package:pk_panel/theme.dart';
+
 import 'support/fakes.dart';
 import 'support/fonts.dart';
 
@@ -268,6 +270,129 @@ void main() {
     expect(find.textContaining('gh не вошёл в аккаунт'), findsOneWidget);
     expect(find.text('сборка APK · ветка pk-panel'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'плеер: «−20» шлёт media_seek_back20 без args; нет canSeek — не нажимается',
+    (tester) async {
+      final (_, t) = await _openConnected(tester);
+      expect(find.text('−20'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('−20')).dx,
+        lessThan(tester.getTopLeft(find.byTooltip('Предыдущий')).dx),
+      );
+      await tester.tap(find.text('−20'));
+      await tester.pump();
+      expect(t.lastCmd('media_seek_back20'), isNotNull);
+      expect(t.lastCmd('media_seek_back20')!.containsKey('args'), isFalse);
+      expect(
+        tester.takeException(),
+        isNull,
+      ); // строка плеера без overflow на 740×360
+
+      t.sent.clear();
+      t.say(mediaMsg(canSeek: false));
+      await tester.pump();
+      await tester.tap(find.text('−20'), warnIfMissed: false);
+      await tester.pump();
+      expect(t.sent, isEmpty);
+    },
+  );
+
+  testWidgets('плеер: выключатели скрывают −20/+20 и ⏮/⏭', (tester) async {
+    await _openConnected(tester, prefs: {'showSeek': false});
+    expect(find.text('−20'), findsNothing);
+    expect(find.text('+20'), findsNothing);
+    expect(find.byTooltip('Следующий'), findsOneWidget);
+    expect(find.byTooltip('Пауза'), findsOneWidget);
+  });
+
+  testWidgets('плеер: showSkip=false скрывает предыдущее/следующее', (
+    tester,
+  ) async {
+    await _openConnected(tester, prefs: {'showSkip': false});
+    expect(find.byTooltip('Предыдущий'), findsNothing);
+    expect(find.byTooltip('Следующий'), findsNothing);
+    expect(find.text('+20'), findsOneWidget);
+    expect(find.byTooltip('Пауза'), findsOneWidget);
+  });
+
+  testWidgets('настройки: выключатели плеера работают и сохраняются', (
+    tester,
+  ) async {
+    final (_, t) = await _openConnected(tester);
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('sw-seek')),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pump();
+    expect(
+      tester.widget<Switch>(find.byKey(const Key('sw-seek'))).value,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const Key('sw-seek')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('sw-skip')));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Назад'));
+    await tester.pumpAndSettle();
+    expect(find.text('−20'), findsNothing);
+    expect(find.text('+20'), findsNothing);
+    expect(find.byTooltip('Следующий'), findsNothing);
+    t.say(mediaMsg());
+    await tester.pump();
+    expect(find.byTooltip('Пауза'), findsOneWidget);
+  });
+
+  testWidgets(
+    'студия: лимиты Claude — полоски, красный от 80%, статус expired',
+    (tester) async {
+      final (_, t) = await _openConnected(tester, prefs: {'page': 2});
+      t.say(studioMsg(accounts: accountsFixture(), extraSessions: 3));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Лимиты Claude'), findsOneWidget);
+      expect(find.text('main'), findsOneWidget);
+      expect(find.text('work'), findsOneWidget);
+      expect(find.text('Вход устарел — открой Claude Code'), findsOneWidget);
+      expect(find.text('85%'), findsOneWidget);
+      expect(find.text('30%'), findsOneWidget);
+      expect(find.text('5 ч'), findsOneWidget);
+      expect(find.text('неделя'), findsOneWidget);
+      final bars = tester
+          .widgetList<LinearProgressIndicator>(
+            find.byType(LinearProgressIndicator),
+          )
+          .toList();
+      expect(bars.first.color, C.error);
+      expect(bars.last.color, isNot(C.error));
+      // аккаунтов > 1 — сессии подписаны аккаунтом
+      expect(find.textContaining('main · Claude Code на ПК'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'студия: без поля accounts блока лимитов нет, сессии без аккаунта',
+    (tester) async {
+      await _openConnected(tester, prefs: {'page': 2});
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Лимиты Claude'), findsNothing);
+    },
+  );
+
+  testWidgets('студия: один аккаунт — сессии без подписи аккаунта', (
+    tester,
+  ) async {
+    final (_, t) = await _openConnected(tester, prefs: {'page': 2});
+    t.say(studioMsg(accounts: [accountsFixture().first]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Лимиты Claude'), findsOneWidget);
+    expect(find.textContaining('main · Claude Code'), findsNothing);
   });
 
   testWidgets('три страницы листаются свайпом, страница запоминается', (

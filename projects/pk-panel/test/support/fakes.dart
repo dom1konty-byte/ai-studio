@@ -282,8 +282,25 @@ final _pixel = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
 );
 
-Map<String, Object?> studioMsg({bool ghOk = true}) => {
+/// Два аккаунта Claude: один в порядке (5 ч — 85%, красная), второй с устаревшим входом.
+List<Map<String, Object?>> accountsFixture() => [
+  {
+    'name': 'main',
+    'status': 'ok',
+    'fiveHour': {'used': 85, 'resetsAt': '2026-12-06T13:40:00Z'},
+    'week': {'used': 30, 'resetsAt': '2026-12-07T04:00:00Z'},
+    'weekModel': null,
+  },
+  {'name': 'work', 'status': 'expired'},
+];
+
+Map<String, Object?> studioMsg({
+  bool ghOk = true,
+  List<Map<String, Object?>>? accounts,
+  int extraSessions = 0,
+}) => {
   't': 'studio',
+  if (accounts != null) 'accounts': accounts,
   'gh': {
     'ok': ghOk,
     if (!ghOk) 'error': 'gh не вошёл в аккаунт',
@@ -335,6 +352,7 @@ Map<String, Object?> studioMsg({bool ghOk = true}) => {
       'where': 'pc',
       'activeMinutes': 40,
       'idleMinutes': 0,
+      if (accounts != null) 'account': 'main',
     },
     {
       'project': 'zzz-old',
@@ -343,6 +361,15 @@ Map<String, Object?> studioMsg({bool ghOk = true}) => {
       'activeMinutes': 5,
       'idleMinutes': 12,
     },
+    for (var i = 0; i < extraSessions; i++)
+      {
+        'project': 'extra-$i',
+        'title': 'задача $i',
+        'where': 'pc',
+        'activeMinutes': 5,
+        'idleMinutes': 3,
+        'account': i.isEven ? 'main' : 'work',
+      },
   ],
 };
 

@@ -16,6 +16,8 @@ class PanelPage extends StatelessWidget {
     required this.city,
     required this.now,
     required this.onPower,
+    this.showSeek = true,
+    this.showSkip = true,
   });
 
   final PanelController controller;
@@ -25,6 +27,10 @@ class PanelPage extends StatelessWidget {
 
   /// 'shutdown' или 'sleep' — экран-хозяин ведёт двухшаговое подтверждение.
   final void Function(String action) onPower;
+
+  /// Кнопки плеера из настроек.
+  final bool showSeek;
+  final bool showSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +90,9 @@ class PanelPage extends StatelessWidget {
                       onPlayPause: c.mediaPlayPause,
                       onNext: c.mediaNext,
                       onSeek: c.mediaSeekForward,
+                      onSeekBack: c.mediaSeekBack,
+                      showSeek: showSeek,
+                      showSkip: showSkip,
                     ),
                   ),
                 ),

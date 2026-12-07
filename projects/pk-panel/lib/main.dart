@@ -12,6 +12,7 @@ import 'services/discovery.dart';
 import 'services/pc_store.dart';
 import 'services/settings.dart';
 import 'services/transport.dart';
+import 'services/updater.dart';
 import 'services/weather.dart';
 import 'theme.dart';
 
@@ -32,6 +33,13 @@ Future<void> main() async {
         battery: RealBatterySource(),
         settings: AppSettings(prefs),
         weather: WeatherService(client: http.Client(), prefs: prefs),
+        updates: UpdateController(
+          UpdateService(
+            client: http.Client(),
+            installer: const AndroidApkInstaller(),
+            currentBuild: realBuildNumber,
+          ),
+        ),
       ),
     ),
   );

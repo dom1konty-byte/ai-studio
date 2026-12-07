@@ -82,6 +82,9 @@ abstract class MediaAction {
 
   /// «+20»: перемотка на 20 секунд вперёд, без аргументов.
   static const seekForward20 = 'media_seek_fwd20';
+
+  /// «−20»: перемотка на 20 секунд назад, без аргументов.
+  static const seekBack20 = 'media_seek_back20';
 }
 
 /// Человеческая причина по коду `result.error` агента.

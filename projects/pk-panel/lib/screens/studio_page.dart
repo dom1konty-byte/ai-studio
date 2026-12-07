@@ -32,7 +32,7 @@ class StudioPage extends StatelessWidget {
               icon: Icons.auto_awesome,
               iconColor: C.program,
               title: 'ИИ-СЕССИИ И ПРОЕКТЫ',
-              child: _sessions(s),
+              child: _sessions(s, now),
             ),
           ),
         ],
@@ -90,8 +90,11 @@ class StudioPage extends StatelessWidget {
     );
   }
 
-  Widget _sessions(StudioState? s) {
+  Widget _sessions(StudioState? s, DateTime now) {
     if (s == null) return const _Hint('Данных пока нет');
+    final accounts = s.accounts;
+    final showLimits = accounts != null && accounts.isNotEmpty;
+    final multi = (accounts?.length ?? 0) > 1;
     final names = {for (final p in s.projects) p.slug: p};
     final rows = <Widget>[];
     final withSession = <String>{};
@@ -112,6 +115,7 @@ class StudioPage extends StatelessWidget {
           ),
           title: p?.name ?? x.project,
           subtitle: [
+            if (multi && x.account.isNotEmpty) x.account,
             x.whereLabel,
             x.title,
           ].where((e) => e.isNotEmpty).join(' · '),
@@ -137,10 +141,180 @@ class StudioPage extends StatelessWidget {
         ),
       );
     }
-    if (rows.isEmpty) return const _Hint('Проектов нет');
-    return ListView.builder(
-      itemCount: rows.length,
-      itemBuilder: (context, i) => rows[i],
+    if (rows.isEmpty && !showLimits) return const _Hint('Проектов нет');
+    // Лимиты и сессии прокручиваются вместе: на 740×360 всё не помещается.
+    return ListView(
+      children: [
+        if (showLimits) LimitsBlock(accounts: accounts, now: now),
+        if (rows.isEmpty)
+          const SizedBox(height: 40, child: _Hint('Проектов нет')),
+        ...rows,
+      ],
+    );
+  }
+}
+
+/// «Лимиты Claude»: по строке на аккаунт, полоски «5 ч» и «неделя».
+class LimitsBlock extends StatelessWidget {
+  const LimitsBlock({super.key, required this.accounts, required this.now});
+
+  final List<ClaudeAccount> accounts;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('limits'),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 6),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: C.track)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Лимиты Claude',
+            style: TextStyle(fontSize: 11, color: C.muted, letterSpacing: 0.4),
+          ),
+          for (final a in accounts) _AccountRow(account: a),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({required this.account});
+  final ClaudeAccount account;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = account;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            a.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, color: C.text),
+          ),
+          if (!a.ok)
+            Text(
+              a.problemText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: C.muted),
+            )
+          else ...[
+            if (a.fiveHour != null)
+              LimitBar(
+                label: '5 ч',
+                window: a.fiveHour!,
+                reset: resetLabel(a.fiveHour!.resetsAt, week: false),
+              ),
+            if (a.week != null)
+              LimitBar(
+                label: 'неделя',
+                window: a.week!,
+                reset: resetLabel(a.week!.resetsAt, week: true),
+              ),
+            if (a.weekModel != null)
+              LimitBar(
+                label: a.weekModel!.name.isEmpty ? 'модель' : a.weekModel!.name,
+                window: a.weekModel!,
+                reset: resetLabel(a.weekModel!.resetsAt, week: true),
+              ),
+            if (a.fiveHour == null && a.week == null && a.weekModel == null)
+              const Text(
+                'Лимиты недоступны',
+                style: TextStyle(fontSize: 11, color: C.muted),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Цвет полоски: от 80% — красный.
+Color limitColor(double used) => used >= 80 ? C.error : C.ok;
+
+const _weekdays = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+
+/// «сброс в 18:40» / «сброс пн 09:00» по местному времени; пусто, если времени нет.
+String resetLabel(DateTime? t, {required bool week}) {
+  if (t == null) return '';
+  final l = t.toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final hm = '${two(l.hour)}:${two(l.minute)}';
+  return week ? 'сброс ${_weekdays[l.weekday - 1]} $hm' : 'сброс в $hm';
+}
+
+class LimitBar extends StatelessWidget {
+  const LimitBar({
+    super.key,
+    required this.label,
+    required this.window,
+    required this.reset,
+  });
+
+  final String label;
+  final LimitWindow window;
+  final String reset;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = window.used;
+    final color = limitColor(u);
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 44,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10, color: C.muted),
+            ),
+          ),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: u / 100,
+                minHeight: 6,
+                color: color,
+                backgroundColor: C.track,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 34,
+            child: Text(
+              '${u.round()}%',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11, color: u >= 80 ? C.error : C.text),
+            ),
+          ),
+          if (reset.isNotEmpty)
+            SizedBox(
+              width: 76,
+              child: Text(
+                reset,
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10, color: C.muted),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import '../services/updater.dart';
+import '../widgets/update_dialog.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/pc.dart';
@@ -79,6 +82,9 @@ class _ShellState extends State<Shell> {
     _city = s.settings.city;
     s.settings.addListener(_onSettings);
     _errSub = _panel.errors.listen(_showError);
+    s.updates
+      ?..addListener(_onUpdate)
+      ..startPeriodic();
     _conn.start();
     _restartIdle();
   }
@@ -124,12 +130,34 @@ class _ShellState extends State<Shell> {
   void dispose() {
     _idle?.cancel();
     widget.services.settings.removeListener(_onSettings);
+    widget.services.updates
+      ?..removeListener(_onUpdate)
+      ..stop();
     _errSub?.cancel();
     _panel.dispose();
     _weather.dispose();
     _conn.dispose();
     _pages.dispose();
     super.dispose();
+  }
+
+  /// Нашлась новая сборка — один раз за запуск показываем диалог.
+  void _onUpdate() {
+    final u = widget.services.updates;
+    final info = u?.info;
+    if (u == null ||
+        info == null ||
+        u.phase != UpdatePhase.available ||
+        u.promptedBuild == info.build ||
+        !mounted) {
+      return;
+    }
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    u.promptedBuild = info.build;
+    showDialog<void>(
+      context: context,
+      builder: (_) => UpdateDialog(controller: u),
+    );
   }
 
   void _showError(String text) {
@@ -146,6 +174,7 @@ class _ShellState extends State<Shell> {
         builder: (ctx) => SettingsScreen(
           pc: widget.pc,
           settings: widget.services.settings,
+          updates: widget.services.updates,
           onChangePc: () {
             Navigator.of(ctx).pop();
             widget.onChangePc();
@@ -215,13 +244,18 @@ class _ShellState extends State<Shell> {
                               children: [
                                 // Каждая страница слушает контроллер сама; PageView и оболочка на stats не перестраиваются.
                                 ListenableBuilder(
-                                  listenable: _panel,
+                                  listenable: Listenable.merge([
+                                    _panel,
+                                    s.settings,
+                                  ]),
                                   builder: (_, __) => PanelPage(
                                     controller: _panel,
                                     weather: _weather,
                                     city: () => s.settings.city,
                                     now: s.now,
                                     onPower: _power,
+                                    showSeek: s.settings.showSeek,
+                                    showSkip: s.settings.showSkip,
                                   ),
                                 ),
                                 ListenableBuilder(

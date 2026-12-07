@@ -255,6 +255,13 @@ class PanelController extends ChangeNotifier {
     }
   }
 
+  /// «−20»: перемотка на 20 секунд назад.
+  Future<void> mediaSeekBack() async {
+    if (online && (media?.canSeek ?? false)) {
+      await _request('перемотать', MediaAction.seekBack20);
+    }
+  }
+
   Future<void> lock() async {
     if (!online) return;
     await _request('заблокировать ПК', 'lock');

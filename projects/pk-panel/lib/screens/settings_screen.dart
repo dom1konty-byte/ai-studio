@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/pc.dart';
 import '../services/settings.dart';
+import '../services/updater.dart';
+import '../widgets/update_dialog.dart';
 import '../theme.dart';
 
 const appVersion = '1.0.0';
@@ -12,12 +14,14 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.pc,
     required this.settings,
+    this.updates,
     required this.onChangePc,
     required this.onLogout,
   });
 
   final PairedPc pc;
   final AppSettings settings;
+  final UpdateController? updates;
   final VoidCallback onChangePc;
   final VoidCallback onLogout;
 
@@ -83,6 +87,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (ok == true) widget.onLogout();
+  }
+
+  bool _checking = false;
+
+  Future<void> _checkUpdates() async {
+    final u = widget.updates;
+    if (u == null || _checking) return;
+    setState(() => _checking = true);
+    final found = await u.check();
+    if (!mounted) return;
+    setState(() => _checking = false);
+    if (found) {
+      u.promptedBuild = u.info?.build;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => UpdateDialog(controller: u),
+      );
+    } else {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              u.phase == UpdatePhase.error
+                  ? (u.error ?? 'Не удалось проверить')
+                  : 'Установлена последняя версия',
+            ),
+          ),
+        );
+    }
   }
 
   Future<void> _editCity() async {
@@ -183,6 +217,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 s.setIdleMinutes(v.first),
                           ),
                         ),
+                        _Row(
+                          title: 'Кнопки −20 / +20',
+                          subtitle: 'Перемотка в плеере на главной',
+                          trailing: Switch(
+                            key: const Key('sw-seek'),
+                            value: s.showSeek,
+                            onChanged: s.setShowSeek,
+                          ),
+                        ),
+                        _Row(
+                          title: 'Кнопки предыдущее / следующее',
+                          subtitle: 'Переключение треков в плеере',
+                          trailing: Switch(
+                            key: const Key('sw-skip'),
+                            value: s.showSkip,
+                            onChanged: s.setShowSkip,
+                          ),
+                        ),
                         const _Row(
                           title: 'Температура',
                           trailing: Text(
@@ -190,6 +242,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             style: TextStyle(fontSize: 16, color: C.muted),
                           ),
                         ),
+                        if (widget.updates != null) ...[
+                          const _Section('Приложение'),
+                          _Row(
+                            title: 'Обновления',
+                            subtitle: 'Проверяются раз в 6 часов',
+                            trailing: OutlinedButton(
+                              key: const Key('check-updates'),
+                              onPressed: _checking ? null : _checkUpdates,
+                              child: Text(
+                                _checking
+                                    ? 'Проверяю…'
+                                    : 'Проверить обновления',
+                              ),
+                            ),
+                          ),
+                        ],
                         const _Section('Аккаунт'),
                         _Row(
                           title: 'Выйти',

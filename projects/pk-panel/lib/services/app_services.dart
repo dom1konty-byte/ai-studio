@@ -4,6 +4,7 @@ import 'pc_store.dart';
 import 'screen_awake.dart';
 import 'settings.dart';
 import 'transport.dart';
+import 'updater.dart';
 import 'weather.dart';
 
 /// Всё внешнее (сеть, хранилище, батарея, время) в одном месте — в тестах подменяется.
@@ -18,6 +19,7 @@ class AppServices {
     this.awake = const RealScreenAwake(),
     this.now = DateTime.now,
     this.deviceName = 'Телефон',
+    this.updates,
   });
 
   final PcStore store;
@@ -29,4 +31,7 @@ class AppServices {
   final ScreenAwake awake;
   final DateTime Function() now;
   final String deviceName;
+
+  /// Обновление приложения; null — отключено (тесты).
+  final UpdateController? updates;
 }

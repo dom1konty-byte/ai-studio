@@ -45,6 +45,53 @@ class StudioProject {
   final bool waitingYes;
 }
 
+/// Окно лимита Claude: сколько израсходовано (0–100) и когда сброс (UTC).
+class LimitWindow {
+  const LimitWindow({required this.used, this.resetsAt, this.name = ''});
+  final double used;
+  final DateTime? resetsAt;
+
+  /// Только для недельного лимита модели.
+  final String name;
+
+  static LimitWindow? fromJson(Object? v) {
+    if (v is! Map || v['used'] is! num) return null;
+    final r = v['resetsAt'];
+    return LimitWindow(
+      used: (v['used']! as num).toDouble().clamp(0, 100).toDouble(),
+      resetsAt: r is String ? DateTime.tryParse(r) : null,
+      name: v['name'] is String ? v['name']! as String : '',
+    );
+  }
+}
+
+/// Аккаунт Claude с лимитами. status: ok | expired | no_login | error.
+class ClaudeAccount {
+  const ClaudeAccount({
+    required this.name,
+    required this.status,
+    this.message,
+    this.fiveHour,
+    this.week,
+    this.weekModel,
+  });
+  final String name;
+  final String status;
+  final String? message;
+  final LimitWindow? fiveHour;
+  final LimitWindow? week;
+  final LimitWindow? weekModel;
+
+  bool get ok => status == 'ok';
+
+  /// Текст для серой строки, если статус не ok.
+  String get problemText => switch (status) {
+    'expired' => 'Вход устарел — открой Claude Code',
+    'no_login' => 'Нет входа',
+    _ => message == null || message!.isEmpty ? 'Лимиты недоступны' : message!,
+  };
+}
+
 class StudioSession {
   const StudioSession({
     required this.project,
@@ -52,6 +99,7 @@ class StudioSession {
     required this.where,
     required this.activeMinutes,
     this.idleMinutes = 0,
+    this.account = '',
   });
 
   /// slug проекта.
@@ -69,6 +117,9 @@ class StudioSession {
   /// Сколько минут назад была последняя запись; 0–1 — идёт прямо сейчас.
   final int idleMinutes;
 
+  /// Имя аккаунта Claude (может быть пустым).
+  final String account;
+
   String get whereLabel => switch (where) {
     'pc' => 'Claude Code на ПК',
     'cloud' => 'облако',
@@ -83,6 +134,7 @@ class StudioState {
     this.runs = const [],
     this.projects = const [],
     this.sessions = const [],
+    this.accounts,
   });
 
   final bool ghOk;
@@ -90,6 +142,9 @@ class StudioState {
   final List<GhRun> runs;
   final List<StudioProject> projects;
   final List<StudioSession> sessions;
+
+  /// null — старый агент без поля: блок лимитов не показываем.
+  final List<ClaudeAccount>? accounts;
 
   factory StudioState.fromJson(Map<String, Object?> j) {
     String str(Object? v) => v is String ? v : '';
@@ -102,7 +157,23 @@ class StudioState {
           ]
         : const [];
     final gh = asMap(j['gh']);
+    final acc = j['accounts'];
     return StudioState(
+      accounts: acc is List
+          ? [
+              for (final a in maps(acc))
+                ClaudeAccount(
+                  name: str(a['name']),
+                  status: str(a['status']).isEmpty ? 'error' : str(a['status']),
+                  message: a['message'] is String
+                      ? a['message']! as String
+                      : null,
+                  fiveHour: LimitWindow.fromJson(a['fiveHour']),
+                  week: LimitWindow.fromJson(a['week']),
+                  weekModel: LimitWindow.fromJson(a['weekModel']),
+                ),
+            ]
+          : null,
       ghOk: gh['ok'] != false,
       ghError: gh['error'] is String ? gh['error']! as String : null,
       runs: [
@@ -140,6 +211,7 @@ class StudioState {
             idleMinutes: s['idleMinutes'] is num
                 ? (s['idleMinutes']! as num).round()
                 : 0,
+            account: str(s['account']),
           ),
       ],
     );

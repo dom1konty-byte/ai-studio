@@ -323,6 +323,58 @@ void main() {
       expect(s.sessions.single.idleMinutes, 1);
       expect(s.sessions.single.whereLabel, 'Claude Code на ПК');
 
+      expect(s.accounts, isNull); // старый агент без поля
+      expect(s.sessions.single.account, '');
+
+      final acc = (parseServerMessage(
+        jsonEncode({
+          't': 'studio',
+          'accounts': [
+            {
+              'name': 'main',
+              'status': 'ok',
+              'fiveHour': {'used': 85, 'resetsAt': '2026-12-06T13:40:00Z'},
+              'week': {'used': 30.5, 'resetsAt': '2026-12-07T04:00:00Z'},
+              'weekModel': {
+                'name': 'Opus',
+                'used': 120,
+                'resetsAt': '2026-12-07T04:00:00Z',
+              },
+            },
+            {'name': 'a2', 'status': 'expired', 'fiveHour': null},
+            {'name': 'a3', 'status': 'error', 'message': 'сеть'},
+            {'name': 'a4', 'status': 'no_login'},
+            {
+              'name': 'a5',
+              'status': 'ok',
+              'fiveHour': {'used': 'x'},
+            },
+            7,
+          ],
+          'sessions': [
+            {'project': 'p', 'account': 'main'},
+          ],
+        }),
+      ) as StudioMsg).studio;
+      expect(acc.accounts, hasLength(5));
+      final a = acc.accounts!;
+      expect(a[0].ok, isTrue);
+      expect(a[0].fiveHour!.used, 85);
+      expect(a[0].fiveHour!.resetsAt, DateTime.utc(2026, 12, 6, 13, 40));
+      expect(a[0].week!.used, 30.5);
+      expect(a[0].weekModel!.name, 'Opus');
+      expect(a[0].weekModel!.used, 100); // зажато до 0–100
+      expect(a[1].problemText, 'Вход устарел — открой Claude Code');
+      expect(a[1].fiveHour, isNull);
+      expect(a[2].problemText, 'сеть');
+      expect(a[3].problemText, 'Нет входа');
+      expect(a[4].fiveHour, isNull); // мусор в used
+      expect(
+        const ClaudeAccount(name: 'x', status: 'error').problemText,
+        'Лимиты недоступны',
+      );
+      expect(acc.sessions.single.account, 'main');
+
       final bad = (parseServerMessage(
         '{"t":"studio","gh":{"ok":false,"error":"not logged in"},"projects":[],"sessions":[]}',
       ) as StudioMsg).studio;
