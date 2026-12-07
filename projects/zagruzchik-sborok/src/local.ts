@@ -1,42 +1,47 @@
 /**
- * Запуск на компьютере (Windows): бот сам спрашивает Telegram о новых сообщениях (long polling).
- * Работает, пока включён компьютер. Токен — в файле .env рядом (BOT_TOKEN=...), не в git.
- * Запуск: npm start. Автозагрузка: windows\setup.cmd
+ * Запуск на компьютере (Windows): long polling — бот сам спрашивает Telegram о новых сообщениях.
+ * Настройки и токены — config.json рядом с ботом (не в git). Нет файла — запускается мастер.
+ * Запуск: npm start. Только настройка: npm run setup. Автозагрузка: windows\setup.cmd
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { createBot } from "./bot.js";
-import type { Storage } from "./storage.js";
+import { existsSync, writeFileSync } from "node:fs";
+import { COMMANDS, createBot } from "./bot.js";
+import { ConfigError, configPath, loadConfig, type Config } from "./config.js";
+import { errText, registerSecrets } from "./redact.js";
+import { runWizard } from "./wizard.js";
 
-class FileStorage implements Storage {
-  private data: Record<string, string>;
-  constructor(private path: string) {
-    this.data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+const setupOnly = process.argv.includes("--setup");
+const path = configPath();
+let config: Config;
+try {
+  if (existsSync(path)) {
+    if (setupOnly) {
+      console.log("config.json уже есть. Чтобы настроить заново, удали его и запусти снова.");
+      process.exit(0);
+    }
+    config = loadConfig(path);
+  } else {
+    if (!process.stdin.isTTY) {
+      console.error("Нет config.json. Запусти windows\\setup.cmd — там пошаговая настройка.");
+      process.exit(1);
+    }
+    config = await runWizard(path);
+    if (setupOnly) process.exit(0);
+    console.log("Запускаю бота... Напиши ему /start в Telegram.");
   }
-  async get(key: string) {
-    return this.data[key] ?? null;
-  }
-  async set(key: string, value: string) {
-    this.data[key] = value;
-    writeFileSync(this.path, JSON.stringify(this.data, null, 2));
-  }
-}
-
-const envFile = resolve(".env");
-if (existsSync(envFile)) {
-  for (const line of readFileSync(envFile, "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
-  }
-}
-const token = process.env.BOT_TOKEN;
-if (!token) {
-  console.error("Нет BOT_TOKEN. Запусти windows\\setup.cmd или создай файл .env: BOT_TOKEN=...");
+} catch (e) {
+  console.error(e instanceof ConfigError ? e.message : errText(e));
   process.exit(1);
 }
 
+registerSecrets([config.botToken, ...config.sources.map((s) => s.token)]);
 writeFileSync("bot.pid", String(process.pid));
-const bot = createBot(token, new FileStorage(resolve("data.json")));
-await bot.api.deleteWebhook(); // на случай, если раньше бот работал через Cloudflare
-console.log(new Date().toISOString(), "Бот запущен (компьютер).");
-await bot.start({ onStart: (me) => console.log("Бот:", "@" + me.username) });
+const bot = createBot(config);
+try {
+  await bot.api.deleteWebhook();
+  await bot.api.setMyCommands(COMMANDS);
+  console.log(new Date().toISOString(), "Бот запущен (компьютер).");
+  await bot.start({ onStart: (me) => console.log("Бот:", "@" + me.username) });
+} catch (e) {
+  console.error(new Date().toISOString(), "Бот остановился:", errText(e));
+  process.exit(1);
+}

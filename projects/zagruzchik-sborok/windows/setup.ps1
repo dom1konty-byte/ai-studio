@@ -1,6 +1,6 @@
-﻿# Установка бота на этот компьютер: токен, пакеты, автозагрузка, запуск.
+﻿# Установка бота на этот компьютер: пакеты, первая настройка (config.json), автозагрузка, запуск.
 # Запуск: двойной клик по windows\setup.cmd
-param([string]$Token = "", [switch]$NoStart)
+param([switch]$NoStart)
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $proj = Split-Path -Parent $PSScriptRoot
@@ -11,17 +11,14 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
-if ($Token) {
-  Set-Content -Path .env -Value "BOT_TOKEN=$Token" -Encoding ascii
-} elseif (-not (Test-Path .env) -or (Read-Host "Токен уже сохранён. Заменить? (y/N)") -eq "y") {
-  $sec = Read-Host "Вставь токен бота от @BotFather (символы не видны — это нормально)" -AsSecureString
-  $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
-  Set-Content -Path .env -Value "BOT_TOKEN=$plain" -Encoding ascii
-}
-
 Write-Host "Ставлю пакеты (1–2 минуты)..."
 npm install --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { throw "npm install не удался" }
+
+if (-not (Test-Path (Join-Path $proj "config.json"))) {
+  npm run setup
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $proj "config.json"))) { throw "Настройка не завершена. Запусти setup.cmd снова." }
+}
 
 $startup = [Environment]::GetFolderPath("Startup")
 $vbs = Join-Path $startup "zagruzchik-sborok-bot.vbs"

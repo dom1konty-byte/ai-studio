@@ -6,3 +6,6 @@ bot.log
 windows/stop.flag
 dist/
 .wrangler/
+config.json
+config.*.json
+!config.example.json
