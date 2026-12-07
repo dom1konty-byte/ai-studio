@@ -97,7 +97,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
       onPointerDown: (_) => widget.onExit(),
       child: Semantics(
         label: 'Часы. Коснитесь, чтобы выйти',
-        child: ColoredBox(
+        child: Material(
+          // Material даёт нормальный стиль текста (без жёлтого подчёркивания «нет Material»).
           color: const Color(0xFF000000),
           child: ListenableBuilder(
             listenable: Listenable.merge([widget.panel, widget.weather]),

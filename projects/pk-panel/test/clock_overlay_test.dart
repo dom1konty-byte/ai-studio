@@ -53,6 +53,16 @@ void main() {
     expect(awake.calls, ['enable', 'disable']);
   });
 
+  testWidgets('текст часов без подчёркивания (есть Material-предок)', (tester) async {
+    await _open(tester);
+    await tester.tap(find.byIcon(Icons.bedtime_outlined));
+    await tester.pump();
+    for (final e in _in(find.byType(Text)).evaluate()) {
+      final style = DefaultTextStyle.of(e).style.merge((e.widget as Text).style);
+      expect(style.decoration, isNot(TextDecoration.underline), reason: (e.widget as Text).data);
+    }
+  });
+
   testWidgets('касание не доходит до кнопок под оверлеем', (tester) async {
     final (_, t, _, _) = await _open(tester);
     final block = tester.getCenter(find.text('Блок'));
