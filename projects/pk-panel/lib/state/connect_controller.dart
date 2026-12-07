@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/pc.dart';
+import '../models/qr_pairing.dart';
 import '../services/discovery.dart';
 import '../services/pairing.dart';
 import '../services/transport.dart';
@@ -160,6 +161,63 @@ class ConnectController extends ChangeNotifier {
       error = 'Не удалось сохранить ПК. Попробуйте ещё раз';
       _notify();
     }
+  }
+
+  /// Сопряжение по QR: адреса по очереди, сертификат обязан совпасть с отпечатком из кода.
+  Future<void> pairFromQr(QrPairing q) async {
+    if (busy || locked) return;
+    busy = true;
+    error = null;
+    pin = '';
+    _notify();
+    PairException? last;
+    try {
+      for (final host in q.hosts) {
+        try {
+          final paired = await pairWithPc(
+            host: host,
+            port: q.port,
+            pin: q.pin,
+            deviceName: deviceName,
+            factory: factory,
+            agentId: q.agentId,
+            name: q.name,
+            expectedSha256: q.certSha256,
+          );
+          await onPaired(paired);
+          return;
+        } on PairException catch (e) {
+          if (e.failure != PairFailure.network &&
+              e.failure != PairFailure.certMismatch) {
+            last = e;
+            break;
+          }
+          // Сеть недоступна или по этому адресу чужой сертификат — пробуем следующий.
+          if (last == null || last.failure == PairFailure.network) last = e;
+        }
+      }
+      busy = false;
+      error = switch (last?.failure) {
+        PairFailure.certMismatch => 'Сертификат ПК не совпал с QR. Это может быть другой ПК — сопряжение отменено',
+        PairFailure.noReply =>
+          'ПК не ответил. Проверьте, что в трее открыто «Подключить телефон»',
+        PairFailure.badPin || PairFailure.rejected => pairErrorText(
+          last!.detail == 'bad_pin' ? 'pin_expired' : last.detail,
+        ),
+        _ => 'Нет связи с ${q.name}. Телефон и ПК должны быть в одной сети',
+      };
+      _notify();
+    } catch (_) {
+      busy = false;
+      error = 'Не удалось сохранить ПК. Попробуйте ещё раз';
+      _notify();
+    }
+  }
+
+  /// Сообщение пользователю об ошибке сканирования.
+  void setError(String text) {
+    error = text;
+    _notify();
   }
 
   void _lock() {

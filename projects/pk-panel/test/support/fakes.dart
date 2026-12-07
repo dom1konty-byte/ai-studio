@@ -6,6 +6,8 @@ import 'package:pk_panel/services/app_services.dart';
 import 'package:pk_panel/services/battery.dart';
 import 'package:pk_panel/services/discovery.dart';
 import 'package:pk_panel/services/pc_store.dart';
+import 'package:pk_panel/services/qr_scanner.dart';
+import 'package:material_ui/material_ui.dart' show BuildContext;
 import 'package:pk_panel/services/screen_awake.dart';
 import 'package:pk_panel/services/settings.dart';
 import 'package:http/http.dart' as http;
@@ -113,6 +115,7 @@ Future<AppServices> makeServices({
   Map<String, Object> prefs = const {},
   http.Client? weatherClient,
   ScreenAwake? awake,
+  QrScanner? scanner,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   final p = await SharedPreferences.getInstance();
@@ -128,9 +131,22 @@ Future<AppServices> makeServices({
       prefs: p,
       now: () => time,
     ),
+    scanner: scanner ?? FakeQrScanner(),
     awake: awake ?? FakeScreenAwake(),
     now: () => time,
   );
+}
+
+class FakeQrScanner implements QrScanner {
+  FakeQrScanner([this.result = const QrScanResult(QrScanStatus.cancelled)]);
+  QrScanResult result;
+  int calls = 0;
+
+  @override
+  Future<QrScanResult> scan(BuildContext context) async {
+    calls++;
+    return result;
+  }
 }
 
 class FakeScreenAwake implements ScreenAwake {

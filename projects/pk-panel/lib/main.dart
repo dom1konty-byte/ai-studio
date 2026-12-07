@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/pc.dart';
 import 'screens/connect_screen.dart';
+import 'screens/qr_scan_screen.dart';
 import 'screens/shell.dart';
 import 'services/app_services.dart';
 import 'services/battery.dart';
@@ -33,6 +34,7 @@ Future<void> main() async {
         battery: RealBatterySource(),
         settings: AppSettings(prefs),
         weather: WeatherService(client: http.Client(), prefs: prefs),
+        scanner: const CameraQrScanner(),
         updates: UpdateController(
           UpdateService(
             client: http.Client(),

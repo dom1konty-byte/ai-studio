@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/qr_pairing.dart';
 import '../services/app_services.dart';
+import '../services/qr_scanner.dart';
 import '../state/connect_controller.dart';
 import '../models/pc.dart';
 import '../theme.dart';
@@ -83,10 +85,47 @@ class _ConnectScreenState extends State<ConnectScreen>
     );
   }
 
+  Future<void> _scanQr() async {
+    if (c.busy || c.locked) return;
+    final r = await widget.services.scanner.scan(context);
+    if (!mounted) return;
+    switch (r.status) {
+      case QrScanStatus.cancelled:
+        return;
+      case QrScanStatus.denied:
+        c.setError(
+          'Нет доступа к камере. Разрешите её в настройках или введите PIN вручную',
+        );
+      case QrScanStatus.unavailable:
+        c.setError('Камера недоступна. Введите PIN вручную');
+      case QrScanStatus.scanned:
+        final q = QrPairing.parse(r.text ?? '');
+        if (q == null) {
+          c.setError('Это не QR ПК-панели');
+        } else {
+          await c.pairFromQr(q);
+        }
+    }
+  }
+
   Widget _left() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        SizedBox(
+          width: double.infinity,
+          height: 56,
+          child: FilledButton.icon(
+            onPressed: c.busy || c.locked ? null : _scanQr,
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text(
+              'Сканировать QR с ПК',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             if (c.searching)
