@@ -1,0 +1,4 @@
+{ "total_count": 2, "artifacts": [
+  { "id": 21, "name": "pk-panel-apk", "size_in_bytes": 1000, "expired": true, "archive_download_url": "https://api.github.com/repos/me/studio/actions/artifacts/21/zip", "created_at": "2026-05-15T12:05:00Z" },
+  { "id": 22, "name": "pk-panel-ipa", "size_in_bytes": 1000, "expired": false, "archive_download_url": "https://api.github.com/repos/me/studio/actions/artifacts/22/zip", "created_at": "2026-05-15T12:05:00Z" }
+] }

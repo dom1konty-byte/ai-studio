@@ -1,0 +1,14 @@
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+android/key.properties
+android/local.properties
+android/.gradle/
+*.jks
+*.pfx
+*.p12
+agent/publish/
+agent/installer/Output/
+agent/installer/PawnIO_setup.exe

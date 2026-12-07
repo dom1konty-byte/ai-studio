@@ -36,11 +36,12 @@ GitHub → Settings → Secrets and variables → Actions → добавить:
 
 ## 5. Подпись в Gradle
 Делается автоматически: workflow проекта запускает `python3 ../../scripts/android_signing.py android/app/build.gradle.kts` (подключает `key.properties`, повторный запуск безопасен). Локально — та же команда из `projects/<slug>/`.
-Секреты заданы → APK/AAB подписаны ключом (годится для Google Play). Нет секретов → отладочный ключ (только для установки на телефон), в логе notice.
+Секреты заданы → APK/AAB подписаны ключом (годится для Google Play). Нет секретов → постоянный отладочный ключ из кеша ветки `<slug>` (создаётся при первом push в ветку проекта): все сборки подписаны одним ключом, новая версия ставится поверх старой; для Google Play не годится.
 
 ## 6. Сборка
 - Локально: `flutter build apk --release` → `build/app/outputs/flutter-apk/app-release.apk`; `flutter build appbundle` → `build/app/outputs/bundle/release/app-release.aab`.
-- CI: пуш в ветку проекта → Actions → запуск → Artifacts → `<slug>-apk` (скачать с телефона, распаковать zip, установить).
+- CI: push в ветку проекта → прямая ссылка `https://github.com/dom1konty-byte/ai-studio/releases/download/<slug>-test/<slug>.apk` (открыть на телефоне → установить). Без push — Actions → Run workflow → `test_links`.
+- Самообновление (APK без стора): каждый push в ветку `<slug>` создаёт prerelease `<slug>-app-v<номер>` с `<slug>.apk` и `<slug>.apk.sha256` (хранятся 3 последних). Приложение берёт последний через `GET https://api.github.com/repos/dom1konty-byte/ai-studio/releases` (тег начинается с `<slug>-app-v`, номер > своего versionCode), скачивает APK, сверяет SHA-256 и ставит. Подпись одна (кеш ветки) — обновление встаёт. Сборки из `main` подписаны другим ключом — в этот канал не идут.
 - Ручной запуск с AAB: Actions → workflow проекта → Run workflow → `aab: true`.
 
 ## 7. Google Play (папка `store/`)

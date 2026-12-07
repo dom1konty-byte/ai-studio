@@ -1,0 +1,293 @@
+# Сборка Android-приложения «ПК-панель». Создано /new-project.
+name: "pk-panel"
+
+on:
+  push:
+    paths: ["projects/pk-panel/**", ".github/workflows/pk-panel.yml"]
+  pull_request:
+    paths: ["projects/pk-panel/**", ".github/workflows/pk-panel.yml"]
+  workflow_dispatch:
+    inputs:
+      aab:
+        description: "Собрать AAB для Google Play"
+        type: boolean
+        default: false
+      test_links:
+        description: "Выложить APK и setup.exe в тестовый релиз pk-panel-test (прямые ссылки для проверки)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: pk-panel-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # выпуск из main не прерываем
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # релизы pk-panel-app-v<N> и pk-panel-test
+      actions: read
+    defaults:
+      run:
+        working-directory: projects/pk-panel
+    env:
+      # versionCode растёт сам с каждым запуском (Google Play требует новый номер на каждую загрузку)
+      BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}   # если в Play уже есть номер больше — задать переменную репозитория
+      RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # prerelease-каналы (pk-panel-app-v<N>, pk-panel-test): только push в ветку проекта —
+      # ключ подписи APK лежит в кеше этой ветки; из main ключ был бы другим и обновление не встало бы.
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/pk-panel' }}
+      GH_TOKEN: ${{ github.token }}
+      HAS_KEY_SECRETS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Номер сборки (versionCode)
+        run: echo "BUILD_NUMBER=$(( ${{ github.run_number }} + BUILD_OFFSET ))" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1   # закреплено; обновлять осознанно
+          channel: stable
+          cache: true
+      - name: Создать android/, если его нет
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.aistudio --project-name pk_panel .
+          fi
+      - id: pubget
+        run: flutter pub get
+      - id: analyze
+        run: flutter analyze
+      - id: test
+        run: flutter test
+      - name: Подключить подпись в Gradle
+        run: python3 ../../scripts/android_signing.py android/app/build.gradle.kts
+      - name: Ключ подписи из GitHub Secrets (если задан)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+            printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+            echo "Подпись: ключ из секретов (годится для Google Play)"
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Секретов ключа нет — APK подписан отладочным ключом: ставится на телефон, но не для Google Play."
+          fi
+      # Стабильный отладочный ключ без секретов: каждая сборка подписана одним и тем же ключом, и APK ставится поверх старого.
+      # Кеш из ветки pk-panel виден только ей (кеш main виден всем ветвам), поэтому сохраняем на push в pk-panel и в main.
+      - name: Отладочный ключ из кеша
+        id: dbgks
+        if: ${{ env.HAS_KEY_SECRETS != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pk-panel-debug-keystore-v1
+      - name: Создать отладочный ключ, если кеша нет
+        id: dbgks_new
+        if: ${{ env.HAS_KEY_SECRETS != 'true' && steps.dbgks.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -keypass android               -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "created=true" >> "$GITHUB_OUTPUT"
+      - name: Сохранить отладочный ключ в кеш
+        if: ${{ steps.dbgks_new.outputs.created == 'true' && env.PUBLISH == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pk-panel-debug-keystore-v1
+      - id: apk
+        run: flutter build apk --release --build-number=$BUILD_NUMBER
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pk-panel-apk
+          path: projects/pk-panel/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+      - name: Релизы pk-panel-app-v<N> и pk-panel-test
+        if: ${{ env.PUBLISH == 'true' || (github.event_name == 'workflow_dispatch' && inputs.test_links) }}
+        run: |
+          repo="${{ github.repository }}"
+          mkdir -p build/rel
+          cp build/app/outputs/flutter-apk/app-release.apk build/rel/PK-panel.apk
+          sha256sum build/rel/PK-panel.apk | cut -d' ' -f1 | tr 'A-F' 'a-f' > build/rel/PK-panel.apk.sha256
+          if [ "$PUBLISH" = "true" ]; then
+            tag="pk-panel-app-v$BUILD_NUMBER"
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release upload "$tag" build/rel/PK-panel.apk build/rel/PK-panel.apk.sha256 --repo "$repo" --clobber
+            else
+              gh release create "$tag" build/rel/PK-panel.apk build/rel/PK-panel.apk.sha256 --repo "$repo" --prerelease --target "${{ github.sha }}" \
+                --title "ПК-панель (приложение) $BUILD_NUMBER" --notes "Сборка $BUILD_NUMBER. Файл PK-panel.apk.sha256 нужен для обновления из приложения."
+            fi
+            # храним 3 последних, старые удаляем вместе с тегом
+            gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^pk-panel-app-v[0-9]+$' | sort -V -r | tail -n +4 | while read -r old; do
+              gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
+            done || true
+          fi
+          # постоянные ссылки на свежие файлы
+          gh release create pk-panel-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "ПК-панель — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload pk-panel-test build/rel/PK-panel.apk --repo "$repo" --clobber
+      - name: AAB (по кнопке или при выпуске из main)
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
+        run: flutter build appbundle --release --build-number=$BUILD_NUMBER
+      - if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pk-panel-aab
+          path: projects/pk-panel/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+      # Автовыпуск: push в main = после «да» Дамира на Выпуске → Google Play, внутреннее тестирование.
+      - name: Можно ли загружать в Google Play
+        id: play
+        if: ${{ env.RELEASE == 'true' }}
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then
+            echo "::notice::Нет секрета PLAY_SERVICE_ACCOUNT_JSON — в Google Play не загружаю (AAB лежит в артефактах)."
+          elif [ "$SIGNED" != "true" ]; then
+            echo "::warning::Нет ключа подписи ANDROID_* — Google Play не примет отладочную подпись, не загружаю."
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Загрузка в Google Play (internal testing)
+        if: ${{ steps.play.outputs.ok == 'true' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.aistudio.pk_panel
+          releaseFiles: projects/pk-panel/build/app/outputs/bundle/release/app-release.aab
+          track: internal
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          releaseName: "${{ github.run_number }}"
+  changes:
+    # Агент (C#) собираем только когда менялся agent/** (или по кнопке)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      agent: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            agent:
+              - 'projects/pk-panel/agent/**'
+
+  agent:
+    # Агент ПК-панели: тесты, publish (win-x64, без самораспаковки), установщик Inno Setup, релиз pk-panel-agent-v<версия>
+    needs: [changes]
+    if: ${{ needs.changes.outputs.agent == 'true' }}
+    runs-on: windows-latest
+    permissions:
+      contents: write   # создание релиза
+    defaults:
+      run:
+        shell: bash
+        working-directory: projects/pk-panel/agent
+    env:
+      # prerelease pk-panel-agent-v<версия> на push в pk-panel и main (тестовый канал автообновления)
+      PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/pk-panel') }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Версия 1.0.<номер запуска>
+        id: ver
+        run: |
+          v="1.0.${{ github.run_number }}"   # в Agent.Win.csproj остаётся 1.0.0 для локальной сборки
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=pk-panel-agent-v$v" >> "$GITHUB_OUTPUT"
+      - id: test
+        name: dotnet test
+        run: dotnet test PkPanelAgent.sln -c Release
+      - id: publish
+        name: dotnet publish (win-x64, self-contained, без single-file)
+        run: dotnet publish src/Agent.Win -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -p:Version=${{ steps.ver.outputs.version }} -o publish
+      - name: PawnIO_setup.exe (официальный релиз, только с проверенным SHA-256)
+        env:
+          PAWNIO_SHA256: ${{ vars.PAWNIO_SHA256 }}
+        run: |
+          if [ -z "$PAWNIO_SHA256" ]; then
+            echo "::notice::Переменная PAWNIO_SHA256 не задана — установщик PawnIO в setup не вкладываю (температура CPU без него недоступна)."
+          else
+            gh release download --repo namazso/PawnIO.Setup --pattern PawnIO_setup.exe --dir installer --clobber
+            actual=$(sha256sum installer/PawnIO_setup.exe | cut -d' ' -f1)
+            if [ "$actual" = "$(echo "$PAWNIO_SHA256" | tr 'A-F' 'a-f' | tr -d '[:space:]')" ]; then
+              echo "PawnIO_setup.exe: SHA-256 совпал, вкладываю"
+            else
+              echo "::warning::SHA-256 PawnIO_setup.exe не совпал ($actual) — не вкладываю"
+              rm -f installer/PawnIO_setup.exe
+            fi
+          fi
+      - name: Inno Setup
+        id: iscc
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then
+            choco install innosetup --no-progress -y
+          fi
+          [ -f "$ISCC" ] || { echo "::error::ISCC.exe не найден"; exit 1; }
+          cd installer
+          # MSYS_NO_PATHCONV: иначе Git Bash превратит /DAppVersion=... в путь
+          MSYS_NO_PATHCONV=1 "$ISCC" "/DAppVersion=${{ steps.ver.outputs.version }}" "/DPublishDir=..\\publish" setup.iss
+          cd Output
+          f=$(ls *.exe | head -n1)
+          sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"
+          echo "file=$f" >> "$GITHUB_OUTPUT"
+          ls -la
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pk-panel-agent-setup
+          path: |
+            projects/pk-panel/agent/installer/Output/*.exe
+            projects/pk-panel/agent/installer/Output/*.sha256
+          retention-days: 30
+      - name: Тестовый релиз pk-panel-test (на push и по кнопке)
+        if: ${{ env.PUBLISH == 'true' || (github.event_name == 'workflow_dispatch' && inputs.test_links) }}
+        run: |
+          gh release create pk-panel-test --repo "${{ github.repository }}" --prerelease --target "${{ github.sha }}" --title "ПК-панель — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          cp "installer/Output/${{ steps.iscc.outputs.file }}" installer/PkPanel-Setup.exe
+          gh release upload pk-panel-test installer/PkPanel-Setup.exe --repo "${{ github.repository }}" --clobber
+      - name: Релиз (prerelease) pk-panel-agent-v<версия>
+        if: ${{ env.PUBLISH == 'true' }}
+        run: |
+          repo="${{ github.repository }}"
+          tag="${{ steps.ver.outputs.tag }}"
+          cd installer/Output
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release upload "$tag" *.exe *.sha256 --repo "$repo" --clobber
+          else
+            gh release create "$tag" *.exe *.sha256 --repo "$repo" --prerelease --target "${{ github.sha }}" \
+              --title "Агент ПК-панели ${{ steps.ver.outputs.version }}" \
+              --notes "Установщик агента ПК-панели ${{ steps.ver.outputs.version }}. Рядом лежит .sha256 для автообновления."
+          fi
+          # храним 3 последних релиза агента, старые удаляем вместе с тегом
+          gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | tr -d '\r' | grep -E '^pk-panel-agent-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V -r | tail -n +4 | while read -r old; do
+            gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
+          done || true
+  board:
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [android]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"

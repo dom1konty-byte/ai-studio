@@ -1,0 +1,11 @@
+node_modules/
+.env
+data.json
+bot.pid
+bot.log
+windows/stop.flag
+dist/
+.wrangler/
+config.json
+config.*.json
+!config.example.json
