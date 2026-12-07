@@ -27,10 +27,17 @@ class UdpDiscovery implements Discovery {
           if (event != RawSocketEvent.read) return;
           final d = s.receive();
           if (d == null) return;
-          final pc = DiscoveredPc.fromReply(utf8.decode(d.data, allowMalformed: true), d.address.address);
+          final pc = DiscoveredPc.fromReply(
+            utf8.decode(d.data, allowMalformed: true),
+            d.address.address,
+          );
           if (pc != null && seen.add(pc.agentId)) controller.add(pc);
         });
-        void ping() => s.send(utf8.encode(discoverRequest), InternetAddress('255.255.255.255'), discoverPort);
+        void ping() => s.send(
+          utf8.encode(discoverRequest),
+          InternetAddress('255.255.255.255'),
+          discoverPort,
+        );
         ping();
         timer = Timer.periodic(const Duration(seconds: 2), (_) => ping());
       } on SocketException catch (e) {

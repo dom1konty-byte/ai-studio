@@ -33,4 +33,15 @@ class AppSettings extends ChangeNotifier {
     await _prefs.setString('city', c);
     notifyListeners();
   }
+
+  /// Через сколько минут без касаний включать часы: 0 — выкл, 1, 5, 10. По умолчанию 5.
+  int get idleMinutes {
+    final v = _prefs.getInt('idleMinutes') ?? 5;
+    return const [0, 1, 5, 10].contains(v) ? v : 5;
+  }
+
+  Future<void> setIdleMinutes(int v) async {
+    await _prefs.setInt('idleMinutes', const [0, 1, 5, 10].contains(v) ? v : 5);
+    notifyListeners();
+  }
 }

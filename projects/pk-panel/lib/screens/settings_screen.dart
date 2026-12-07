@@ -8,7 +8,13 @@ const appVersion = '1.0.0';
 
 /// Настройки: компьютер, PIN, панель, выход.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.pc, required this.settings, required this.onChangePc, required this.onLogout});
+  const SettingsScreen({
+    super.key,
+    required this.pc,
+    required this.settings,
+    required this.onChangePc,
+    required this.onLogout,
+  });
 
   final PairedPc pc;
   final AppSettings settings;
@@ -33,19 +39,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Выйти?', style: TextStyle(fontSize: 20, color: C.text)),
+                const Text(
+                  'Выйти?',
+                  style: TextStyle(fontSize: 20, color: C.text),
+                ),
                 const SizedBox(height: 6),
-                const Text('Телефон забудет этот ПК. Чтобы вернуться, понадобится новый PIN.', style: TextStyle(fontSize: 13, color: C.muted)),
+                const Text(
+                  'Телефон забудет этот ПК. Чтобы вернуться, понадобится новый PIN.',
+                  style: TextStyle(fontSize: 13, color: C.muted),
+                ),
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    Expanded(child: SizedBox(height: 48, child: FilledButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')))),
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: FilledButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Отмена'),
+                        ),
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: SizedBox(
                         height: 48,
                         child: FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: C.error, foregroundColor: Colors.black),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: C.error,
+                            foregroundColor: Colors.black,
+                          ),
                           onPressed: () => Navigator.pop(context, true),
                           child: const Text('Выйти'),
                         ),
@@ -63,7 +86,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _editCity() async {
-    final city = await showDialog<String>(context: context, builder: (_) => _CityDialog(initial: widget.settings.city));
+    final city = await showDialog<String>(
+      context: context,
+      builder: (_) => _CityDialog(initial: widget.settings.city),
+    );
     if (city != null) await widget.settings.setCity(city);
   }
 
@@ -80,11 +106,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   IconButton(
                     tooltip: 'Назад',
-                    constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+                    constraints: const BoxConstraints(
+                      minWidth: 56,
+                      minHeight: 56,
+                    ),
                     icon: const Icon(Icons.arrow_back),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
-                  const Text('Настройки', style: TextStyle(fontSize: 20, color: C.text)),
+                  const Text(
+                    'Настройки',
+                    style: TextStyle(fontSize: 20, color: C.text),
+                  ),
                 ],
               ),
             ),
@@ -101,13 +133,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _Row(
                           title: widget.pc.name,
                           subtitle: '${widget.pc.ip}:${widget.pc.port}',
-                          trailing: OutlinedButton(onPressed: widget.onChangePc, child: const Text('Сменить ПК')),
+                          trailing: OutlinedButton(
+                            onPressed: widget.onChangePc,
+                            child: const Text('Сменить ПК'),
+                          ),
                         ),
                         const _Section('Погода'),
                         _Row(
                           title: 'Город для погоды',
                           subtitle: 'Погода из интернета телефона',
-                          trailing: OutlinedButton(onPressed: _editCity, child: Text(s.city)),
+                          trailing: OutlinedButton(
+                            onPressed: _editCity,
+                            child: Text(s.city),
+                          ),
                         ),
                         const _Section('PIN'),
                         const _Row(
@@ -119,18 +157,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           title: 'Обновление показателей',
                           trailing: SegmentedButton<int>(
                             showSelectedIcon: false,
-                            segments: const [ButtonSegment(value: 1, label: Text('1 с')), ButtonSegment(value: 2, label: Text('2 с'))],
+                            segments: const [
+                              ButtonSegment(value: 1, label: Text('1 с')),
+                              ButtonSegment(value: 2, label: Text('2 с')),
+                            ],
                             selected: {s.refreshSeconds},
-                            onSelectionChanged: (v) => s.setRefreshSeconds(v.first),
+                            onSelectionChanged: (v) =>
+                                s.setRefreshSeconds(v.first),
                           ),
                         ),
-                        const _Row(title: 'Температура', trailing: Text('°C', style: TextStyle(fontSize: 16, color: C.muted))),
+                        _Row(
+                          title: 'Часы при бездействии',
+                          subtitle:
+                              'Чёрный экран с часами, если не трогать панель',
+                          trailing: SegmentedButton<int>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(value: 0, label: Text('Выкл')),
+                              ButtonSegment(value: 1, label: Text('1')),
+                              ButtonSegment(value: 5, label: Text('5')),
+                              ButtonSegment(value: 10, label: Text('10 мин')),
+                            ],
+                            selected: {s.idleMinutes},
+                            onSelectionChanged: (v) =>
+                                s.setIdleMinutes(v.first),
+                          ),
+                        ),
+                        const _Row(
+                          title: 'Температура',
+                          trailing: Text(
+                            '°C',
+                            style: TextStyle(fontSize: 16, color: C.muted),
+                          ),
+                        ),
                         const _Section('Аккаунт'),
                         _Row(
                           title: 'Выйти',
                           subtitle: 'Забыть ПК и PIN',
                           trailing: OutlinedButton(
-                            style: OutlinedButton.styleFrom(foregroundColor: C.error),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: C.error,
+                            ),
                             onPressed: _logout,
                             child: const Text('Выйти'),
                           ),
@@ -141,7 +208,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 28, child: Center(child: Text('ПК-панель, версия $appVersion', style: TextStyle(fontSize: 12, color: C.muted)))),
+            const SizedBox(
+              height: 28,
+              child: Center(
+                child: Text(
+                  'ПК-панель, версия $appVersion',
+                  style: TextStyle(fontSize: 12, color: C.muted),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -154,8 +229,13 @@ class _Section extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.fromLTRB(4, 14, 4, 4), child: Text(text.toUpperCase(), style: const TextStyle(fontSize: 11, color: C.muted, letterSpacing: 1)));
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
+    child: Text(
+      text.toUpperCase(),
+      style: const TextStyle(fontSize: 11, color: C.muted, letterSpacing: 1),
+    ),
+  );
 }
 
 class _Row extends StatelessWidget {
@@ -171,15 +251,25 @@ class _Row extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 56),
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(color: C.tile, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(
+        color: C.tile,
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 15, color: C.text)),
-                if (subtitle != null) Text(subtitle!, style: const TextStyle(fontSize: 12, color: C.muted)),
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 15, color: C.text),
+                ),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    style: const TextStyle(fontSize: 12, color: C.muted),
+                  ),
               ],
             ),
           ),
@@ -201,7 +291,9 @@ class _CityDialog extends StatefulWidget {
 }
 
 class _CityDialogState extends State<_CityDialog> {
-  late final TextEditingController _ctl = TextEditingController(text: widget.initial);
+  late final TextEditingController _ctl = TextEditingController(
+    text: widget.initial,
+  );
 
   @override
   void dispose() {
@@ -221,15 +313,39 @@ class _CityDialogState extends State<_CityDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Город для погоды', style: TextStyle(fontSize: 20, color: C.text)),
+              const Text(
+                'Город для погоды',
+                style: TextStyle(fontSize: 20, color: C.text),
+              ),
               const SizedBox(height: 8),
-              TextField(controller: _ctl, autofocus: true, textInputAction: TextInputAction.done, onSubmitted: (v) => Navigator.pop(context, v)),
+              TextField(
+                controller: _ctl,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (v) => Navigator.pop(context, v),
+              ),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Expanded(child: SizedBox(height: 48, child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')))),
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Отмена'),
+                      ),
+                    ),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: SizedBox(height: 48, child: FilledButton(onPressed: () => Navigator.pop(context, _ctl.text), child: const Text('Сохранить')))),
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(context, _ctl.text),
+                        child: const Text('Сохранить'),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ],

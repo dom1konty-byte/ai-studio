@@ -5,7 +5,14 @@ import '../theme.dart';
 
 /// Серая панель с плашкой по центру: «Нет связи с <ПК>» + «Повторить» и «Сменить ПК».
 class OfflineOverlay extends StatelessWidget {
-  const OfflineOverlay({super.key, required this.pcName, required this.link, this.problem, required this.onRetry, required this.onChangePc});
+  const OfflineOverlay({
+    super.key,
+    required this.pcName,
+    required this.link,
+    this.problem,
+    required this.onRetry,
+    required this.onChangePc,
+  });
 
   final String pcName;
   final LinkStatus link;
@@ -22,7 +29,11 @@ class OfflineOverlay extends StatelessWidget {
         child: Container(
           width: 340,
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: C.tile, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.track)),
+          decoration: BoxDecoration(
+            color: C.tile,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: C.track),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -41,8 +52,10 @@ class OfflineOverlay extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 switch (problem) {
-                  _ when !unauthorized => 'Проверьте, что ПК включён и в той же сети Wi-Fi',
-                  LinkProblem.certificate => 'Подключите телефон заново: PIN в значке агента у часов',
+                  _ when !unauthorized =>
+                    'Проверьте, что ПК включён и в той же сети Wi-Fi',
+                  LinkProblem.certificate =>
+                    'Подключите телефон заново: PIN в значке агента у часов',
                   LinkProblem.protocol => 'Обновите приложение или агент на ПК',
                   _ => 'Подключите телефон заново: PIN в значке агента у часов',
                 },
@@ -55,10 +68,26 @@ class OfflineOverlay extends StatelessWidget {
               Row(
                 children: [
                   if (!unauthorized) ...[
-                    Expanded(child: SizedBox(height: 48, child: FilledButton(onPressed: onRetry, child: const Text('Повторить')))),
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: FilledButton(
+                          onPressed: onRetry,
+                          child: const Text('Повторить'),
+                        ),
+                      ),
+                    ),
                     const SizedBox(width: 8),
                   ],
-                  Expanded(child: SizedBox(height: 48, child: OutlinedButton(onPressed: onChangePc, child: const Text('Сменить ПК', maxLines: 1)))),
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: onChangePc,
+                        child: const Text('Сменить ПК', maxLines: 1),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ],

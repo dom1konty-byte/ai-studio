@@ -4,15 +4,21 @@ import 'dart:typed_data';
 enum TileKind { steam, app, url, folder, other }
 
 TileKind tileKindFrom(Object? v) => switch (v) {
-      'steam' => TileKind.steam,
-      'app' => TileKind.app,
-      'url' => TileKind.url,
-      'folder' => TileKind.folder,
-      _ => TileKind.other,
-    };
+  'steam' => TileKind.steam,
+  'app' => TileKind.app,
+  'url' => TileKind.url,
+  'folder' => TileKind.folder,
+  _ => TileKind.other,
+};
 
 class Tile {
-  const Tile({required this.id, required this.name, required this.kind, this.icon, this.available = true});
+  const Tile({
+    required this.id,
+    required this.name,
+    required this.kind,
+    this.icon,
+    this.available = true,
+  });
 
   final String id;
   final String name;
@@ -31,14 +37,24 @@ class AudioDevice {
 }
 
 class AudioState {
-  const AudioState({this.devices = const [], this.current, this.volume = 0, this.muted = false});
+  const AudioState({
+    this.devices = const [],
+    this.current,
+    this.volume = 0,
+    this.muted = false,
+  });
 
   final List<AudioDevice> devices;
   final String? current;
   final int volume;
   final bool muted;
 
-  AudioState copyWith({int? volume, bool? muted}) => AudioState(devices: devices, current: current, volume: volume ?? this.volume, muted: muted ?? this.muted);
+  AudioState copyWith({int? volume, bool? muted}) => AudioState(
+    devices: devices,
+    current: current,
+    volume: volume ?? this.volume,
+    muted: muted ?? this.muted,
+  );
 
   /// Разбор `{devices:[{id,name}], current, volume, muted}` (внутри catalog.audio и само сообщение audio).
   factory AudioState.fromJson(Map<Object?, Object?> a) {
@@ -47,7 +63,9 @@ class AudioState {
     if (raw is List) {
       for (final d in raw) {
         if (d is Map && d['id'] is String && d['name'] is String) {
-          devs.add(AudioDevice(id: d['id'] as String, name: d['name'] as String));
+          devs.add(
+            AudioDevice(id: d['id'] as String, name: d['name'] as String),
+          );
         }
       }
     }
@@ -92,7 +110,15 @@ class Catalog {
             icon = null;
           }
         }
-        tiles.add(Tile(id: id, name: name, kind: tileKindFrom(t['kind']), icon: icon, available: t['available'] != false));
+        tiles.add(
+          Tile(
+            id: id,
+            name: name,
+            kind: tileKindFrom(t['kind']),
+            icon: icon,
+            available: t['available'] != false,
+          ),
+        );
       }
     }
     final a = j['audio'];

@@ -1,6 +1,7 @@
 import 'discovery.dart';
 import 'battery.dart';
 import 'pc_store.dart';
+import 'screen_awake.dart';
 import 'settings.dart';
 import 'transport.dart';
 import 'weather.dart';
@@ -14,6 +15,7 @@ class AppServices {
     required this.battery,
     required this.settings,
     required this.weather,
+    this.awake = const RealScreenAwake(),
     this.now = DateTime.now,
     this.deviceName = 'Телефон',
   });
@@ -24,6 +26,7 @@ class AppServices {
   final BatterySource battery;
   final AppSettings settings;
   final WeatherService weather;
+  final ScreenAwake awake;
   final DateTime Function() now;
   final String deviceName;
 }

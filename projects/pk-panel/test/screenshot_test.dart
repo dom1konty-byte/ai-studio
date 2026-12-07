@@ -28,7 +28,12 @@ void main() {
     net.last.say(studioMsg());
     await tester.pump();
     await tester.pump();
-    await tester.pump(const Duration(seconds: 1)); // доигрывают анимации (ползунок включается плавно)
-    await expectLater(find.byType(MaterialApp).first, matchesGoldenFile('../build/telegram/screenshot.png'));
+    await tester.pump(
+      const Duration(seconds: 1),
+    ); // доигрывают анимации (ползунок включается плавно)
+    await expectLater(
+      find.byType(MaterialApp).first,
+      matchesGoldenFile('../build/telegram/screenshot.png'),
+    );
   });
 }

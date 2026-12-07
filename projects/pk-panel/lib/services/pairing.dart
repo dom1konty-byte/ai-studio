@@ -52,39 +52,58 @@ Future<PairedPc> pairWithPc({
       switch (m) {
         case HelloMsg():
           if (m.proto != supportedProto) {
-            if (!done.isCompleted) done.completeError(const PairException(PairFailure.rejected, 'proto'));
+            if (!done.isCompleted) {
+              done.completeError(
+                const PairException(PairFailure.rejected, 'proto'),
+              );
+            }
             return;
           }
           if (m.name.isNotEmpty) hello = m.name;
         case PairedMsg():
           if (!done.isCompleted) {
-            done.complete(PairedPc(
-              agentId: agentId ?? host,
-              name: hello ?? host,
-              ip: host,
-              port: port,
-              certSha256: fp,
-              token: m.token,
-            ));
+            done.complete(
+              PairedPc(
+                agentId: agentId ?? host,
+                name: hello ?? host,
+                ip: host,
+                port: port,
+                certSha256: fp,
+                token: m.token,
+              ),
+            );
           }
         case ErrorMsg():
           if (!done.isCompleted) {
-            done.completeError(PairException(m.code == 'bad_pin' ? PairFailure.badPin : PairFailure.rejected, m.code));
+            done.completeError(
+              PairException(
+                m.code == 'bad_pin' ? PairFailure.badPin : PairFailure.rejected,
+                m.code,
+              ),
+            );
           }
         default:
           break;
       }
     },
     onError: (Object _) {
-      if (!done.isCompleted) done.completeError(const PairException(PairFailure.network));
+      if (!done.isCompleted) {
+        done.completeError(const PairException(PairFailure.network));
+      }
     },
     onDone: () {
-      if (!done.isCompleted) done.completeError(const PairException(PairFailure.noReply, 'closed'));
+      if (!done.isCompleted) {
+        done.completeError(const PairException(PairFailure.noReply, 'closed'));
+      }
     },
   );
   try {
     t.send(pairMessage(pin: pin, device: deviceName, certSha256: fp));
-    return await done.future.timeout(timeout, onTimeout: () => throw const PairException(PairFailure.network, 'timeout'));
+    return await done.future.timeout(
+      timeout,
+      onTimeout: () =>
+          throw const PairException(PairFailure.network, 'timeout'),
+    );
   } finally {
     unawaited(sub.cancel());
     unawaited(t.close().catchError((Object _) {}));

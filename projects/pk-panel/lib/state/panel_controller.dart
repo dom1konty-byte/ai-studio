@@ -12,7 +12,11 @@ import '../services/protocol.dart';
 
 /// Запрос подтверждения выключения/сна от агента.
 class PowerConfirm {
-  const PowerConfirm({required this.action, required this.nonce, required this.ttl});
+  const PowerConfirm({
+    required this.action,
+    required this.nonce,
+    required this.ttl,
+  });
   final String action;
   final String nonce;
   final Duration ttl;
@@ -61,6 +65,7 @@ class PanelController extends ChangeNotifier {
   bool get online => link == LinkStatus.online;
   bool get loading => link == LinkStatus.connecting && stats == null;
   List<Tile> get tiles => catalog?.tiles ?? const [];
+
   /// Звук с учётом только что отправленных значений (держим их, пока агент не подтвердит или не пройдёт 2,5 с).
   AudioState get audio {
     final base = catalog?.audio ?? const AudioState();
@@ -77,7 +82,8 @@ class PanelController extends ChangeNotifier {
       case StatsMsg():
         final t = _now();
         final last = _lastStats;
-        if (last == null || t.difference(last) >= refresh - const Duration(milliseconds: 150)) {
+        if (last == null ||
+            t.difference(last) >= refresh - const Duration(milliseconds: 150)) {
           _lastStats = t;
           stats = m.stats;
           _notify();
@@ -94,7 +100,9 @@ class PanelController extends ChangeNotifier {
       case MediaMsg():
         final next = m.media;
         // Обложка приходит один раз на дорожку: если поля нет, оставляем прежнюю.
-        media = next != null && !m.coverIncluded ? next.withCover(media?.cover) : next;
+        media = next != null && !m.coverIncluded
+            ? next.withCover(media?.cover)
+            : next;
         _notify();
       case StudioMsg():
         studio = m.studio;
@@ -125,7 +133,13 @@ class PanelController extends ChangeNotifier {
   /// Принятое агентом значение записываем в локальное состояние.
   void _setLocalAudio({int? volume, bool? muted}) {
     final c = catalog;
-    catalog = Catalog(tiles: c?.tiles ?? const [], audio: (c?.audio ?? const AudioState()).copyWith(volume: volume, muted: muted));
+    catalog = Catalog(
+      tiles: c?.tiles ?? const [],
+      audio: (c?.audio ?? const AudioState()).copyWith(
+        volume: volume,
+        muted: muted,
+      ),
+    );
   }
 
   void _notify() {
@@ -134,13 +148,19 @@ class PanelController extends ChangeNotifier {
 
   void _fail(String what, [String? code]) {
     final reason = resultErrorReason(code);
-    if (!_errors.isClosed) _errors.add('Не удалось: $what${reason.isEmpty ? '' : ' — $reason'}');
+    if (!_errors.isClosed) {
+      _errors.add('Не удалось: $what${reason.isEmpty ? '' : ' — $reason'}');
+    }
   }
 
   /// Текущее время для экранов (относительные подписи в «Студии»).
   DateTime get now => _now();
 
-  Future<ServerMessage?> _request(String what, String action, [Map<String, Object?>? args]) async {
+  Future<ServerMessage?> _request(
+    String what,
+    String action, [
+    Map<String, Object?>? args,
+  ]) async {
     try {
       final r = await connection.request(action, args);
       if (r is ResultMsg && !r.ok) {
@@ -211,20 +231,28 @@ class PanelController extends ChangeNotifier {
   }
 
   Future<void> mediaPrev() async {
-    if (online && (media?.canPrev ?? false)) await _request('переключить трек', MediaAction.prev);
+    if (online && (media?.canPrev ?? false)) {
+      await _request('переключить трек', MediaAction.prev);
+    }
   }
 
   Future<void> mediaNext() async {
-    if (online && (media?.canNext ?? false)) await _request('переключить трек', MediaAction.next);
+    if (online && (media?.canNext ?? false)) {
+      await _request('переключить трек', MediaAction.next);
+    }
   }
 
   Future<void> mediaPlayPause() async {
-    if (online && (media?.canPlayPause ?? false)) await _request('пауза/воспроизведение', MediaAction.playPause);
+    if (online && (media?.canPlayPause ?? false)) {
+      await _request('пауза/воспроизведение', MediaAction.playPause);
+    }
   }
 
   /// «+20»: перемотка на 20 секунд вперёд.
   Future<void> mediaSeekForward() async {
-    if (online && (media?.canSeek ?? false)) await _request('перемотать', MediaAction.seekForward20);
+    if (online && (media?.canSeek ?? false)) {
+      await _request('перемотать', MediaAction.seekForward20);
+    }
   }
 
   Future<void> lock() async {
@@ -238,7 +266,11 @@ class PanelController extends ChangeNotifier {
     final what = action == 'shutdown' ? 'выключить ПК' : 'отправить ПК в сон';
     final r = await _request(what, action);
     if (r is ConfirmMsg) {
-      return PowerConfirm(action: action, nonce: r.nonce, ttl: Duration(seconds: r.ttl));
+      return PowerConfirm(
+        action: action,
+        nonce: r.nonce,
+        ttl: Duration(seconds: r.ttl),
+      );
     }
     return null;
   }

@@ -2,7 +2,12 @@ import 'dart:convert';
 
 /// ПК, найденный в сети (ответ на UDP-поиск).
 class DiscoveredPc {
-  const DiscoveredPc({required this.agentId, required this.name, required this.ip, required this.port});
+  const DiscoveredPc({
+    required this.agentId,
+    required this.name,
+    required this.ip,
+    required this.port,
+  });
 
   final String agentId;
   final String name;
@@ -45,13 +50,13 @@ class PairedPc {
   final String token;
 
   Map<String, Object?> toJson() => {
-        'agentId': agentId,
-        'name': name,
-        'ip': ip,
-        'port': port,
-        'certSha256': certSha256,
-        'token': token,
-      };
+    'agentId': agentId,
+    'name': name,
+    'ip': ip,
+    'port': port,
+    'certSha256': certSha256,
+    'token': token,
+  };
 
   static PairedPc? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -61,9 +66,21 @@ class PairedPc {
     final port = j['port'];
     final cert = j['certSha256'];
     final token = j['token'];
-    if (id is! String || name is! String || ip is! String || port is! int || cert is! String || token is! String) {
+    if (id is! String ||
+        name is! String ||
+        ip is! String ||
+        port is! int ||
+        cert is! String ||
+        token is! String) {
       return null;
     }
-    return PairedPc(agentId: id, name: name, ip: ip, port: port, certSha256: cert, token: token);
+    return PairedPc(
+      agentId: id,
+      name: name,
+      ip: ip,
+      port: port,
+      certSha256: cert,
+      token: token,
+    );
   }
 }

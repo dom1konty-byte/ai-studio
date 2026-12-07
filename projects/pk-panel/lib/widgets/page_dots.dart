@@ -21,7 +21,10 @@ class PageDots extends StatelessWidget {
               margin: const EdgeInsets.symmetric(horizontal: 3),
               width: i == index ? 18 : 6,
               height: 6,
-              decoration: BoxDecoration(color: i == index ? C.text : C.track, borderRadius: BorderRadius.circular(3)),
+              decoration: BoxDecoration(
+                color: i == index ? C.text : C.track,
+                borderRadius: BorderRadius.circular(3),
+              ),
             ),
         ],
       ),

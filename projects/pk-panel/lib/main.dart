@@ -17,19 +17,24 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   final prefs = await SharedPreferences.getInstance();
-  runApp(App(
-    services: AppServices(
-      store: SecurePcStore(),
-      discovery: UdpDiscovery(),
-      transport: WsTransport.connect,
-      battery: RealBatterySource(),
-      settings: AppSettings(prefs),
-      weather: WeatherService(client: http.Client(), prefs: prefs),
+  runApp(
+    App(
+      services: AppServices(
+        store: SecurePcStore(),
+        discovery: UdpDiscovery(),
+        transport: WsTransport.connect,
+        battery: RealBatterySource(),
+        settings: AppSettings(prefs),
+        weather: WeatherService(client: http.Client(), prefs: prefs),
+      ),
     ),
-  ));
+  );
 }
 
 class App extends StatelessWidget {
@@ -103,7 +108,9 @@ class _RootState extends State<Root> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!_loaded) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final pc = _pc;
     if (pc == null || _changing) {
       return ConnectScreen(

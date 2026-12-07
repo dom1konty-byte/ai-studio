@@ -25,11 +25,7 @@ ThemeData buildTheme() {
   final scheme = ColorScheme.fromSeed(
     seedColor: C.game,
     brightness: Brightness.dark,
-  ).copyWith(
-    surface: C.bg,
-    onSurface: C.text,
-    error: C.error,
-  );
+  ).copyWith(surface: C.bg, onSurface: C.text, error: C.error);
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
@@ -37,7 +33,10 @@ ThemeData buildTheme() {
     scaffoldBackgroundColor: C.bg,
     fontFamily: 'Roboto',
     visualDensity: VisualDensity.compact,
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, width: 360),
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      width: 360,
+    ),
   );
 }
 
@@ -45,10 +44,19 @@ const months = [
   'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
   'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря', //
 ];
-const weekdays = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
+const weekdays = [
+  'понедельник',
+  'вторник',
+  'среда',
+  'четверг',
+  'пятница',
+  'суббота',
+  'воскресенье',
+];
 
 String two(int v) => v.toString().padLeft(2, '0');
 
 String formatTime(DateTime t) => '${two(t.hour)}:${two(t.minute)}';
 
-String formatDate(DateTime t) => '${weekdays[t.weekday - 1]}, ${t.day} ${months[t.month - 1]}';
+String formatDate(DateTime t) =>
+    '${weekdays[t.weekday - 1]}, ${t.day} ${months[t.month - 1]}';

@@ -146,7 +146,9 @@ class PcConnection extends ChangeNotifier {
           return;
         }
         try {
-          t.send(authMessage(device: deviceName, token: pc.token, nonce: msg.nonce));
+          t.send(
+            authMessage(device: deviceName, token: pc.token, nonce: msg.nonce),
+          );
         } catch (_) {
           _dropped();
         }
@@ -192,7 +194,9 @@ class PcConnection extends ChangeNotifier {
     if (_stopped) return;
     _setStatus(LinkStatus.offline);
     _failures = wasOnline ? 0 : _failures + 1;
-    if (_failures >= rediscoverAfterFailures && _failures % rediscoverAfterFailures == 0 && discovery != null) {
+    if (_failures >= rediscoverAfterFailures &&
+        _failures % rediscoverAfterFailures == 0 &&
+        discovery != null) {
       unawaited(_rediscover());
     }
     final delay = delays[_attempt.clamp(0, delays.length - 1)];
@@ -209,10 +213,20 @@ class PcConnection extends ChangeNotifier {
     _searching = true;
     try {
       final id = pc.agentId;
-      final found = await discovery!.discover().firstWhere((d) => d.agentId == id).timeout(rediscoverTimeout);
+      final found = await discovery!
+          .discover()
+          .firstWhere((d) => d.agentId == id)
+          .timeout(rediscoverTimeout);
       if (_stopped) return;
       if (found.ip != pc.ip || found.port != pc.port) {
-        pc = PairedPc(agentId: pc.agentId, name: pc.name, ip: found.ip, port: found.port, certSha256: pc.certSha256, token: pc.token);
+        pc = PairedPc(
+          agentId: pc.agentId,
+          name: pc.name,
+          ip: found.ip,
+          port: found.port,
+          certSha256: pc.certSha256,
+          token: pc.token,
+        );
         try {
           await onPcMoved?.call(pc);
         } catch (_) {
@@ -263,13 +277,20 @@ class PcConnection extends ChangeNotifier {
   }
 
   /// Второй шаг выключения/сна.
-  Future<ServerMessage> confirm({required String action, required String nonce}) {
+  Future<ServerMessage> confirm({
+    required String action,
+    required String nonce,
+  }) {
     final t = _transport;
     if (t == null || _status != LinkStatus.online) {
       return Future.error(const RequestFailed('нет связи'));
     }
     final n = _nextN++;
-    return _send(n, confirmCmdMessage(n: n, action: action, nonce: nonce, token: pc.token), t);
+    return _send(
+      n,
+      confirmCmdMessage(n: n, action: action, nonce: nonce, token: pc.token),
+      t,
+    );
   }
 
   Future<ServerMessage> _send(int n, String text, PanelTransport t) {
@@ -281,10 +302,13 @@ class PcConnection extends ChangeNotifier {
       _pending.remove(n);
       return Future.error(const RequestFailed('нет связи'));
     }
-    return c.future.timeout(requestTimeout, onTimeout: () {
-      _pending.remove(n);
-      throw const RequestFailed('нет ответа');
-    });
+    return c.future.timeout(
+      requestTimeout,
+      onTimeout: () {
+        _pending.remove(n);
+        throw const RequestFailed('нет ответа');
+      },
+    );
   }
 
   void stop() {

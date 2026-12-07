@@ -1,6 +1,14 @@
 /// Данные вкладки «Студия»: сборки GitHub, проекты, ИИ-сессии. Только просмотр.
 class GhRun {
-  const GhRun({required this.project, required this.name, required this.branch, required this.status, this.conclusion, this.startedAt, this.updatedAt});
+  const GhRun({
+    required this.project,
+    required this.name,
+    required this.branch,
+    required this.status,
+    this.conclusion,
+    this.startedAt,
+    this.updatedAt,
+  });
 
   final String project;
   final String name;
@@ -16,11 +24,21 @@ class GhRun {
 
   bool get running => status != 'completed';
   bool get success => status == 'completed' && conclusion == 'success';
-  bool get failed => status == 'completed' && (conclusion == 'failure' || conclusion == 'timed_out' || conclusion == 'cancelled' || conclusion == 'startup_failure');
+  bool get failed =>
+      status == 'completed' &&
+      (conclusion == 'failure' ||
+          conclusion == 'timed_out' ||
+          conclusion == 'cancelled' ||
+          conclusion == 'startup_failure');
 }
 
 class StudioProject {
-  const StudioProject({required this.slug, required this.name, required this.stage, required this.waitingYes});
+  const StudioProject({
+    required this.slug,
+    required this.name,
+    required this.stage,
+    required this.waitingYes,
+  });
   final String slug;
   final String name;
   final String stage;
@@ -28,7 +46,13 @@ class StudioProject {
 }
 
 class StudioSession {
-  const StudioSession({required this.project, required this.title, required this.where, required this.activeMinutes, this.idleMinutes = 0});
+  const StudioSession({
+    required this.project,
+    required this.title,
+    required this.where,
+    required this.activeMinutes,
+    this.idleMinutes = 0,
+  });
 
   /// slug проекта.
   final String project;
@@ -46,14 +70,20 @@ class StudioSession {
   final int idleMinutes;
 
   String get whereLabel => switch (where) {
-        'pc' => 'Claude Code на ПК',
-        'cloud' => 'облако',
-        _ => where,
-      };
+    'pc' => 'Claude Code на ПК',
+    'cloud' => 'облако',
+    _ => where,
+  };
 }
 
 class StudioState {
-  const StudioState({this.ghOk = true, this.ghError, this.runs = const [], this.projects = const [], this.sessions = const []});
+  const StudioState({
+    this.ghOk = true,
+    this.ghError,
+    this.runs = const [],
+    this.projects = const [],
+    this.sessions = const [],
+  });
 
   final bool ghOk;
   final String? ghError;
@@ -63,8 +93,14 @@ class StudioState {
 
   factory StudioState.fromJson(Map<String, Object?> j) {
     String str(Object? v) => v is String ? v : '';
-    Map<String, Object?> asMap(Object? v) => v is Map ? v.cast<String, Object?>() : const {};
-    List<Map<String, Object?>> maps(Object? v) => v is List ? [for (final e in v) if (e is Map) e.cast<String, Object?>()] : const [];
+    Map<String, Object?> asMap(Object? v) =>
+        v is Map ? v.cast<String, Object?>() : const {};
+    List<Map<String, Object?>> maps(Object? v) => v is List
+        ? [
+            for (final e in v)
+              if (e is Map) e.cast<String, Object?>(),
+          ]
+        : const [];
     final gh = asMap(j['gh']);
     return StudioState(
       ghOk: gh['ok'] != false,
@@ -76,18 +112,34 @@ class StudioState {
             name: str(r['name']),
             branch: str(r['branch']),
             status: str(r['status']),
-            conclusion: r['conclusion'] is String ? r['conclusion']! as String : null,
+            conclusion: r['conclusion'] is String
+                ? r['conclusion']! as String
+                : null,
             startedAt: DateTime.tryParse(str(r['startedAt'])),
             updatedAt: DateTime.tryParse(str(r['updatedAt'])),
           ),
       ],
       projects: [
-        for (final p in maps(j['projects'])) StudioProject(slug: str(p['slug']), name: str(p['name']), stage: str(p['stage']), waitingYes: p['waitingYes'] == true),
+        for (final p in maps(j['projects']))
+          StudioProject(
+            slug: str(p['slug']),
+            name: str(p['name']),
+            stage: str(p['stage']),
+            waitingYes: p['waitingYes'] == true,
+          ),
       ],
       sessions: [
         for (final s in maps(j['sessions']))
-          StudioSession(project: str(s['project']), title: str(s['title']), where: str(s['where']), activeMinutes: s['activeMinutes'] is num ? (s['activeMinutes']! as num).round() : 0,
-            idleMinutes: s['idleMinutes'] is num ? (s['idleMinutes']! as num).round() : 0,
+          StudioSession(
+            project: str(s['project']),
+            title: str(s['title']),
+            where: str(s['where']),
+            activeMinutes: s['activeMinutes'] is num
+                ? (s['activeMinutes']! as num).round()
+                : 0,
+            idleMinutes: s['idleMinutes'] is num
+                ? (s['idleMinutes']! as num).round()
+                : 0,
           ),
       ],
     );

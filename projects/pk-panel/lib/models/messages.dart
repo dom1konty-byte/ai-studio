@@ -11,7 +11,11 @@ sealed class ServerMessage {
 }
 
 class HelloMsg extends ServerMessage {
-  const HelloMsg({required this.name, required this.nonce, required this.proto});
+  const HelloMsg({
+    required this.name,
+    required this.nonce,
+    required this.proto,
+  });
   final String name;
   final String nonce;
   final int proto;
@@ -104,7 +108,10 @@ ServerMessage parseServerMessage(String text) {
         final inner = m['media'];
         if (inner is! Map) return const MediaMsg(null);
         final fields = inner.cast<String, Object?>();
-        return MediaMsg(MediaState.fromJson(fields), coverIncluded: fields.containsKey('coverPng'));
+        return MediaMsg(
+          MediaState.fromJson(fields),
+          coverIncluded: fields.containsKey('coverPng'),
+        );
       case 'audio':
         return AudioMsg(AudioState.fromJson(m));
       case 'studio':
@@ -116,12 +123,20 @@ ServerMessage parseServerMessage(String text) {
       case 'result':
         final n = m['n'];
         if (n is! int) return const UnknownMsg();
-        return ResultMsg(n: n, ok: m['ok'] == true, error: m['error'] is String ? m['error']! as String : null);
+        return ResultMsg(
+          n: n,
+          ok: m['ok'] == true,
+          error: m['error'] is String ? m['error']! as String : null,
+        );
       case 'confirm':
         final n = m['n'];
         final nonce = m['nonce'];
         if (n is! int || nonce is! String) return const UnknownMsg();
-        return ConfirmMsg(n: n, nonce: nonce, ttl: m['ttl'] is int ? m['ttl']! as int : 15);
+        return ConfirmMsg(
+          n: n,
+          nonce: nonce,
+          ttl: m['ttl'] is int ? m['ttl']! as int : 15,
+        );
       case 'error':
         return ErrorMsg(m['error'] is String ? m['error']! as String : '');
     }

@@ -34,7 +34,12 @@ class ButtonsPage extends StatelessWidget {
             itemCount: tiles.length,
             itemBuilder: (context, i) {
               final t = tiles[i];
-              return TileCard(tile: t, pressed: c.isPressed(t.id), enabled: c.online, onTap: () => c.openTile(t));
+              return TileCard(
+                tile: t,
+                pressed: c.isPressed(t.id),
+                enabled: c.online,
+                onTap: () => c.openTile(t),
+              );
             },
           );
         },

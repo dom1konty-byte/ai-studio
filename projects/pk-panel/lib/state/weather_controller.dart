@@ -7,7 +7,11 @@ import '../services/weather.dart';
 
 /// Погода для главной: обновление раз в 30 минут, при ошибке остаётся последнее значение («устарело» → серым).
 class WeatherController extends ChangeNotifier {
-  WeatherController({required this.service, required this.city, this.every = const Duration(minutes: 30)}) {
+  WeatherController({
+    required this.service,
+    required this.city,
+    this.every = const Duration(minutes: 30),
+  }) {
     weather = service.cached(city());
     stale = weather != null;
     refresh();

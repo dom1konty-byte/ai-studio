@@ -12,7 +12,8 @@ abstract class PcStore {
 
 /// Токен и отпечаток сертификата лежат в защищённом хранилище Android.
 class SecurePcStore implements PcStore {
-  SecurePcStore([FlutterSecureStorage? storage]) : _s = storage ?? const FlutterSecureStorage();
+  SecurePcStore([FlutterSecureStorage? storage])
+    : _s = storage ?? const FlutterSecureStorage();
 
   static const _key = 'pc';
   final FlutterSecureStorage _s;
@@ -29,7 +30,8 @@ class SecurePcStore implements PcStore {
   }
 
   @override
-  Future<void> save(PairedPc pc) => _s.write(key: _key, value: jsonEncode(pc.toJson()));
+  Future<void> save(PairedPc pc) =>
+      _s.write(key: _key, value: jsonEncode(pc.toJson()));
 
   @override
   Future<void> clear() => _s.delete(key: _key);

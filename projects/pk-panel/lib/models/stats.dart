@@ -1,6 +1,7 @@
 double? _num(Object? v) => v is num ? v.toDouble() : null;
 
-Map<String, Object?> _map(Object? v) => v is Map ? v.cast<String, Object?>() : const {};
+Map<String, Object?> _map(Object? v) =>
+    v is Map ? v.cast<String, Object?>() : const {};
 
 class Stats {
   const Stats({
@@ -55,7 +56,12 @@ class Stats {
       gpuMemTotal: _num(gpu['memTotal']),
       ramUsed: _num(ram['used']),
       ramTotal: _num(ram['total']),
-      disks: disks is List ? [for (final d in disks) if (d is Map) DiskStat.fromJson(d.cast<String, Object?>())] : const [],
+      disks: disks is List
+          ? [
+              for (final d in disks)
+                if (d is Map) DiskStat.fromJson(d.cast<String, Object?>()),
+            ]
+          : const [],
       netDown: _num(net['down']),
       netUp: _num(net['up']),
     );
@@ -73,9 +79,9 @@ class DiskStat {
   final double? total;
 
   factory DiskStat.fromJson(Map<String, Object?> j) => DiskStat(
-        name: j['name'] is String ? j['name']! as String : '',
-        active: _num(j['active']),
-        free: _num(j['free']),
-        total: _num(j['total']),
-      );
+    name: j['name'] is String ? j['name']! as String : '',
+    active: _num(j['active']),
+    free: _num(j['free']),
+    total: _num(j['total']),
+  );
 }

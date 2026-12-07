@@ -85,7 +85,14 @@ class ConnectController extends ChangeNotifier {
   bool useManual(String text) {
     final ip = text.trim();
     final parts = ip.split('.');
-    final ok = parts.length == 4 && parts.every((p) => int.tryParse(p) != null && int.parse(p) >= 0 && int.parse(p) <= 255);
+    final ok =
+        parts.length == 4 &&
+        parts.every(
+          (p) =>
+              int.tryParse(p) != null &&
+              int.parse(p) >= 0 &&
+              int.parse(p) <= 255,
+        );
     if (!ok) {
       error = 'Неверный адрес';
       _notify();
@@ -136,11 +143,14 @@ class ConnectController extends ChangeNotifier {
       if (e.failure == PairFailure.network) {
         error = 'Нет связи с ${pc.name}';
       } else if (e.failure == PairFailure.noReply) {
-        error = 'ПК не ответил. Проверьте, что в трее открыто «Подключить телефон»';
+        error =
+            'ПК не ответил. Проверьте, что в трее открыто «Подключить телефон»';
       } else {
         attempts++;
         shakes++;
-        error = e.failure == PairFailure.badPin ? 'Неверный PIN' : pairErrorText(e.detail);
+        error = e.failure == PairFailure.badPin
+            ? 'Неверный PIN'
+            : pairErrorText(e.detail);
         if (attempts >= maxAttempts) _lock();
       }
       _notify();
@@ -183,10 +193,11 @@ class ConnectController extends ChangeNotifier {
 
 /// Текст для кода ошибки сопряжения от агента.
 String pairErrorText(String code) => switch (code) {
-      'pin_burned' => 'PIN сгорел после 5 ошибок. Откройте «Подключить телефон» в трее заново',
-      'pin_expired' => 'PIN устарел (2 минуты). Покажите новый в трее',
-      'pairing_closed' => 'Окно PIN закрыто. Откройте «Подключить телефон» в трее',
-      'too_many_devices' => 'Слишком много телефонов. Отключите старые в трее',
-      'proto' => 'Обновите приложение или агент на ПК: версии не совпадают',
-      _ => 'ПК отклонил сопряжение',
-    };
+  'pin_burned' =>
+    'PIN сгорел после 5 ошибок. Откройте «Подключить телефон» в трее заново',
+  'pin_expired' => 'PIN устарел (2 минуты). Покажите новый в трее',
+  'pairing_closed' => 'Окно PIN закрыто. Откройте «Подключить телефон» в трее',
+  'too_many_devices' => 'Слишком много телефонов. Отключите старые в трее',
+  'proto' => 'Обновите приложение или агент на ПК: версии не совпадают',
+  _ => 'ПК отклонил сопряжение',
+};

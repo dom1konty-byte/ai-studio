@@ -66,9 +66,17 @@ class _ControlRowState extends State<ControlRow> {
                   IconButton(
                     tooltip: 'Звук',
                     iconSize: 24,
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
                     onPressed: en ? widget.onMute : null,
-                    icon: Icon(a.muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, color: a.muted ? C.error : C.text),
+                    icon: Icon(
+                      a.muted
+                          ? Icons.volume_off_outlined
+                          : Icons.volume_up_outlined,
+                      color: a.muted ? C.error : C.text,
+                    ),
                   ),
                   Expanded(
                     child: SliderTheme(
@@ -79,14 +87,32 @@ class _ControlRowState extends State<ControlRow> {
                         trackHeight: 6,
                         overlayShape: SliderComponentShape.noOverlay,
                       ),
-                      child: Slider(value: vol.clamp(0, 100), min: 0, max: 100, onChanged: en ? _changed : null, onChangeEnd: en ? _end : null),
+                      child: Slider(
+                        value: vol.clamp(0, 100),
+                        min: 0,
+                        max: 100,
+                        onChanged: en ? _changed : null,
+                        onChangeEnd: en ? _end : null,
+                      ),
                     ),
                   ),
                   SizedBox(
                     width: 36,
                     child: a.muted
-                        ? const Icon(Icons.volume_off_outlined, size: 18, color: C.error)
-                        : Text('${vol.round()}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w300, color: C.text)),
+                        ? const Icon(
+                            Icons.volume_off_outlined,
+                            size: 18,
+                            color: C.error,
+                          )
+                        : Text(
+                            '${vol.round()}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w300,
+                              color: C.text,
+                            ),
+                          ),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -102,10 +128,22 @@ class _ControlRowState extends State<ControlRow> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Звук идёт на', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: C.muted)),
+                  const Text(
+                    'Звук идёт на',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: C.muted),
+                  ),
                   Row(
                     children: [
-                      Flexible(child: Text(a.currentName ?? '—', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: C.text))),
+                      Flexible(
+                        child: Text(
+                          a.currentName ?? '—',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, color: C.text),
+                        ),
+                      ),
                       const SizedBox(width: 4),
                       const Icon(Icons.swap_horiz, size: 16, color: C.muted),
                     ],
@@ -115,11 +153,24 @@ class _ControlRowState extends State<ControlRow> {
             ),
           ),
           const SizedBox(width: 6),
-          _Small(icon: Icons.lock_outline, label: 'Блок', onTap: en ? widget.onLock : null),
+          _Small(
+            icon: Icons.lock_outline,
+            label: 'Блок',
+            onTap: en ? widget.onLock : null,
+          ),
           const SizedBox(width: 6),
-          _Small(icon: Icons.nightlight_outlined, label: 'Сон', onTap: en ? widget.onSleep : null),
+          _Small(
+            icon: Icons.nightlight_outlined,
+            label: 'Сон',
+            onTap: en ? widget.onSleep : null,
+          ),
           const SizedBox(width: 6),
-          _Small(icon: Icons.power_settings_new, label: 'Выкл', onTap: en ? widget.onShutdown : null, danger: true),
+          _Small(
+            icon: Icons.power_settings_new,
+            label: 'Выкл',
+            onTap: en ? widget.onShutdown : null,
+            danger: true,
+          ),
         ],
       ),
     );
@@ -136,13 +187,25 @@ class _Btn extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.transparent,
-      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: child)),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: child,
+        ),
+      ),
     );
   }
 }
 
 class _Small extends StatelessWidget {
-  const _Small({required this.icon, required this.label, required this.onTap, this.danger = false});
+  const _Small({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+  });
 
   final IconData icon;
   final String label;
@@ -161,7 +224,12 @@ class _Small extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, size: 24, color: color),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: color)),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: color),
+            ),
           ],
         ),
       ),

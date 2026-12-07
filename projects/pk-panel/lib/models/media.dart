@@ -34,18 +34,18 @@ class MediaState {
   final Uint8List? cover;
 
   MediaState withCover(Uint8List? c) => MediaState(
-        title: title,
-        artist: artist,
-        app: app,
-        playing: playing,
-        position: position,
-        duration: duration,
-        canPrev: canPrev,
-        canNext: canNext,
-        canPlayPause: canPlayPause,
-        canSeek: canSeek,
-        cover: c,
-      );
+    title: title,
+    artist: artist,
+    app: app,
+    playing: playing,
+    position: position,
+    duration: duration,
+    canPrev: canPrev,
+    canNext: canNext,
+    canPlayPause: canPlayPause,
+    canSeek: canSeek,
+    cover: c,
+  );
 
   /// «Исполнитель · программа», пустые части пропускаются.
   String get subtitle => [artist, app].where((s) => s.isNotEmpty).join(' · ');

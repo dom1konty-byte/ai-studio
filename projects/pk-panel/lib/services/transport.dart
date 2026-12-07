@@ -17,7 +17,11 @@ abstract class PanelTransport {
 }
 
 /// Открывает соединение. [pinnedSha256] == null — сопряжение: отпечаток только запоминается.
-typedef TransportFactory = Future<PanelTransport> Function(String host, int port, {String? pinnedSha256});
+typedef TransportFactory = Future<PanelTransport> Function(
+  String host,
+  int port, {
+  String? pinnedSha256,
+});
 
 String certFingerprint(List<int> der) => sha256.convert(der).toString();
 
@@ -36,7 +40,11 @@ class WsTransport implements PanelTransport {
   @override
   final String? certSha256;
 
-  static Future<PanelTransport> connect(String host, int port, {String? pinnedSha256}) async {
+  static Future<PanelTransport> connect(
+    String host,
+    int port, {
+    String? pinnedSha256,
+  }) async {
     String? seen;
     var mismatch = false;
     final client = HttpClient()
@@ -50,7 +58,10 @@ class WsTransport implements PanelTransport {
         return ok;
       };
     try {
-      final ws = await WebSocket.connect('wss://$host:$port/ws', customClient: client).timeout(const Duration(seconds: 8));
+      final ws = await WebSocket.connect(
+        'wss://$host:$port/ws',
+        customClient: client,
+      ).timeout(const Duration(seconds: 8));
       ws.pingInterval = const Duration(seconds: 5);
       client.close(); // клиент больше не нужен: открытое соединение живёт само
       return WsTransport._(ws, seen);

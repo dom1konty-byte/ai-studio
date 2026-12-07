@@ -23,7 +23,14 @@ class RealBatterySource implements BatterySource {
       try {
         final level = await battery.batteryLevel;
         final st = state ?? await battery.batteryState;
-        if (!c.isClosed) c.add(PhoneBattery(level: level, charging: st == BatteryState.charging || st == BatteryState.full));
+        if (!c.isClosed) {
+          c.add(
+            PhoneBattery(
+              level: level,
+              charging: st == BatteryState.charging || st == BatteryState.full,
+            ),
+          );
+        }
       } catch (_) {
         if (!c.isClosed) c.add(const PhoneBattery());
       }
@@ -45,7 +52,9 @@ class RealBatterySource implements BatterySource {
 }
 
 class FakeBatterySource implements BatterySource {
-  const FakeBatterySource([this.value = const PhoneBattery(level: 87, charging: true)]);
+  const FakeBatterySource([
+    this.value = const PhoneBattery(level: 87, charging: true),
+  ]);
   final PhoneBattery value;
 
   @override

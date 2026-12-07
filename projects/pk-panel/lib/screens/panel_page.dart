@@ -9,7 +9,14 @@ import '../widgets/metrics_row.dart';
 
 /// Главная (вариант 1, без карточек): часы | погода | «Что играет»; 5 показателей; ряд управления.
 class PanelPage extends StatelessWidget {
-  const PanelPage({super.key, required this.controller, required this.weather, required this.city, required this.now, required this.onPower});
+  const PanelPage({
+    super.key,
+    required this.controller,
+    required this.weather,
+    required this.city,
+    required this.now,
+    required this.onPower,
+  });
 
   final PanelController controller;
   final WeatherController weather;
@@ -37,18 +44,35 @@ class PanelPage extends StatelessWidget {
                       const SizedBox(width: 10),
                       ClockBlock(now: now),
                       const SizedBox(width: 16),
-                      const VerticalDivider(width: 1, thickness: 1, indent: 18, endIndent: 18, color: C.line),
+                      const VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        indent: 18,
+                        endIndent: 18,
+                        color: C.line,
+                      ),
                       const SizedBox(width: 16),
                       Expanded(
                         child: ListenableBuilder(
                           listenable: weather,
-                          builder: (context, _) => WeatherBlock(weather: weather.weather, stale: weather.stale, cityNotFound: weather.cityNotFound, city: city()),
+                          builder: (context, _) => WeatherBlock(
+                            weather: weather.weather,
+                            stale: weather.stale,
+                            cityNotFound: weather.cityNotFound,
+                            city: city(),
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const VerticalDivider(width: 1, thickness: 1, indent: 8, endIndent: 8, color: C.line),
+                const VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  indent: 8,
+                  endIndent: 8,
+                  color: C.line,
+                ),
                 Expanded(
                   flex: 12,
                   child: Padding(

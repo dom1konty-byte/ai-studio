@@ -9,7 +9,11 @@ const defaultCity = 'Конаев';
 
 /// Погода Open-Meteo (без ключа): город → координаты → текущая и завтрашняя. Последний ответ лежит в кеше.
 class WeatherService {
-  WeatherService({required this.client, required this.prefs, DateTime Function()? now}) : _now = now ?? DateTime.now;
+  WeatherService({
+    required this.client,
+    required this.prefs,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
 
   final http.Client client;
   final SharedPreferences prefs;
@@ -42,12 +46,18 @@ class WeatherService {
     });
     final j = await _getJson(uri);
     final cur = j['current'];
-    if (cur is! Map || cur['temperature_2m'] is! num || cur['weather_code'] is! num) throw const FormatException('нет current');
+    if (cur is! Map ||
+        cur['temperature_2m'] is! num ||
+        cur['weather_code'] is! num) {
+      throw const FormatException('нет current');
+    }
     double? tomorrow(String key) {
       final d = j['daily'];
       if (d is! Map) return null;
       final list = d[key];
-      return list is List && list.length > 1 && list[1] is num ? (list[1] as num).toDouble() : null;
+      return list is List && list.length > 1 && list[1] is num
+          ? (list[1] as num).toDouble()
+          : null;
     }
 
     final w = Weather(
@@ -57,7 +67,10 @@ class WeatherService {
       tomorrowMax: tomorrow('temperature_2m_max'),
       fetchedAt: _now(),
     );
-    await prefs.setString('weather', jsonEncode({'city': city, 'data': w.toJson()}));
+    await prefs.setString(
+      'weather',
+      jsonEncode({'city': city, 'data': w.toJson()}),
+    );
     return w;
   }
 
@@ -69,7 +82,11 @@ class WeatherService {
       final b = double.tryParse(saved[1]);
       if (a != null && b != null) return (a, b);
     }
-    final uri = Uri.https('geocoding-api.open-meteo.com', '/v1/search', {'name': city, 'language': 'ru', 'count': '1'});
+    final uri = Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
+      'name': city,
+      'language': 'ru',
+      'count': '1',
+    });
     final j = await _getJson(uri);
     final r = j['results'];
     if (r is! List || r.isEmpty || r.first is! Map) throw const CityNotFound();
@@ -83,7 +100,9 @@ class WeatherService {
 
   Future<Map<String, Object?>> _getJson(Uri uri) async {
     final r = await client.get(uri).timeout(_timeout);
-    if (r.statusCode != 200) throw http.ClientException('HTTP ${r.statusCode}', uri);
+    if (r.statusCode != 200) {
+      throw http.ClientException('HTTP ${r.statusCode}', uri);
+    }
     final j = jsonDecode(utf8.decode(r.bodyBytes));
     if (j is! Map) throw const FormatException('не объект');
     return j.cast<String, Object?>();
