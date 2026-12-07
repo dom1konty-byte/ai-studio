@@ -50,15 +50,35 @@ internal sealed class WinSensorProvider : ISensorProvider, IDisposable
         }
         catch (Exception e) { _log.Warn("PDH CPU: " + e.Message); _cpuCounter = null; }
 
+        RefreshDiskCounters(force: true);
+    }
+
+    private string _diskInstances = "";
+    private DateTime _lastDiskCheck = DateTime.MinValue;
+
+    /// <summary>Счётчики дисков пересоздаются, когда меняется список экземпляров PhysicalDisk (подключили/убрали диск, сменились буквы).</summary>
+    private void RefreshDiskCounters(bool force = false)
+    {
+        var now = DateTime.UtcNow;
+        if (!force && now - _lastDiskCheck < TimeSpan.FromSeconds(10)) return;
+        _lastDiskCheck = now;
         try
         {
-            var cat = new PerformanceCounterCategory("PhysicalDisk");
-            foreach (var inst in cat.GetInstanceNames())
+            var names = new PerformanceCounterCategory("PhysicalDisk").GetInstanceNames().Where(n => n != "_Total").OrderBy(n => n, StringComparer.Ordinal).ToList();
+            var key = string.Join("\n", names);
+            if (key == _diskInstances) return;
+            _diskInstances = key;
+            foreach (var c in _diskCounters.Values) c.Dispose();
+            _diskCounters.Clear();
+            foreach (var inst in names)
             {
-                if (inst == "_Total") continue;
-                var c = new PerformanceCounter("PhysicalDisk", "% Disk Time", inst, true);
-                c.NextValue();
-                _diskCounters[inst] = c;
+                try
+                {
+                    var c = new PerformanceCounter("PhysicalDisk", "% Disk Time", inst, true);
+                    c.NextValue();
+                    _diskCounters[inst] = c;
+                }
+                catch (Exception e) { _log.Warn("PDH диск " + LogText.Escape(inst) + ": " + e.Message); }
             }
         }
         catch (Exception e) { _log.Warn("PDH диск: " + e.Message); }
@@ -143,6 +163,7 @@ internal sealed class WinSensorProvider : ISensorProvider, IDisposable
     private List<DiskStats> ReadDisks()
     {
         var list = new List<DiskStats>();
+        RefreshDiskCounters();
         try
         {
             foreach (var d in DriveInfo.GetDrives())
@@ -174,7 +195,7 @@ internal sealed class WinSensorProvider : ISensorProvider, IDisposable
             foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (n.OperationalStatus != OperationalStatus.Up) continue;
-                if (n.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                if (!PhysicalAdapter.IsPhysical(n.NetworkInterfaceType, n.Name, n.Description)) continue; // без Hyper-V, VPN, виртуальных
                 var st = n.GetIPv4Statistics();
                 rx += st.BytesReceived; tx += st.BytesSent;
             }

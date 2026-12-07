@@ -67,7 +67,7 @@ internal static class SteamLocator
     public static string? FindCoverFile(string appId)
     {
         var steam = FindSteamDir();
-        if (steam is null || appId.Any(c => !char.IsAsciiDigit(c))) return null;
+        if (string.IsNullOrEmpty(appId) || steam is null || appId.Any(c => !char.IsAsciiDigit(c))) return null;
         var cache = Path.Combine(steam, "appcache", "librarycache");
         if (!Directory.Exists(cache)) return null;
         try

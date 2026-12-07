@@ -22,6 +22,27 @@ internal sealed class TilesForm : Form
     private readonly ListBox _list = new() { Dock = DockStyle.Fill, IntegralHeight = false, AllowDrop = true };
     private readonly Panel _preview = new() { Size = new Size(170, 130), BackColor = Color.FromArgb(0x1C, 0x1E, 0x20) };
     private int _dragIndex = -1;
+    // Кеш для отрисовки: шрифты и значки создаются один раз (иначе GDI-объекты текут при каждой перерисовке).
+    private Font? _smallFont, _previewFont;
+    private readonly Dictionary<string, Image?> _icons = new();
+
+    private Image? IconFor(string? png)
+    {
+        if (string.IsNullOrEmpty(png)) return null;
+        if (!_icons.TryGetValue(png, out var img)) _icons[png] = img = IconHelper.Decode(png);
+        return img;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _smallFont?.Dispose(); _previewFont?.Dispose();
+            foreach (var i in _icons.Values) i?.Dispose();
+            _icons.Clear();
+        }
+        base.Dispose(disposing);
+    }
 
     public TilesForm(AgentHost host)
     {
@@ -99,7 +120,7 @@ internal sealed class TilesForm : Form
             Text = $"Порт: {host.Settings.Port}\n" +
                    $"Имя ПК: {host.Settings.Name}\n" +
                    $"Отпечаток сертификата (SHA-256):\n{CertificateStore.Pretty(host.CertFingerprint)}\n\n" +
-                   "Только домашняя сеть: агент принимает соединения лишь из адресов 10.x, 172.16–31.x, 192.168.x и этого же ПК.\n" +
+                   "Только домашняя сеть: агент принимает соединения лишь из подсетей активных сетевых подключений этого ПК (частные адреса) и с самого ПК.\n" +
                    "Автозапуск с Windows настраивает установщик (задача планировщика «PkPanelAgent»).\n" +
                    "Журналы: " + AppPaths.Dir,
         };
@@ -191,12 +212,12 @@ internal sealed class TilesForm : Form
         var t = _tiles[e.Index];
         using var stripe = new SolidBrush(KindColors.GetValueOrDefault(t.Kind, Color.Gray));
         e.Graphics.FillRectangle(stripe, e.Bounds.X + 2, e.Bounds.Y + 4, 4, e.Bounds.Height - 8);
-        using var icon = IconHelper.Decode(t.IconPng);
+        var icon = IconFor(t.IconPng);
         if (icon is not null) e.Graphics.DrawImage(icon, e.Bounds.X + 12, e.Bounds.Y + 4, 28, 28);
         using var fg = new SolidBrush(e.ForeColor);
         e.Graphics.DrawString(t.Name, e.Font ?? Font, fg, e.Bounds.X + 48, e.Bounds.Y + 3);
         using var dim = new SolidBrush(Color.Gray);
-        e.Graphics.DrawString(KindNames.GetValueOrDefault(t.Kind, t.Kind), new Font(Font.FontFamily, 8f), dim, e.Bounds.X + 48, e.Bounds.Y + 20);
+        e.Graphics.DrawString(KindNames.GetValueOrDefault(t.Kind, t.Kind), _smallFont ??= new Font(Font.FontFamily, 8f), dim, e.Bounds.X + 48, e.Bounds.Y + 20);
         e.DrawFocusRectangle();
     }
 
@@ -213,10 +234,10 @@ internal sealed class TilesForm : Form
         }
         var color = KindColors.GetValueOrDefault(t.Kind, Color.Gray);
         using (var stripe = new SolidBrush(color)) g.FillRectangle(stripe, 0, 0, 4, _preview.Height);
-        using var icon = IconHelper.Decode(t.IconPng);
+        var icon = IconFor(t.IconPng);
         if (icon is not null) g.DrawImage(icon, (_preview.Width - 64) / 2, 18, 64, 64);
         using var text = new SolidBrush(Color.FromArgb(0xE8, 0xE6, 0xE1));
-        var fmt = new StringFormat { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-        g.DrawString(t.Name, new Font(Font.FontFamily, 10f), text, new RectangleF(8, 92, _preview.Width - 16, 32), fmt);
+        using var fmt = new StringFormat { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+        g.DrawString(t.Name, _previewFont ??= new Font(Font.FontFamily, 10f), text, new RectangleF(8, 92, _preview.Width - 16, 32), fmt);
     }
 }

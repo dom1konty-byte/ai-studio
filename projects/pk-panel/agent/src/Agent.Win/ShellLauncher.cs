@@ -28,25 +28,31 @@ internal sealed class ShellLauncher : ITileLauncher
         string file = tile.Target;
         string dir = tile.Kind == TileKinds.App ? (Path.GetDirectoryName(tile.Target) ?? "") : "";
 
-        Exception? failure = null;
-        var th = new Thread(() =>
+        // Не держим цикл приёма сообщений: запуск идёт в фоне (STA-поток), сбой и таймаут пишутся в журнал.
+        var id = tile.Id; var kind = tile.Kind;
+        _ = Task.Run(async () =>
         {
-            try { ShellExecuteViaExplorer(file, dir); }
-            catch (Exception e) { failure = e; }
+            Exception? failure = null;
+            var th = new Thread(() =>
+            {
+                try { ShellExecuteViaExplorer(file, dir); }
+                catch (Exception e) { failure = e; }
+            });
+            th.SetApartmentState(ApartmentState.STA);
+            th.IsBackground = true;
+            th.Start();
+            var joined = await Task.Run(() => th.Join(TimeSpan.FromSeconds(10)));
+            if (!joined) _log.Warn($"Плитка «{LogText.Escape(id)}»: explorer не ответил за 10 с");
+            else if (failure is not null) _log.Warn($"Плитка «{LogText.Escape(id)}»: не удалось открыть через explorer: {LogText.Escape(failure.Message)}");
+            else _log.Info($"Открыта плитка «{LogText.Escape(id)}» ({kind})");
         });
-        th.SetApartmentState(ApartmentState.STA);
-        th.IsBackground = true;
-        th.Start();
-        if (!th.Join(TimeSpan.FromSeconds(10))) throw new TimeoutException("explorer не ответил");
-        if (failure is not null) throw new InvalidOperationException("не удалось открыть через explorer: " + failure.Message, failure);
-        _log.Info($"Открыта плитка «{tile.Id}» ({tile.Kind})");
     }
 
     private static void ShellExecuteViaExplorer(string file, string dir)
     {
         var shellWindowsType = Type.GetTypeFromCLSID(ClsidShellWindows) ?? throw new InvalidOperationException("ShellWindows недоступен");
         var shellWindowsObj = Activator.CreateInstance(shellWindowsType)!;
-        object? viewDisp = null;
+        object? viewDisp = null, desktop = null, browserObj = null; IShellView? view = null;
         try
         {
             var shellWindows = (IShellWindows)shellWindowsObj;
@@ -54,15 +60,15 @@ internal sealed class ShellLauncher : ITileLauncher
             object locRoot = null!;  // VT_EMPTY
             const int SWC_DESKTOP = 0x8;
             const int SWFO_NEEDDISPATCH = 0x1;
-            var desktop = shellWindows.FindWindowSW(ref loc, ref locRoot, SWC_DESKTOP, out _, SWFO_NEEDDISPATCH);
+            desktop = shellWindows.FindWindowSW(ref loc, ref locRoot, SWC_DESKTOP, out _, SWFO_NEEDDISPATCH);
 
             var sp = (IComServiceProvider)desktop;
             var sid = SidTopLevelBrowser; var iid = IidShellBrowser;
-            var hr = sp.QueryService(ref sid, ref iid, out var browserObj);
+            var hr = sp.QueryService(ref sid, ref iid, out browserObj);
             if (hr != 0) Marshal.ThrowExceptionForHR(hr);
 
             var browser = (IShellBrowser)browserObj;
-            hr = browser.QueryActiveShellView(out var view);
+            hr = browser.QueryActiveShellView(out view);
             if (hr != 0) Marshal.ThrowExceptionForHR(hr);
 
             var iidDisp = IidDispatch;
@@ -75,8 +81,8 @@ internal sealed class ShellLauncher : ITileLauncher
         }
         finally
         {
-            if (viewDisp is not null && Marshal.IsComObject(viewDisp)) Marshal.ReleaseComObject(viewDisp);
-            Marshal.ReleaseComObject(shellWindowsObj);
+            foreach (var o in new object?[] { viewDisp, view, browserObj, desktop, shellWindowsObj })
+                if (o is not null && Marshal.IsComObject(o)) { try { Marshal.FinalReleaseComObject(o); } catch { } }
         }
     }
 }

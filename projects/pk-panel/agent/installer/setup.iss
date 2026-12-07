@@ -1,6 +1,7 @@
 ﻿; Установщик агента ПК-панели (Inno Setup 6).
 ; Сборка в CI на Windows:
-;   dotnet publish ..\src\Agent.Win -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ..\publish
+;   dotnet publish ..\src\Agent.Win -c Release -r win-x64 --self-contained -o ..\publish
+;   (без single-file и самораспаковки: нативные библиотеки лежат рядом с exe в Program Files, а не в %TEMP% пользователя)
 ;   iscc /DAppVersion=1.0.0 setup.iss
 ; Если рядом с setup.iss лежит PawnIO_setup.exe, он будет вложен и поставлен тихо (нужен для температуры CPU).
 
@@ -22,7 +23,8 @@ AppVersion={#AppVersion}
 AppPublisher=ai-studio
 DefaultDirName={autopf}\PkPanel
 DisableProgramGroupPage=yes
-DisableDirPage=auto
+DisableDirPage=yes
+UsePreviousAppDir=no
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -39,6 +41,10 @@ RestartApplications=no
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
+[Dirs]
+; Папка программы: изменять могут только SYSTEM и администраторы, обычным пользователям — чтение и запуск.
+Name: "{app}"; Permissions: admins-full system-full users-readexec
+
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #if FileExists("PawnIO_setup.exe")
@@ -48,6 +54,36 @@ Source: "PawnIO_setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: 
 [Code]
 const
   TaskName = '{#TaskName}';
+
+{ Агент работает с правами администратора, поэтому ставится только под Program Files (ключ /DIR=... не должен вывести папку за её пределы). }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Root, Dir: String;
+begin
+  Result := '';
+  Root := AddBackslash(Lowercase(ExpandConstant('{autopf}')));
+  Dir := AddBackslash(Lowercase(ExpandConstant('{app}')));
+  if Pos(Root, Dir) <> 1 then
+    Result := 'Агент можно установить только в Program Files (' + ExpandConstant('{autopf}') + '). Папка: ' + ExpandConstant('{app}');
+end;
+
+function XmlEscape(const S: String): String;
+begin
+  Result := S;
+  StringChangeEx(Result, '&', '&amp;', True);
+  StringChangeEx(Result, '<', '&lt;', True);
+  StringChangeEx(Result, '>', '&gt;', True);
+end;
+
+{ Пользователь, под которым запущен установщик (после UAC-повышения это тот, кто подтвердил установку). Задача планировщика — только для него. }
+function InstallerUser: String;
+var
+  Domain: String;
+begin
+  Domain := GetEnv('USERDOMAIN');
+  if Domain = '' then Domain := GetEnv('COMPUTERNAME');
+  Result := Domain + '\' + GetUserNameString;
+end;
 
 function Sys32(const Name: String): String;
 begin
@@ -108,31 +144,32 @@ var
 begin
   Exe := ExpandConstant('{app}\{#AppExe}');
   XmlPath := ExpandConstant('{tmp}\pkpanel-task.xml');
-  SetArrayLength(Xml, 24);
+  SetArrayLength(Xml, 25);
   Xml[0] := '<?xml version="1.0" encoding="UTF-8"?>';
   Xml[1] := '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">';
   Xml[2] := '  <RegistrationInfo><Description>Агент ПК-панели: запуск при входе, без окна UAC</Description></RegistrationInfo>';
-  Xml[3] := '  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>';
+  Xml[3] := '  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>' + XmlEscape(InstallerUser) + '</UserId></LogonTrigger></Triggers>';
   Xml[4] := '  <Principals><Principal id="Author">';
-  Xml[5] := '    <GroupId>S-1-5-32-545</GroupId>';
-  Xml[6] := '    <RunLevel>HighestAvailable</RunLevel>';
-  Xml[7] := '  </Principal></Principals>';
-  Xml[8] := '  <Settings>';
-  Xml[9] := '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>';
-  Xml[10] := '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>';
-  Xml[11] := '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>';
-  Xml[12] := '    <AllowHardTerminate>true</AllowHardTerminate>';
-  Xml[13] := '    <StartWhenAvailable>true</StartWhenAvailable>';
-  Xml[14] := '    <AllowStartOnDemand>true</AllowStartOnDemand>';
-  Xml[15] := '    <Enabled>true</Enabled>';
-  Xml[16] := '    <Hidden>false</Hidden>';
-  Xml[17] := '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>';
-  Xml[18] := '    <Priority>7</Priority>';
-  Xml[19] := '  </Settings>';
-  Xml[20] := '  <Actions Context="Author">';
-  Xml[21] := '    <Exec><Command>' + Exe + '</Command></Exec>';
-  Xml[22] := '  </Actions>';
-  Xml[23] := '</Task>';
+  Xml[5] := '    <UserId>' + XmlEscape(InstallerUser) + '</UserId>';
+  Xml[6] := '    <LogonType>InteractiveToken</LogonType>';
+  Xml[7] := '    <RunLevel>HighestAvailable</RunLevel>';
+  Xml[8] := '  </Principal></Principals>';
+  Xml[9] := '  <Settings>';
+  Xml[10] := '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>';
+  Xml[11] := '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>';
+  Xml[12] := '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>';
+  Xml[13] := '    <AllowHardTerminate>true</AllowHardTerminate>';
+  Xml[14] := '    <StartWhenAvailable>true</StartWhenAvailable>';
+  Xml[15] := '    <AllowStartOnDemand>true</AllowStartOnDemand>';
+  Xml[16] := '    <Enabled>true</Enabled>';
+  Xml[17] := '    <Hidden>false</Hidden>';
+  Xml[18] := '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>';
+  Xml[19] := '    <Priority>7</Priority>';
+  Xml[20] := '  </Settings>';
+  Xml[21] := '  <Actions Context="Author">';
+  Xml[22] := '    <Exec><Command>' + Exe + '</Command></Exec>';
+  Xml[23] := '  </Actions>';
+  Xml[24] := '</Task>';
   SaveStringsToUTF8File(XmlPath, Xml, False);
 
   RunHidden(Sys32('schtasks.exe'), '/Delete /TN "' + TaskName + '" /F', Code);
@@ -140,7 +177,7 @@ begin
   begin
     Log('XML-задача не создалась (код ' + IntToStr(Code) + '), пробую schtasks /SC ONLOGON');
     RunHidden(Sys32('schtasks.exe'),
-      '/Create /TN "' + TaskName + '" /TR "\"' + Exe + '\"" /SC ONLOGON /RL HIGHEST /F', Code);
+      '/Create /TN "' + TaskName + '" /TR "\"' + Exe + '\"" /SC ONLOGON /RL HIGHEST /RU "' + InstallerUser + '" /IT /F', Code);
   end;
 end;
 
@@ -191,5 +228,15 @@ begin
     StopAgent;
     RunHidden(Sys32('schtasks.exe'), '/Delete /TN "' + TaskName + '" /F', Code);
     RemoveFirewall;
+  end;
+  if CurUninstallStep = usPostUninstall then
+  begin
+    { Данные агента (сопряжённые телефоны, ключи, сертификат, журналы). Тихое удаление их не трогает. }
+    if not UninstallSilent then
+      if MsgBox('Удалить также данные агента (сопряжённые телефоны, сертификат, плитки, журналы)?' + #13#10 +
+                ExpandConstant('{commonappdata}\PkPanel') + #13#10#13#10 +
+                'Если оставить, при повторной установке телефоны подключатся без нового PIN.',
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(ExpandConstant('{commonappdata}\PkPanel'), True, True, True);
   end;
 end;

@@ -32,7 +32,7 @@ public class HandshakeTests
         var e = new Env();
         var s = e.NewSession(); s.Start();
         var pin = e.Pin.Open();
-        var o = s.Handle($$"""{"t":"pair","pin":"{{pin}}","device":"P"}""");
+        var o = s.Handle($$"""{"t":"pair","pin":"{{pin}}","cb":"{{Env.Cb(pin)}}","device":"P"}""");
         Assert.Equal("paired", Env.Type(o.Messages[0]));
         Assert.Equal("catalog", Env.Type(o.Messages[1]));
         Assert.True(s.IsAuthenticated);
@@ -54,7 +54,7 @@ public class HandshakeTests
         Assert.True(last.Close);
         // верный PIN после сгорания тоже не проходит
         var s2 = e.NewSession(); s2.Start();
-        var o2 = s2.Handle($$"""{"t":"pair","pin":"{{pin}}","device":"P"}""");
+        var o2 = s2.Handle($$"""{"t":"pair","pin":"{{pin}}","cb":"{{Env.Cb(pin)}}","device":"P"}""");
         Assert.False(s2.IsAuthenticated);
         Assert.Empty(e.Devices.List());
     }
@@ -66,7 +66,7 @@ public class HandshakeTests
         var pin = e.Pin.Open();
         e.Time.Advance(TimeSpan.FromMinutes(3));
         var s = e.NewSession(); s.Start();
-        var o = s.Handle($$"""{"t":"pair","pin":"{{pin}}","device":"P"}""");
+        var o = s.Handle($$"""{"t":"pair","pin":"{{pin}}","cb":"{{Env.Cb(pin)}}","device":"P"}""");
         Assert.False(s.IsAuthenticated);
         Assert.True(o.Close);
         Assert.Empty(e.Devices.List());
@@ -88,9 +88,9 @@ public class HandshakeTests
         var e = new Env();
         var pin = e.Pin.Open();
         var a = e.NewSession(); a.Start();
-        a.Handle($$"""{"t":"pair","pin":"{{pin}}","device":"A"}""");
+        a.Handle($$"""{"t":"pair","pin":"{{pin}}","cb":"{{Env.Cb(pin)}}","device":"A"}""");
         var b = e.NewSession(); b.Start();
-        b.Handle($$"""{"t":"pair","pin":"{{pin}}","device":"B"}""");
+        b.Handle($$"""{"t":"pair","pin":"{{pin}}","cb":"{{Env.Cb(pin)}}","device":"B"}""");
         Assert.True(a.IsAuthenticated);
         Assert.False(b.IsAuthenticated);
         Assert.Single(e.Devices.List());
@@ -354,16 +354,23 @@ public class CommandTests
         var ok = s.Handle("""{"t":"cmd","n":2,"action":"audio_device_set","args":{"id":"dev2"}}""");
         Assert.True(Env.J(ok.Messages[0]).GetProperty("ok").GetBoolean());
         Assert.Equal("dev2", e.Audio.Current);
-        Assert.Equal("catalog", Env.Type(ok.Messages[1]));
+        Assert.Equal("audio", Env.Type(ok.Messages[1]));
     }
 
     [Fact]
-    public void AudioNextSendsCatalog()
+    public void AudioNextSendsAudioMessage()
     {
         var (e, s, _) = Authed();
         var o = s.Handle("""{"t":"cmd","n":1,"action":"audio_device_next"}""");
         Assert.Equal("dev2", e.Audio.Current);
-        Assert.Equal("catalog", Env.Type(o.Messages[1]));
+        var a = Env.J(o.Messages[1]);
+        Assert.Equal("audio", a.GetProperty("t").GetString());
+        Assert.Equal("dev2", a.GetProperty("current").GetString());
+        Assert.True(a.TryGetProperty("volume", out _));
+        Assert.True(a.TryGetProperty("muted", out _));
+        Assert.Equal(JsonValueKind.Array, a.GetProperty("devices").ValueKind);
+        Assert.True(a.GetProperty("devices")[0].TryGetProperty("name", out _));
+        Assert.False(a.TryGetProperty("tiles", out _)); // без иконок и плиток
     }
 
     // ---- tile_open ----
@@ -417,7 +424,7 @@ public class CommandTests
     {
         // плитка с javascript: не может попасть в каталог ни через Parse, ни через Replace
         var e = new Env();
-        var r = TileCatalog.Parse("""{"version":1,"tiles":[{"id":"x","name":"x","kind":"url","target":"javascript:alert(1)"}]}""", e.Probe);
+        var r = TileCatalog.Parse("""{"version":1,"tiles":[{"id":"x","name":"x","kind":"url","target":"javascript:alert(1)"}]}""");
         Assert.Empty(r.Tiles);
     }
 
@@ -442,8 +449,10 @@ public class CommandTests
         var nonce = RequestNonce(s, action);
         Assert.Empty(e.Power.Calls); // до подтверждения ничего не выполнено
         var mac = AgentCrypto.Mac(AgentCrypto.KeyFromToken(token), action + ":" + nonce);
-        var r = Cmd(s, ConfirmMsg(action, nonce, mac));
-        Assert.True(r.GetProperty("ok").GetBoolean());
+        var o = s.Handle(ConfirmMsg(action, nonce, mac));
+        Assert.True(Env.J(o.Messages[0]).GetProperty("ok").GetBoolean());
+        Assert.Empty(e.Power.Calls); // действие — только после отправки result
+        o.RunAfterSend();
         Assert.Equal(new[] { action }, e.Power.Calls);
     }
 
@@ -453,7 +462,9 @@ public class CommandTests
         var (e, s, token) = Authed();
         var nonce = RequestNonce(s, "shutdown");
         var mac = AgentCrypto.Mac(AgentCrypto.KeyFromToken(token), "shutdown:" + nonce);
-        Assert.True(Cmd(s, ConfirmMsg("shutdown", nonce, mac)).GetProperty("ok").GetBoolean());
+        var first = s.Handle(ConfirmMsg("shutdown", nonce, mac));
+        Assert.True(Env.J(first.Messages[0]).GetProperty("ok").GetBoolean());
+        first.RunAfterSend();
         Assert.False(Cmd(s, ConfirmMsg("shutdown", nonce, mac, 3)).GetProperty("ok").GetBoolean());
         Assert.Single(e.Power.Calls);
     }

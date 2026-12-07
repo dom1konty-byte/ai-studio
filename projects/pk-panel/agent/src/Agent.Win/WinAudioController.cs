@@ -19,7 +19,10 @@ internal sealed class WinAudioController : IAudioController
                 var devices = new List<AudioDevice>();
                 foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
                 {
-                    using (d) devices.Add(new AudioDevice(d.ID, d.FriendlyName));
+                    // Один сбойный драйвер не должен ронять весь список.
+                    try { devices.Add(new AudioDevice(d.ID, d.FriendlyName)); }
+                    catch (Exception) { /* устройство пропущено */ }
+                    finally { d.Dispose(); }
                 }
 
                 string? current = null; int volume = 0; bool muted = false;

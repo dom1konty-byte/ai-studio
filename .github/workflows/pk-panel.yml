@@ -151,6 +151,120 @@ jobs:
         run: |
           python3 ../../scripts/telegram_notify.py --text "❌ <b>ПК-панель</b>: сборка упала (ветка ${{ github.ref_name }}) на шаге: ${{ steps.analyze.outcome == 'failure' && 'flutter analyze (ошибки в коде)' || steps.test.outcome == 'failure' && 'flutter test (тесты)' || steps.pubget.outcome == 'failure' && 'flutter pub get (пакеты)' || steps.apk.outcome == 'failure' && 'сборка APK' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
 
+  changes:
+    # Агент (C#) собираем только когда менялся agent/** (или по кнопке)
+    runs-on: ubuntu-latest
+    outputs:
+      agent: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            agent:
+              - 'projects/pk-panel/agent/**'
+
+  agent:
+    # Агент ПК-панели: тесты, publish (win-x64, без самораспаковки), установщик Inno Setup, релиз pk-panel-agent-v<версия>
+    needs: [changes]
+    if: ${{ needs.changes.outputs.agent == 'true' }}
+    runs-on: windows-latest
+    permissions:
+      contents: write   # создание релиза
+    defaults:
+      run:
+        shell: bash
+        working-directory: projects/pk-panel/agent
+    env:
+      RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Версия из Agent.Win.csproj
+        id: ver
+        run: |
+          v=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/Agent.Win/Agent.Win.csproj | head -n1 | tr -d '\r')
+          [ -n "$v" ] || { echo "::error::Version не найден в Agent.Win.csproj"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=pk-panel-agent-v$v" >> "$GITHUB_OUTPUT"
+      - id: test
+        name: dotnet test
+        run: dotnet test PkPanelAgent.sln -c Release
+      - id: publish
+        name: dotnet publish (win-x64, self-contained, без single-file)
+        run: dotnet publish src/Agent.Win -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -o publish
+      - name: PawnIO_setup.exe (официальный релиз, только с проверенным SHA-256)
+        env:
+          PAWNIO_SHA256: ${{ vars.PAWNIO_SHA256 }}
+        run: |
+          if [ -z "$PAWNIO_SHA256" ]; then
+            echo "::notice::Переменная PAWNIO_SHA256 не задана — установщик PawnIO в setup не вкладываю (температура CPU без него недоступна)."
+          else
+            gh release download --repo namazso/PawnIO.Setup --pattern PawnIO_setup.exe --dir installer --clobber
+            actual=$(sha256sum installer/PawnIO_setup.exe | cut -d' ' -f1)
+            if [ "$actual" = "$(echo "$PAWNIO_SHA256" | tr 'A-F' 'a-f' | tr -d '[:space:]')" ]; then
+              echo "PawnIO_setup.exe: SHA-256 совпал, вкладываю"
+            else
+              echo "::warning::SHA-256 PawnIO_setup.exe не совпал ($actual) — не вкладываю"
+              rm -f installer/PawnIO_setup.exe
+            fi
+          fi
+      - name: Inno Setup
+        id: iscc
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then
+            choco install innosetup --no-progress -y
+          fi
+          [ -f "$ISCC" ] || { echo "::error::ISCC.exe не найден"; exit 1; }
+          cd installer
+          # MSYS_NO_PATHCONV: иначе Git Bash превратит /DAppVersion=... в путь
+          MSYS_NO_PATHCONV=1 "$ISCC" "/DAppVersion=${{ steps.ver.outputs.version }}" "/DPublishDir=..\\publish" setup.iss
+          cd Output
+          f=$(ls *.exe | head -n1)
+          sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"
+          echo "file=$f" >> "$GITHUB_OUTPUT"
+          ls -la
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pk-panel-agent-setup
+          path: |
+            projects/pk-panel/agent/installer/Output/*.exe
+            projects/pk-panel/agent/installer/Output/*.sha256
+          retention-days: 30
+      - name: Релиз (prerelease) pk-panel-agent-v<версия>
+        if: ${{ env.RELEASE == 'true' }}
+        run: |
+          tag="${{ steps.ver.outputs.tag }}"
+          cd installer/Output
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" *.exe *.sha256 --clobber
+          else
+            gh release create "$tag" *.exe *.sha256 --prerelease --target "${{ github.sha }}" \
+              --title "Агент ПК-панели ${{ steps.ver.outputs.version }}" \
+              --notes "Установщик агента ПК-панели ${{ steps.ver.outputs.version }}. Рядом лежит .sha256 для автообновления."
+          fi
+      - name: Telegram — агент собран
+        if: ${{ success() && github.event_name != 'pull_request' && vars.TELEGRAM_BUILDS != 'off' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+        run: |
+          python ../../../scripts/telegram_notify.py --silent --file "installer/Output/${{ steps.iscc.outputs.file }}" --text "✅ <b>ПК-панель, агент для Windows</b> ${{ steps.ver.outputs.version }} (ветка ${{ github.ref_name }})\nЗапусти файл на ПК от имени администратора.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка на GitHub</a>"
+      - name: Telegram — сборка агента упала
+        if: ${{ failure() && github.event_name != 'pull_request' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+        run: |
+          python ../../../scripts/telegram_notify.py --text "❌ <b>ПК-панель, агент</b>: сборка упала (ветка ${{ github.ref_name }}) на шаге: ${{ steps.test.outcome == 'failure' && 'dotnet test' || steps.publish.outcome == 'failure' && 'dotnet publish' || steps.iscc.outcome == 'failure' && 'Inno Setup' || 'другой шаг' }}.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
+
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)
     needs: [android]

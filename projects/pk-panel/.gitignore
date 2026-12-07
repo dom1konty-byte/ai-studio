@@ -7,3 +7,8 @@ android/key.properties
 android/local.properties
 android/.gradle/
 *.jks
+*.pfx
+*.p12
+agent/publish/
+agent/installer/Output/
+agent/installer/PawnIO_setup.exe

@@ -57,7 +57,6 @@ internal sealed class AgentHost : IAsyncDisposable
     private WebApplication? _app;
     private string _audioSignature = "";
     private string _tilesSignature = "";
-    private DateTime _lastStatsRead = DateTime.MinValue;
     private readonly SemaphoreSlim _mediaGate = new(1, 1);
     private string? _mediaSignature;
 
@@ -327,18 +326,11 @@ internal sealed class AgentHost : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(_stop.Token))
             {
-                if (!_live.Values.Any(l => l.Registered)) continue;
-                var gap = DateTime.UtcNow - _lastStatsRead;
+                // Датчики читаем всегда, раз в секунду (счётчики PDH/сети остаются «тёплыми»: первый замер после входа телефона не пустой).
                 string json;
-                try
-                {
-                    var snap = _sensors.Read();
-                    _lastStatsRead = DateTime.UtcNow;
-                    // После паузы счётчики (PDH, сеть) отдают среднее за всё время простоя: первый замер выбрасываем.
-                    if (gap > TimeSpan.FromSeconds(3)) continue;
-                    json = ProtocolSession.BuildStats(snap);
-                }
+                try { json = ProtocolSession.BuildStats(_sensors.Read()); }
                 catch (Exception e) { _log.Warn("Датчики: " + LogText.Escape(e.Message)); continue; }
+                if (!AnyRegistered()) continue;
                 foreach (var l in _live.Values.Where(l => l.Registered))
                     Send(l, json, true);
             }

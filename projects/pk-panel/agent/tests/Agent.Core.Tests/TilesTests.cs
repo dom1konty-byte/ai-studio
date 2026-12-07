@@ -85,7 +85,7 @@ public class TileCatalogTests
           {"id":"ok","name":"Dup","kind":"url","target":"https://a.b"}
         ]}
         """;
-        var r = TileCatalog.Parse(json, p);
+        var r = TileCatalog.Parse(json);
         Assert.Single(r.Tiles);
         Assert.Equal(3, r.Errors.Count);
     }
@@ -94,7 +94,7 @@ public class TileCatalogTests
     [InlineData("{")] [InlineData("[]")] [InlineData("""{"version":2,"tiles":[]}""")] [InlineData("null")]
     public void BadFileGivesNoTiles(string json)
     {
-        var r = TileCatalog.Parse(json, new FakeProbe());
+        var r = TileCatalog.Parse(json);
         Assert.Empty(r.Tiles);
         Assert.NotEmpty(r.Errors);
     }

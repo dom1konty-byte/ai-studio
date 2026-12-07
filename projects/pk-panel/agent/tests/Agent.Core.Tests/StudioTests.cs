@@ -317,14 +317,16 @@ public class StudioServiceTests
         AgentContext Ctx() => new()
         {
             AgentName = "T", AgentVersion = "1.0.0", Pin = e.Pin, Devices = e.Devices, Limiter = e.Limiter, Confirmations = e.Confirm,
-            Tiles = e.Tiles, Audio = e.Audio, Power = e.Power, Launcher = e.Launcher, Log = e.Log, Time = e.Time, Studio = svc,
+            Tiles = e.Tiles, Audio = e.Audio, Power = e.Power, Launcher = e.Launcher, Log = e.Log, Time = e.Time, Studio = svc, CertSha256Hex = Env.CertHex,
         };
         ProtocolSession NewS() { var s = new ProtocolSession(Ctx(), System.Net.IPAddress.Parse("192.168.1.50")); s.Start(); return s; }
 
-        var o1 = NewS().Handle($$"""{"t":"pair","pin":"{{e.Pin.Open()}}","device":"P"}""");
+        var pino1 = e.Pin.Open();
+        var o1 = NewS().Handle($$"""{"t":"pair","pin":"{{pino1}}","cb":"{{Env.Cb(pino1)}}","device":"P"}""");
         Assert.Equal(new[] { "paired", "catalog" }, o1.Messages.Select(Env.Type));
         await svc.RefreshAsync();
-        var o2 = NewS().Handle($$"""{"t":"pair","pin":"{{e.Pin.Open()}}","device":"P2"}""");
+        var pino2 = e.Pin.Open();
+        var o2 = NewS().Handle($$"""{"t":"pair","pin":"{{pino2}}","cb":"{{Env.Cb(pino2)}}","device":"P2"}""");
         Assert.Equal(new[] { "paired", "catalog", "studio" }, o2.Messages.Select(Env.Type));
     }
 }

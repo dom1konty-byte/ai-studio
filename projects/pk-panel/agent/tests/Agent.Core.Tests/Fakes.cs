@@ -69,6 +69,9 @@ public sealed class Env
     public TileCatalog Tiles;
     public AgentContext Ctx;
 
+    public const string CertHex = "abababababababababababababababababababababababababababababababab";
+    public static string Cb(string pin) => AgentCrypto.PairCallback(pin, CertHex);
+
     public Env()
     {
         Pin = new PinManager(Time);
@@ -88,7 +91,7 @@ public sealed class Env
         Ctx = new AgentContext
         {
             AgentName = "TEST-PC", AgentVersion = "1.0.0", Pin = Pin, Devices = Devices, Limiter = Limiter,
-            Confirmations = Confirm, Tiles = Tiles, Audio = Audio, Power = Power, Launcher = Launcher, Log = Log, Time = Time,
+            Confirmations = Confirm, Tiles = Tiles, Audio = Audio, Power = Power, Launcher = Launcher, Log = Log, Time = Time, CertSha256Hex = CertHex,
         };
     }
 
@@ -100,7 +103,7 @@ public sealed class Env
         var s = NewSession();
         s.Start();
         var pin = Pin.Open();
-        var o = s.Handle($$"""{"t":"pair","pin":"{{pin}}","device":"{{name}}"}""");
+        var o = s.Handle($$"""{"t":"pair","pin":"{{pin}}","cb":"{{Env.Cb(pin)}}","device":"{{name}}"}""");
         return JsonDocument.Parse(o.Messages[0]).RootElement.GetProperty("token").GetString()!;
     }
 

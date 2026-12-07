@@ -11,6 +11,11 @@ internal sealed class WinMediaBackend : IMediaBackend
 {
     private const int CoverMax = 256;
     private const long MaxThumbBytes = 8 * 1024 * 1024;
+    /// <summary>Любой вызов WinRT медиа ограничен 3 секундами: зависшая программа не должна вешать «Что играет».</summary>
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(3);
+
+    private static Task<T> Limited<T>(Windows.Foundation.IAsyncOperation<T> op, CancellationToken ct) =>
+        op.AsTask(ct).WaitAsync(CallTimeout, ct);
 
     private readonly IAgentLog _log;
     private Manager? _mgr;
@@ -54,7 +59,7 @@ internal sealed class WinMediaBackend : IMediaBackend
             {
                 var pb = s.GetPlaybackInfo();
                 var tl = s.GetTimelineProperties();
-                var props = await s.TryGetMediaPropertiesAsync().AsTask(ct);
+                var props = await Limited(s.TryGetMediaPropertiesAsync(), ct);
                 var c = pb.Controls;
                 var start = tl.StartTime;
                 var dur = tl.EndTime - start;
@@ -70,7 +75,7 @@ internal sealed class WinMediaBackend : IMediaBackend
                     c.IsPlaybackPositionEnabled, s.SourceAppUserModelId == current));
             }
             catch (OperationCanceledException) { throw; }
-            catch (Exception e) { _log.Warn($"Медиа-сессия {s.SourceAppUserModelId}: {e.Message}"); }
+            catch (Exception e) { _log.Warn($"Медиа-сессия {LogText.Escape(s.SourceAppUserModelId)}: {LogText.Escape(e.Message)}"); }
         }
         return list;
     }
@@ -95,13 +100,13 @@ internal sealed class WinMediaBackend : IMediaBackend
     {
         var s = await FindAsync(appId);
         if (s is null) return null;
-        var props = await s.TryGetMediaPropertiesAsync().AsTask(ct);
+        var props = await Limited(s.TryGetMediaPropertiesAsync(), ct);
         if (props.Thumbnail is null) return null;
-        using var rs = await props.Thumbnail.OpenReadAsync().AsTask(ct);
+        using var rs = await Limited(props.Thumbnail.OpenReadAsync(), ct);
         if (rs.Size == 0 || rs.Size > MaxThumbBytes) return null;
         using var input = rs.AsStreamForRead();
         using var ms = new MemoryStream();
-        await input.CopyToAsync(ms, ct);
+        await input.CopyToAsync(ms, ct).WaitAsync(CallTimeout, ct);
         ms.Position = 0;
         using var img = Image.FromStream(ms);
         return IconHelper.ToPngFit(img, CoverMax);
@@ -111,13 +116,17 @@ internal sealed class WinMediaBackend : IMediaBackend
     {
         var s = await FindAsync(appId);
         if (s is null) return false;
+        try
+        {
         return action switch
         {
-            MediaAction.Prev => await s.TrySkipPreviousAsync().AsTask(ct),
-            MediaAction.PlayPause => await s.TryTogglePlayPauseAsync().AsTask(ct),
-            MediaAction.Next => await s.TrySkipNextAsync().AsTask(ct),
+            MediaAction.Prev => await Limited(s.TrySkipPreviousAsync(), ct),
+            MediaAction.PlayPause => await Limited(s.TryTogglePlayPauseAsync(), ct),
+            MediaAction.Next => await Limited(s.TrySkipNextAsync(), ct),
             _ => false,
         };
+        }
+        catch (TimeoutException) { _log.Warn("Медиа: команда не выполнена за 3 с"); return false; }
     }
 
     public async Task<bool> TrySeekAsync(string appId, TimeSpan position, CancellationToken ct)
@@ -126,6 +135,7 @@ internal sealed class WinMediaBackend : IMediaBackend
         if (s is null) return false;
         // Позиция относительно начала дорожки; в системный вызов — абсолютная (StartTime + позиция), в тиках по 100 нс.
         var abs = s.GetTimelineProperties().StartTime + position;
-        return await s.TryChangePlaybackPositionAsync(abs.Ticks).AsTask(ct);
+        try { return await Limited(s.TryChangePlaybackPositionAsync(abs.Ticks), ct); }
+        catch (TimeoutException) { _log.Warn("Медиа: перемотка не выполнена за 3 с"); return false; }
     }
 }

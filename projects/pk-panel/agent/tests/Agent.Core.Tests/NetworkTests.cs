@@ -40,7 +40,8 @@ public class DiscoveryTests
         var j = Env.J(r);
         Assert.Equal("abc", j.GetProperty("agentId").GetString());
         Assert.Equal(47800, j.GetProperty("port").GetInt32());
-        Assert.Equal(1, j.GetProperty("proto").GetInt32());
+        Assert.False(j.TryGetProperty("proto", out _)); // ничего лишнего
+        Assert.Equal("PC", j.GetProperty("name").GetString());
     }
 
     [Theory]

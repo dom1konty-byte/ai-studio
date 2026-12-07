@@ -152,7 +152,7 @@ internal static class Program
     {
         try
         {
-            using var ev = EventWaitHandle.OpenExisting(QuitEventName, EventWaitHandleRights.Modify | EventWaitHandleRights.Synchronize);
+            using var ev = EventWaitHandleAcl.OpenExisting(QuitEventName, EventWaitHandleRights.Modify | EventWaitHandleRights.Synchronize);
             ev.Set();
             return 0;
         }

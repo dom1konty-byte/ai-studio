@@ -12,6 +12,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly SynchronizationContext _ui;
     private readonly UpdateManager _updates;
     private bool _installing;
+    private bool _balloonIsUpdate;
     private PinForm? _pinForm;
     private TilesForm? _tilesForm;
 
@@ -30,9 +31,11 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true,
         };
         _icon.DoubleClick += (_, _) => ShowTiles();
-        _icon.BalloonTipClicked += (_, _) => { if (_updates.Pending is { } o) ConfirmUpdate(o); };
+        _icon.BalloonTipClicked += (_, _) => { if (_balloonIsUpdate && _updates.Pending is { } o) ConfirmUpdate(o); };
+        _icon.BalloonTipClosed += (_, _) => _balloonIsUpdate = false;
         _updates.Available += o => Post(() =>
         {
+            _balloonIsUpdate = true;
             _icon.ShowBalloonTip(10000, "ПК-панель", $"Доступно обновление {o.Version}. Нажмите, чтобы установить.", ToolTipIcon.Info);
         });
         Rebuild(menu);
@@ -40,7 +43,11 @@ internal sealed class TrayApp : ApplicationContext
 
     public void Post(Action a) => _ui.Post(_ => a(), null);
 
-    public void Notify(string text) => _icon.ShowBalloonTip(5000, "ПК-панель", text, ToolTipIcon.Info);
+    public void Notify(string text)
+    {
+        _balloonIsUpdate = false;
+        _icon.ShowBalloonTip(5000, "ПК-панель", text, ToolTipIcon.Info);
+    }
 
     private void Rebuild(ContextMenuStrip menu)
     {
@@ -73,7 +80,7 @@ internal sealed class TrayApp : ApplicationContext
 
         menu.Items.Add("Открыть папку с журналами", null, (_, _) =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{AppPaths.Dir}\"") { UseShellExecute = true }); }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"\"{AppPaths.Dir}\"") { UseShellExecute = true }); }
             catch (Exception e) { _log.Warn("Не удалось открыть папку: " + e.Message); }
         });
         menu.Items.Add(new ToolStripSeparator());
@@ -84,7 +91,7 @@ internal sealed class TrayApp : ApplicationContext
     private void ConfirmUpdate(UpdateOffer offer)
     {
         if (_installing) return;
-        if (MessageBox.Show($"Доступно обновление {offer.Version}. Установить?\n\nАгент ненадолго перезапустится.", "ПК-панель",
+        if (MessageBox.Show($"Доступно обновление {offer.Version} (сейчас {_updates.CurrentVersion}).\nИсточник: github.com/{UpdateManager.Repo}\nТег: {offer.Tag}\n\nУстановщик запустится с правами администратора. Установить?\nАгент ненадолго перезапустится.", "ПК-панель",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         _installing = true;
         Notify("Скачиваю обновление…");

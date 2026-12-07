@@ -22,14 +22,13 @@ internal sealed class UpdateManager
     private const int MaxHops = 5;
 
     private readonly IAgentLog _log;
-    private readonly Func<string> _repo;
     private readonly Version _current;
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _busy = new(1, 1);
 
-    public UpdateManager(IAgentLog log, Func<string> repo, string currentVersion)
+    public UpdateManager(IAgentLog log, string currentVersion)
     {
-        _log = log; _repo = repo;
+        _log = log;
         _current = AgentUpdates.ParseVersion(currentVersion) ?? new Version(1, 0, 0);
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(15) };
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
@@ -41,16 +40,21 @@ internal sealed class UpdateManager
 
     public UpdateOffer? Pending { get; private set; }
 
-    private static string StatePath => Path.Combine(AppPaths.Dir, "update.json");
-    private static string UpdatesDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PkPanel", "updates");
+    /// <summary>Репозиторий обновлений (константа, не настройка).</summary>
+    public static string Repo => AgentUpdates.Repo;
+    public Version CurrentVersion => _current;
 
-    private sealed class State { public DateTimeOffset? LastCheck { get; set; } }
+    private static string StatePath => AppPaths.UpdateState;
+    private static string UpdatesDir => AppPaths.UpdatesDir;
 
     /// <summary>Через минуту после старта и дальше проверка раз в час, но реальный запрос — не чаще раза в сутки.</summary>
     public async Task RunAsync(CancellationToken ct)
     {
         try
         {
+            // Найденное ранее обновление не теряем при перезапуске агента.
+            var stored = LoadState().ValidOffer(_current);
+            if (stored is not null) { Pending = stored; Available?.Invoke(stored); }
             await Task.Delay(TimeSpan.FromMinutes(1), ct);
             using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
             do
@@ -78,8 +82,7 @@ internal sealed class UpdateManager
     /// <summary>Один запрос к GitHub. Время проверки запоминается, только если ответ получен.</summary>
     public async Task<UpdateOffer?> CheckAsync(CancellationToken ct)
     {
-        var repo = _repo();
-        if (!GhEndpoints.IsValidRepo(repo)) return null;
+        var repo = Repo;
         var url = new Uri($"https://api.github.com/repos/{repo}/releases?per_page=20");
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
@@ -90,8 +93,8 @@ internal sealed class UpdateManager
             return null;
         }
         var text = await ReadLimitedStringAsync(res, 2 * 1024 * 1024, ct);
-        SaveState(new State { LastCheck = DateTimeOffset.UtcNow });
         var offer = AgentUpdates.PickLatest(text, _current, repo);
+        SaveState(new UpdateState { LastCheck = DateTimeOffset.UtcNow, Offer = UpdateState.From(offer) });
         _log.Info(offer is null ? "Обновлений нет" : $"Доступно обновление {offer.Version}");
         return offer;
     }
@@ -102,7 +105,7 @@ internal sealed class UpdateManager
         if (!await _busy.WaitAsync(0, ct)) return false;
         try
         {
-            var repo = _repo();
+            var repo = Repo;
             if (!AgentUpdates.IsExpectedAssetUrl(offer.InstallerUrl, repo) || !AgentUpdates.IsExpectedAssetUrl(offer.ShaUrl, repo))
             {
                 _log.Warn("Обновление отклонено: адрес не из репозитория");
@@ -216,13 +219,13 @@ internal sealed class UpdateManager
         return dir;
     }
 
-    private static State LoadState()
+    private static UpdateState LoadState()
     {
-        try { return File.Exists(StatePath) ? JsonSerializer.Deserialize<State>(File.ReadAllText(StatePath)) ?? new State() : new State(); }
-        catch (Exception e) when (e is JsonException or IOException) { return new State(); }
+        try { return File.Exists(StatePath) ? JsonSerializer.Deserialize<UpdateState>(File.ReadAllText(StatePath)) ?? new UpdateState() : new UpdateState(); }
+        catch (Exception e) when (e is JsonException or IOException) { return new UpdateState(); }
     }
 
-    private static void SaveState(State s)
+    private static void SaveState(UpdateState s)
     {
         try { AppPaths.Ensure(); File.WriteAllText(StatePath, JsonSerializer.Serialize(s)); } catch { }
     }

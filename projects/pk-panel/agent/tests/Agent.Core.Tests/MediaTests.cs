@@ -159,7 +159,7 @@ public class MediaTests
     [Fact]
     public async Task CoverFetchedOncePerTrackAndRetriedWhenMissing()
     {
-        var (svc, be, _) = Make();
+        var (svc, be, time) = Make();
         be.Sessions.Add(S());
         await svc.PollAsync(); await svc.PollAsync(); await svc.PollAsync();
         Assert.Equal(1, be.CoverCalls);
@@ -170,6 +170,7 @@ public class MediaTests
         Assert.Null(a!.CoverPng);
         var keyNoCover = a.CoverKey;
         be.Cover = "LATE";
+        time.Advance(MediaService.CoverRetryInterval);
         var b = await svc.PollAsync();
         Assert.Equal("LATE", b!.CoverPng);
         Assert.NotEqual(keyNoCover, b.CoverKey);
@@ -181,13 +182,47 @@ public class MediaTests
     }
 
     [Fact]
-    public async Task CoverGivesUpAfterThreeTries()
+    public async Task CoverGivesUpAfterEightTriesOneSecondApart()
     {
-        var (svc, be, _) = Make();
+        var (svc, be, time) = Make();
         be.Cover = null;
         be.Sessions.Add(S());
-        for (var i = 0; i < 8; i++) await svc.PollAsync();
-        Assert.Equal(3, be.CoverCalls);
+        for (var i = 0; i < 4; i++) await svc.PollAsync(); // без паузы между опросами — одна попытка
+        Assert.Equal(1, be.CoverCalls);
+        for (var i = 0; i < 20; i++) { time.Advance(MediaService.CoverRetryInterval); await svc.PollAsync(); }
+        Assert.Equal(MediaService.MaxCoverTries, be.CoverCalls);
+        Assert.Equal(8, MediaService.MaxCoverTries);
+    }
+
+    [Fact]
+    public async Task CoverOfPreviousTrackIsNotAccepted()
+    {
+        var (svc, be, time) = Make();
+        be.Cover = "OLD";
+        be.Sessions.Add(S(title: "A"));
+        Assert.Equal("OLD", (await svc.PollAsync())!.CoverPng);
+
+        // Новая дорожка: Windows ещё отдаёт обложку прошлой.
+        be.Sessions[0] = S(title: "B");
+        Assert.Null((await svc.PollAsync())!.CoverPng);
+        time.Advance(MediaService.CoverRetryInterval);
+        Assert.Null((await svc.PollAsync())!.CoverPng);
+        be.Cover = "NEW";
+        time.Advance(MediaService.CoverRetryInterval);
+        Assert.Equal("NEW", (await svc.PollAsync())!.CoverPng);
+    }
+
+    [Fact]
+    public async Task SameCoverAcceptedOnLastTry()
+    {
+        // Два трека одного альбома честно имеют одну обложку: после всех попыток принимаем.
+        var (svc, be, time) = Make();
+        be.Sessions.Add(S(title: "A"));
+        await svc.PollAsync();
+        be.Sessions[0] = S(title: "B");
+        MediaState? st = null;
+        for (var i = 0; i < MediaService.MaxCoverTries; i++) { st = await svc.PollAsync(); time.Advance(MediaService.CoverRetryInterval); }
+        Assert.Equal("COVERPNG", st!.CoverPng);
     }
 
     [Fact]
@@ -291,12 +326,13 @@ public class MediaProtocolTests
         var ctx = new AgentContext
         {
             AgentName = "T", AgentVersion = "1.0.0", Pin = e.Pin, Devices = e.Devices, Limiter = e.Limiter, Confirmations = e.Confirm,
-            Tiles = e.Tiles, Audio = e.Audio, Power = e.Power, Launcher = e.Launcher, Log = e.Log, Time = e.Time,
+            Tiles = e.Tiles, Audio = e.Audio, Power = e.Power, Launcher = e.Launcher, Log = e.Log, Time = e.Time, CertSha256Hex = Env.CertHex,
             Media = withMedia ? svc : null, Studio = studio,
         };
         var s = new ProtocolSession(ctx, System.Net.IPAddress.Parse("192.168.1.50"));
         s.Start();
-        var o = s.Handle($$"""{"t":"pair","pin":"{{e.Pin.Open()}}","device":"P"}""");
+        var pin = e.Pin.Open();
+        var o = s.Handle($$"""{"t":"pair","pin":"{{pin}}","cb":"{{Env.Cb(pin)}}","device":"P"}""");
         return (s, o, be, svc, e);
     }
 

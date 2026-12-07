@@ -12,7 +12,7 @@ internal sealed class PinForm : Form
     private readonly Label _pin = new() { Font = new Font("Consolas", 44f, FontStyle.Bold), AutoSize = true };
     private readonly Label _status = new() { AutoSize = true };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
-    private readonly int _devicesAtStart;
+    private int _devicesAtStart;
     private bool _done;
 
     public PinForm(AgentHost host)
@@ -56,16 +56,16 @@ internal sealed class PinForm : Form
 
         Controls.AddRange(new Control[] { intro, _pin, _status, addr, fpLabel, fp, hint, newPin, close });
 
-        _devicesAtStart = host.Context.Devices.List().Count;
         Restart();
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
-        FormClosed += (_, _) => { _timer.Stop(); _host.Context.Pin.Close(); };
+        FormClosed += (_, _) => { _timer.Stop(); _timer.Dispose(); _host.Context.Pin.Close(); };
     }
 
     private void Restart()
     {
         _done = false;
+        _devicesAtStart = _host.Context.Devices.List().Count; // новый PIN — новый отсчёт подключённых телефонов
         _pin.Text = _host.Context.Pin.Open().Insert(3, " ");
         Tick();
     }
