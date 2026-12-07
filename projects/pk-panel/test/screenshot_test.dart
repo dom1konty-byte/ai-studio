@@ -1,4 +1,4 @@
-// Скриншот Главной (погода, «Что играет», показатели) (картинка для проверки и стора) (сборка на GitHub).
+// Скриншот Главной (погода, «Что играет», показатели) — для проверки и стора.
 // Запуск: flutter test --update-goldens --dart-define=SCREENSHOTS=true test/screenshot_test.dart
 // Обычный `flutter test` его пропускает. Картинка: build/telegram/screenshot.png
 import 'package:flutter_test/flutter_test.dart';
