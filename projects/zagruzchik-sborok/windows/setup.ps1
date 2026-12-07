@@ -11,6 +11,8 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
+# Сначала остановить работающего бота: иначе esbuild.exe занят и npm ci падает (EPERM).
+& (Join-Path $PSScriptRoot "stop.ps1") -Quiet
 Write-Host "Ставлю пакеты (1–2 минуты)..."
 npm ci --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { throw "npm ci не удался" }
@@ -27,7 +29,6 @@ $line = 'CreateObject("WScript.Shell").Run """' + $cmd + '""", 0, False'
 Set-Content -Path $vbs -Value $line -Encoding Unicode
 Write-Host "Автозагрузка: $vbs"
 
-& (Join-Path $PSScriptRoot "stop.ps1") -Quiet
 if (-not $NoStart) {
   Remove-Item (Join-Path $PSScriptRoot "stop.flag") -ErrorAction SilentlyContinue
   Start-Process wscript.exe -ArgumentList "`"$vbs`""
