@@ -39,8 +39,13 @@ export function createMtprotoSender(config: Config, saveSession: (s: string) => 
     return { client, Api };
   };
 
+  const ensure = () => (clientP ??= connect().catch((e) => { clientP = undefined; throw e; }));
+  // Подключаемся сразу при старте: клиент получает входящие сообщения владельца
+  // и запоминает его access_hash — тогда sendFile(ownerId) находит получателя.
+  ensure().catch((e) => console.error(new Date().toISOString(), "mtproto start:", errText(e)));
+
   return async (path, caption, ownerId) => {
-    clientP ??= connect().catch((e) => { clientP = undefined; throw e; });
+    ensure();
     const { client, Api } = await clientP;
     const opts = { file: path, caption, parseMode: "html", forceDocument: true };
     try {
