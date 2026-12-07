@@ -12,6 +12,10 @@ on:
         description: "Собрать AAB для Google Play"
         type: boolean
         default: false
+      test_links:
+        description: "Выложить APK и setup.exe в тестовый релиз pk-panel-test (прямые ссылки для проверки)"
+        type: boolean
+        default: false
 
 concurrency:
   group: pk-panel-${{ github.ref }}
@@ -21,7 +25,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write   # только для тестового релиза по кнопке test_links
       actions: read
     defaults:
       run:
@@ -79,6 +83,14 @@ jobs:
           name: pk-panel-apk
           path: projects/pk-panel/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
+      - name: Тестовый релиз pk-panel-test (по кнопке)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_links }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create pk-panel-test --repo "${{ github.repository }}" --prerelease --target "${{ github.sha }}" --title "ПК-панель — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          cp build/app/outputs/flutter-apk/app-release.apk build/PK-panel.apk
+          gh release upload pk-panel-test build/PK-panel.apk --repo "${{ github.repository }}" --clobber
       - name: AAB (по кнопке или при выпуске из main)
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
         run: flutter build appbundle --release --build-number=$BUILD_NUMBER
@@ -242,6 +254,12 @@ jobs:
             projects/pk-panel/agent/installer/Output/*.exe
             projects/pk-panel/agent/installer/Output/*.sha256
           retention-days: 30
+      - name: Тестовый релиз pk-panel-test (по кнопке)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_links }}
+        run: |
+          gh release create pk-panel-test --repo "${{ github.repository }}" --prerelease --target "${{ github.sha }}" --title "ПК-панель — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          cp "installer/Output/${{ steps.iscc.outputs.file }}" installer/PkPanel-Setup.exe
+          gh release upload pk-panel-test installer/PkPanel-Setup.exe --repo "${{ github.repository }}" --clobber
       - name: Релиз (prerelease) pk-panel-agent-v<версия>
         if: ${{ env.RELEASE == 'true' }}
         run: |
