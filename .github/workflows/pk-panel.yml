@@ -34,8 +34,9 @@ jobs:
       # versionCode растёт сам с каждым запуском (Google Play требует новый номер на каждую загрузку)
       BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}   # если в Play уже есть номер больше — задать переменную репозитория
       RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      # prerelease-каналы (pk-panel-app-v<N>, pk-panel-test): push в ветку проекта и в main
-      PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/pk-panel') }}
+      # prerelease-каналы (pk-panel-app-v<N>, pk-panel-test): только push в ветку проекта —
+      # ключ подписи APK лежит в кеше этой ветки; из main ключ был бы другим и обновление не встало бы.
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/pk-panel' }}
       GH_TOKEN: ${{ github.token }}
       HAS_KEY_SECRETS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
