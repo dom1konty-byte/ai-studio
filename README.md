@@ -108,7 +108,7 @@ GitHub → репозиторий → **Actions** → workflow с именем �
 
 ## Навыки
 Свои: `new-project`, `approval-gate`, `merge-to-main`, `fiverr-order`, `monetization`, `privacy-policy`, `store-screenshots`, `telegram-bot`, `flutter-android-release`, `landing-page`, `windows-desktop`, `kratko` (короткие ответы).
-Взятые: `brainstorming`, `writing-plans`, `test-driven-development`, `systematic-debugging`, `verification-before-completion` (obra/superpowers), `frontend-design`, `webapp-testing`, `skill-creator` (anthropics/skills), `shadcn` (shadcn/ui), 13 навыков Flutter/Dart (flutter/agent-plugins, dart-lang/skills), `app-store-optimization` (alirezarezvani), `aso`, `copywriting`, `copy-editing`, `cro`, `competitor-profiling`, `customer-research`, `churn-prevention` (coreyhaines31). Подробно — `CREDITS.md`.
+Взятые: `humanizer-ru` и `humanizer` (убрать из текста следы нейросети — рус. и англ.), `unslop-anything` (проверка интерфейса: «не выглядит ли сделанным ИИ» и удобно ли), `brainstorming`, `writing-plans`, `test-driven-development`, `systematic-debugging`, `verification-before-completion` (obra/superpowers), `frontend-design`, `webapp-testing`, `skill-creator` (anthropics/skills), `shadcn` (shadcn/ui), 13 навыков Flutter/Dart (flutter/agent-plugins, dart-lang/skills), `app-store-optimization` (alirezarezvani), `aso`, `copywriting`, `copy-editing`, `cro`, `competitor-profiling`, `customer-research`, `churn-prevention` (coreyhaines31). Подробно — `CREDITS.md`.
 
 ## Структура
 ```

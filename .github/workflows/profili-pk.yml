@@ -1,0 +1,136 @@
+# Сборка Windows-программы «Профили ПК»: тесты, .exe, установщик setup.exe (Inno Setup).
+name: "profili-pk"
+
+on:
+  push:
+    branches: [profili-pk, main]
+    paths: ["projects/profili-pk/**", ".github/workflows/profili-pk.yml"]
+  pull_request:
+    paths: ["projects/profili-pk/**", ".github/workflows/profili-pk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: projects/profili-pk
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1   # закреплено; обновлять осознанно
+          channel: stable
+          cache: true
+      - name: Создать windows/, если его нет
+        shell: bash
+        run: |
+          if [ ! -d windows ]; then
+            flutter create --platforms=windows --org com.aistudio --project-name profili_pk .
+          fi
+      - name: Окно не показывать само (для запуска в трее)
+        shell: bash
+        run: |
+          # Показ окна делает window_manager (show/hide), а не шаблон runner.
+          sed -i -E 's#^([[:space:]]*)this->Show\(\);#\1// this->Show();#' windows/runner/flutter_window.cpp
+          # без этого окно мигнёт при запуске в трее — шаг должен упасть, если шаблон изменился
+          grep -q '// this->Show();' windows/runner/flutter_window.cpp
+      - name: Иконка программы
+        shell: bash
+        run: cp assets/icon/app_icon.ico windows/runner/resources/app_icon.ico
+      - run: flutter pub get
+      - id: analyze
+        run: flutter analyze
+      - id: test
+        run: flutter test
+      - id: build
+        run: flutter build windows --release
+      - id: installer
+        name: Установщик (Inno Setup)
+        shell: bash
+        run: |
+          if ! command -v iscc >/dev/null 2>&1 && [ ! -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+            choco install innosetup --version=6.4.3 -y --no-progress
+          fi
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then ISCC="iscc"; fi
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          MSYS_NO_PATHCONV=1 "$ISCC" "/DMyAppVersion=$VERSION" installer/setup.iss
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ProfiliPK-setup
+          path: projects/profili-pk/installer/output/ProfiliPK-setup.exe
+          retention-days: 30
+      - name: Telegram — программа собрана
+        if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python ../../scripts/telegram_notify.py --silent --text "✅ <b>Профили ПК</b>: программа для Windows собрана.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">скачать</a> (внизу, Artifacts)"
+      - name: Telegram — сборка упала
+        if: ${{ failure() && github.event_name != 'pull_request' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python ../../scripts/telegram_notify.py --text "❌ <b>Профили ПК</b>: сборка Windows упала на шаге: ${{ steps.analyze.outcome == 'failure' && 'flutter analyze' || steps.test.outcome == 'failure' && 'flutter test' || steps.build.outcome == 'failure' && 'сборка .exe' || steps.installer.outcome == 'failure' && 'установщик' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
+
+  board:
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [windows]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
+
+  release:
+    # push в profili-pk (prerelease) и в main (обычный релиз): установщик и sha256 для обновления из программы
+    needs: [windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: ProfiliPK-setup
+          path: dist
+      - name: Релиз на GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+        run: |
+          VERSION=$(grep -E '^version:' projects/profili-pk/pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Версия в pubspec должна быть x.y.z, сейчас: $VERSION"; exit 1; }
+          TAG="profili-pk-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::warning::Релиз уже есть — поднимите версию в pubspec"
+            exit 0
+          fi
+          PRE=""
+          if [ "$GITHUB_REF_FULL" != "refs/heads/main" ]; then PRE="--prerelease"; fi
+          cd dist
+          sha256sum ProfiliPK-setup.exe > ProfiliPK-setup.exe.sha256
+          gh release create "$TAG" ProfiliPK-setup.exe ProfiliPK-setup.exe.sha256 $PRE \
+            --title "Профили ПК $VERSION" \
+            --notes "Установщик Профили ПК $VERSION. Программа сама предложит обновиться." \
+            --target ${{ github.sha }}

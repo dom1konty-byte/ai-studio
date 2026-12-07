@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v3 E — Как PlayStation 5</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:#05070d;color:#fff;position:relative}
+.bg{position:absolute;inset:0;background:radial-gradient(circle at 75% 35%,#ff8a1f88,transparent 45%),linear-gradient(120deg,#050a24 0%,#0f3fbf 55%,#ff8a00 130%)}
+.bg:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#05070df0 0%,#05070d40 60%,#05070d10),linear-gradient(transparent 50%,#05070d)}
+.big{position:absolute;right:120px;top:120px;font-size:420px;line-height:1;opacity:.25}
+.topl{position:absolute;left:56px;top:32px;z-index:2}
+.groups{display:flex;gap:32px;font-size:18px;color:#ffffff99;margin-bottom:24px}
+.groups span{height:48px;display:flex;align-items:center}
+.groups .on{color:#fff;font-weight:700;border-bottom:3px solid #fff}
+.row{display:flex;gap:16px;align-items:flex-start}
+.ic{width:72px;height:72px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:32px;opacity:.7;background:var(--bg);margin-top:12px}
+.ic.sel{width:96px;height:96px;font-size:44px;opacity:1;margin-top:0;outline:3px solid #fff;outline-offset:4px;box-shadow:0 0 32px #ffffff66}
+.lab{width:96px;text-align:center;font-size:15px;font-weight:600;margin-top:12px}
+.add{background:#ffffff1a;border:2px dashed #ffffff66;font-size:32px}
+.g1{--bg:linear-gradient(160deg,#ffe600,#ff8a00 60%,#5a2a00)}.g2{--bg:linear-gradient(160deg,#3d7bff,#0a1a4a)}.g3{--bg:linear-gradient(160deg,#ffe600,#b026ff 70%,#1a0033)}
+.topr{position:absolute;right:48px;top:32px;display:flex;align-items:center;gap:24px;font-size:15px;color:#e6e9f0;z-index:2;height:48px}
+.topr .seg{display:flex;background:#0008;border-radius:24px;padding:4px;height:48px;align-items:center}
+.topr .seg span{height:40px;padding:0 16px;display:flex;align-items:center;border-radius:20px}
+.topr .seg .on{background:#fff;color:#000;font-weight:700}
+.vol{display:flex;align-items:center;gap:8px;width:160px}
+.trk{flex:1;height:6px;border-radius:3px;background:#ffffff40;position:relative}
+.trk i{position:absolute;inset:0 65% 0 0;border-radius:3px;background:#fff}
+.back{height:48px;padding:0 16px;border-radius:24px;border:1px solid #fff6;display:flex;align-items:center}
+.info{position:absolute;left:56px;bottom:56px;z-index:2}
+.badge{display:inline-block;background:#4cff8a;color:#000;font-weight:700;font-size:12px;padding:4px 12px;border-radius:12px;margin-bottom:16px}
+.info h1{font-size:112px;font-weight:800;letter-spacing:-3px;line-height:1}
+.info p{font-size:20px;color:#d0d6e2;margin:12px 0 32px}
+.btns{display:flex;gap:16px}
+.play{height:64px;padding:0 56px;border-radius:32px;background:#fff;color:#000;font-size:22px;font-weight:800;display:flex;align-items:center}
+.more{width:64px;height:64px;border-radius:32px;background:#ffffff26;border:1px solid #fff6;display:flex;align-items:center;justify-content:center;font-size:24px}
+.bot{position:absolute;right:48px;bottom:56px;z-index:2;display:flex;gap:16px;align-items:center}
+.bot .chip{height:48px;padding:0 20px;border-radius:24px;background:#0009;border:1px solid #fff3;display:flex;align-items:center;font-size:15px}
+</style></head><body>
+<div class="bg"></div><div class="big">🎯</div>
+<div class="topl">
+ <div class="groups"><span class="on">Игры</span><span>Работа</span><span>Кино</span></div>
+ <div class="row">
+  <div><div class="ic g1">🔫</div></div>
+  <div><div class="ic g2 sel">🎯</div><div class="lab">CS2</div></div>
+  <div><div class="ic g3">🤖</div></div>
+  <div><div class="ic add">＋</div></div>
+ </div>
+</div>
+<div class="topr">
+ <div class="seg"><span>🔊 Колонки</span><span class="on">🎧 Наушники</span></div>
+ <div class="vol">🔉<div class="trk"><i></i></div>35%</div>
+ <div class="back">↩ Вернуть как было</div>
+</div>
+<div class="info"><div class="badge">АКТИВЕН</div><h1>CS2</h1><p>1280×960 · 240 Гц · Наушники 35%</p>
+ <div class="btns"><div class="play">▶ Играть</div><div class="more">…</div></div></div>
+<div class="bot"><div class="chip">📊 Что съедает компьютер</div><div class="chip">⚙ Настройки</div></div>
+</body></html>

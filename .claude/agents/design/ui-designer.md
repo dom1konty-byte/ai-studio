@@ -23,4 +23,4 @@ model: sonnet
 - Трогай только `projects/<slug>/`.
 
 ## Навыки
-- Навыки: `frontend-design`, `cro` (структура лендинга под заявки), `flutter-build-responsive-layout`.
+- Навыки: `unslop-anything` (проверка «выглядит как сделано ИИ» и удобство: команды review и treat; заметки скила — в `projects/<slug>/.unslop-anything/`, не в корне), `frontend-design`, `cro` (структура лендинга под заявки), `flutter-build-responsive-layout`.

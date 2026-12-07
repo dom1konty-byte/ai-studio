@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>v3 H — Светлый, как macOS</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;background:linear-gradient(135deg,#e9eef7,#f6f3fb 60%,#eef5f4);color:#1d1d1f;display:flex}
+.side{width:216px;background:#ffffffb3;border-right:1px solid #0000001a;padding:24px 16px;display:flex;flex-direction:column;gap:8px}
+.side h1{font-size:13px;font-weight:600;color:#6e6e73;padding-left:12px;margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px}
+.nav{height:48px;border-radius:10px;display:flex;align-items:center;gap:12px;padding:0 12px;font-size:16px;color:#1d1d1f}
+.nav.on{background:#0a64d8;color:#fff;font-weight:600}
+.sp{flex:1}
+.main{flex:1;padding:32px 40px 24px;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;height:48px;margin-bottom:24px}
+.head h2{font-size:32px;font-weight:700;flex:1}
+.pill{height:40px;padding:0 16px;border-radius:20px;background:#fff;box-shadow:0 1px 3px #0000001f;display:flex;align-items:center;font-size:14px;color:#1d1d1f}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.card{height:200px;border-radius:16px;background:#fff;box-shadow:0 4px 16px #0000001a;overflow:hidden;display:flex;flex-direction:column}
+.cov{flex:1;background:var(--bg);position:relative;display:flex;align-items:center;justify-content:center;font-size:64px}
+.lbl{height:64px;padding:0 16px;display:flex;flex-direction:column;justify-content:center}
+.lbl b{font-size:17px}.lbl small{font-size:13px;color:#6e6e73}
+.card.act{box-shadow:0 8px 24px #0a64d855;outline:2px solid #0a64d8}
+.card.act .cov:before{content:"";position:absolute;left:0;top:0;bottom:0;width:8px;background:linear-gradient(180deg,#0a64d8,#ff8a1f)}
+.tag{position:absolute;top:12px;right:12px;background:#1f9d55;color:#fff;font-size:12px;font-weight:700;padding:4px 12px;border-radius:12px}
+.card.new{background:#ffffff80;box-shadow:none;border:2px dashed #b4b9c4;align-items:center;justify-content:center;color:#6e6e73;font-size:15px}
+.card.new i{font-style:normal;font-size:40px;color:#0a64d8}
+.g1{--bg:linear-gradient(160deg,#ffe600,#ff8a00)}.g2{--bg:linear-gradient(160deg,#6aa2ff,#1d4fd8)}.g3{--bg:linear-gradient(160deg,#ffe600,#b026ff)}
+.mini.add{border:2px dashed #b4b9c4;box-shadow:none;background:#ffffff80}.plus{color:#0a64d8}
+.row2{display:flex;gap:24px;margin-top:24px}
+.mini{flex:1;height:96px;border-radius:16px;background:#fff;box-shadow:0 4px 16px #0000001a;padding:16px;display:flex;align-items:center;gap:16px}
+.mini .e{font-size:36px}.mini b{font-size:16px}.mini small{display:block;font-size:13px;color:#6e6e73}
+.act-bar{margin-top:auto;display:flex;align-items:center;gap:16px;height:80px;border-radius:16px;background:#ffffffd9;box-shadow:0 4px 16px #0000001a;padding:0 16px}
+.play{height:48px;padding:0 32px;border-radius:12px;background:#0a64d8;color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center}
+.info{flex:1;font-size:14px;color:#6e6e73}.info b{color:#1d1d1f;font-size:16px}
+.seg{display:flex;background:#e5e5ea;border-radius:10px;padding:3px;height:48px;align-items:center}
+.seg span{height:42px;padding:0 16px;display:flex;align-items:center;border-radius:8px;font-size:14px}.seg .on{background:#fff;box-shadow:0 1px 3px #0003;font-weight:600}
+.vol{display:flex;align-items:center;gap:8px;width:170px;font-size:14px}
+.trk{flex:1;height:6px;border-radius:3px;background:#d1d1d6;position:relative}.trk i{position:absolute;inset:0 65% 0 0;border-radius:3px;background:#0a64d8}
+.back{height:48px;padding:0 16px;border-radius:12px;background:#e5e5ea;display:flex;align-items:center;font-size:14px;font-weight:600}
+</style></head><body>
+<div class="side"><h1>Профили ПК</h1>
+<div class="nav on">🎮 Игры</div><div class="nav">💼 Работа</div><div class="nav">🎬 Кино</div>
+<div class="sp"></div><div class="nav">📊 Нагрузка</div><div class="nav">⚙ Настройки</div></div>
+<div class="main">
+ <div class="head"><h2>Игры</h2><div class="pill">📊 Что съедает компьютер</div></div>
+ <div class="cards">
+  <div class="card"><div class="cov g1">🔫</div><div class="lbl"><b>PUBG</b><small>1920×1080 · 144 Гц</small></div></div>
+  <div class="card act"><div class="cov g2">🎯<span class="tag">Активен</span></div><div class="lbl"><b>CS2</b><small>1280×960 · 240 Гц · Наушники 35%</small></div></div>
+  <div class="card"><div class="cov g3">🤖</div><div class="lbl"><b>Cyberpunk 2077</b><small>2560×1440 · 60 Гц</small></div></div>
+ </div>
+ <div class="row2">
+  <div class="mini"><div class="e">💼</div><div><b>Работа</b><small>Chrome · Claude · ChatGPT · TradingView</small></div></div>
+  <div class="mini"><div class="e">🎬</div><div><b>Кино</b><small>Колонки 50%</small></div></div>
+  <div class="mini add"><div class="e plus">＋</div><div><b>Добавить игру</b></div></div>
+ </div>
+ <div class="act-bar">
+  <div class="play">▶ Играть</div>
+  <div class="info"><b>CS2</b><br>выбран профиль</div>
+  <div class="seg"><span>🔊 Колонки</span><span class="on">🎧 Наушники</span></div>
+  <div class="vol">🔉<div class="trk"><i></i></div>35%</div>
+  <div class="back">↩ Вернуть как было</div>
+ </div>
+</div>
+</body></html>
