@@ -94,6 +94,7 @@ public static class CommandParser
             case "media_playpause":
             case "media_next":
             case "media_seek_fwd20":
+            case "media_seek_back20":
                 MediaService.TryParseAction(action, out var mediaAction);
                 return NoArgs() ? CommandParseResult.Ok(new MediaCommand(mediaAction)) : CommandParseResult.Fail(BadArgs);
 

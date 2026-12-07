@@ -275,6 +275,22 @@ public class MediaTests
     }
 
     [Fact]
+    public async Task SeekBackSubtractsTwentySecondsAndClampsAtZero()
+    {
+        var (svc, be, time) = Make();
+        be.Sessions.Add(S(pos: 50, upd: time.GetUtcNow(), st: MediaStatus.Paused));
+        await svc.PollAsync();
+        Assert.Null(svc.TryCommand(MediaAction.SeekBack20)); await svc.PendingCommand!;
+        Assert.Equal("Spotify.exe:seek:30", be.Calls.Single());
+        be.Calls.Clear();
+        be.Sessions.Clear();
+        be.Sessions.Add(S(pos: 5, upd: time.GetUtcNow(), st: MediaStatus.Paused));
+        await svc.PollAsync();
+        Assert.Null(svc.TryCommand(MediaAction.SeekBack20)); await svc.PendingCommand!;
+        Assert.Equal("Spotify.exe:seek:0", be.Calls.Single());
+    }
+
+    [Fact]
     public async Task SeekIsClampedToDuration()
     {
         var (svc, be, time) = Make();
@@ -300,6 +316,7 @@ public class MediaTests
     [InlineData("media_playpause", MediaAction.PlayPause)]
     [InlineData("media_next", MediaAction.Next)]
     [InlineData("media_seek_fwd20", MediaAction.SeekForward20)]
+    [InlineData("media_seek_back20", MediaAction.SeekBack20)]
     public void ParseActionNames(string name, MediaAction expected)
     {
         Assert.True(MediaService.TryParseAction(name, out var a));
@@ -402,7 +419,7 @@ public class MediaProtocolTests
         var (s, _, be, svc, _) = Setup();
         be.Sessions.Add(MediaTests.S());
         await svc.PollAsync();
-        foreach (var a in new[] { "media_prev", "media_playpause", "media_next", "media_seek_fwd20" })
+        foreach (var a in new[] { "media_prev", "media_playpause", "media_next", "media_seek_fwd20", "media_seek_back20" })
         {
             var r = Env.J(s.Handle($$"""{"t":"cmd","n":1,"action":"{{a}}"}""").Messages[0]);
             Assert.True(r.GetProperty("ok").GetBoolean(), a);

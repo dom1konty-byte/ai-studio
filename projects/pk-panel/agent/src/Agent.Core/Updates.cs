@@ -14,7 +14,8 @@ public static partial class AgentUpdates
     /// </summary>
     public const string Repo = "dom1konty-byte/ai-studio";
     public const string TagPrefix = "pk-panel-agent-v";
-    public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
+    /// <summary>Проверка раз в час (чуть меньше часа: тик таймера не должен «не дотянуть» до порога).</summary>
+    public static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(55);
 
     /// <summary>Хосты, с которых разрешено качать (GitHub отдаёт файлы релиза с редиректом на эти адреса).</summary>
     public static readonly string[] AllowedHosts =
@@ -115,6 +116,8 @@ public sealed class UpdateState
 {
     [System.Text.Json.Serialization.JsonPropertyName("lastCheck")] public DateTimeOffset? LastCheck { get; set; }
     [System.Text.Json.Serialization.JsonPropertyName("offer")] public StoredOffer? Offer { get; set; }
+    /// <summary>Версия, установщик которой запущен. После перезапуска, если текущая версия совпала, агент показывает «Агент обновлён до X».</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("installing")] public string? Installing { get; set; }
 
     public sealed class StoredOffer
     {

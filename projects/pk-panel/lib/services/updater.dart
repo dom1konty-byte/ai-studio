@@ -11,7 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 /// Обновление приложения без переустановки: релизы GitHub `pk-panel-app-v<N>`.
 
 const releasesUrl =
-    'https://api.github.com/repos/dom1konty-byte/ai-studio/releases?per_page=20';
+    'https://api.github.com/repos/dom1konty-byte/ai-studio/releases?per_page=100';
 const apkAssetName = 'PK-panel.apk';
 const shaAssetName = 'PK-panel.apk.sha256';
 const allowedHosts = {

@@ -126,13 +126,21 @@ public sealed class ClaudeSessionScanner
     private const int MaxFilesChecked = 400;
     private const int HeadBytes = 128 * 1024;
 
-    private readonly string _root;
+    private readonly Func<IReadOnlyList<(string Account, string Root)>> _roots;
     private readonly TimeProvider _time;
     private readonly IAgentLog _log;
 
+    /// <summary>Одна папка projects (имя аккаунта пустое).</summary>
     public ClaudeSessionScanner(string projectsRoot, TimeProvider? time = null, IAgentLog? log = null)
+        : this(() => new[] { ("", projectsRoot) }, time, log) { }
+
+    /// <summary>Несколько аккаунтов: для каждого читается &lt;dir&gt;\projects. Список берётся при каждом Scan (настройки можно менять на ходу).</summary>
+    public ClaudeSessionScanner(Func<IReadOnlyList<ClaudeAccount>> accounts, TimeProvider? time = null, IAgentLog? log = null)
+        : this(() => ClaudeAccount.Normalize(accounts()).Select(a => (a.Name, Path.Combine(a.ResolvedDir(), "projects"))).ToList(), time, log) { }
+
+    private ClaudeSessionScanner(Func<IReadOnlyList<(string Account, string Root)>> roots, TimeProvider? time, IAgentLog? log)
     {
-        _root = projectsRoot;
+        _roots = roots;
         _time = time ?? TimeProvider.System;
         _log = log ?? NullLog.Instance;
     }
@@ -142,14 +150,21 @@ public sealed class ClaudeSessionScanner
 
     public IReadOnlyList<StudioSession> Scan()
     {
+        var all = new List<StudioSession>();
+        foreach (var (account, root) in _roots()) all.AddRange(ScanRoot(account, root));
+        return all.OrderBy(x => x.IdleMinutes).Take(MaxSessions).ToList();
+    }
+
+    private List<StudioSession> ScanRoot(string account, string root)
+    {
         var result = new List<StudioSession>();
-        if (!Directory.Exists(_root)) return result;
+        if (!Directory.Exists(root) || IsReparsePoint(root)) return result;
         var now = _time.GetUtcNow();
 
         var files = new List<(string Dir, string Path, DateTimeOffset Written)>();
         try
         {
-            foreach (var dir in Directory.EnumerateDirectories(_root))
+            foreach (var dir in Directory.EnumerateDirectories(root))
             {
                 if (IsReparsePoint(dir)) continue; // junction/симлинк не открываем: он может вести куда угодно
                 foreach (var f in Directory.EnumerateFiles(dir, "*.jsonl", SearchOption.TopDirectoryOnly))
@@ -175,7 +190,7 @@ public sealed class ClaudeSessionScanner
             result.Add(new StudioSession(
                 ClaudeSessionParser.ProjectName(head.Cwd, head.Branch, dir),
                 head.Title ?? "",
-                "pc", active, idle));
+                "pc", active, idle, account));
         }
         return result;
     }

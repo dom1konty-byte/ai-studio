@@ -54,8 +54,9 @@ internal static class Program
 
             var audio = new WinAudioController();
             var media = new MediaService(new WinMediaBackend(log), TimeProvider.System, log);
-            var studio = new StudioService(new GhCli(log), new ClaudeSessionScanner(ClaudeSessionScanner.DefaultRoot(), TimeProvider.System, log),
-                () => settings.Repo, TimeProvider.System, log, () => settings.StudioShowTitles);
+            var studio = new StudioService(new GhCli(log), new ClaudeSessionScanner(() => settings.Accounts, TimeProvider.System, log),
+                () => settings.Repo, TimeProvider.System, log, () => settings.StudioShowTitles,
+                new ClaudeLimitsService(() => settings.Accounts, new AnthropicUsageHttp(), TimeProvider.System, log));
             using var sensors = new WinSensorProvider(log);
             var ctx = new AgentContext
             {

@@ -58,7 +58,8 @@ internal sealed class TilesForm : Form
         var tabs = new TabControl { Dock = DockStyle.Fill };
         var tabTiles = new TabPage("Плитки");
         var tabGeneral = new TabPage("Общее");
-        tabs.TabPages.Add(tabTiles); tabs.TabPages.Add(tabGeneral);
+        var tabClaude = new TabPage("Claude");
+        tabs.TabPages.Add(tabTiles); tabs.TabPages.Add(tabGeneral); tabs.TabPages.Add(tabClaude);
 
         // --- плитки ---
         var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(8) };
@@ -127,7 +128,34 @@ internal sealed class TilesForm : Form
         };
         var pinBtn = new Button { Text = "Показать PIN для нового телефона", Location = new Point(16, 290), Size = new Size(260, 32) };
         pinBtn.Click += (_, _) => { using var f = new PinForm(host); f.ShowDialog(this); };
-        tabGeneral.Controls.AddRange(new Control[] { general, pinBtn });
+        var auto = new CheckBox
+        {
+            Text = "Ставить обновления агента автоматически (тихо, без вопроса)", Location = new Point(16, 334), Size = new Size(560, 24),
+            Checked = host.Settings.AutoUpdate,
+        };
+        auto.CheckedChanged += (_, _) =>
+        {
+            host.Settings.AutoUpdate = auto.Checked;
+            try { host.Settings.Save(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MessageBox.Show(this, "Не удалось записать настройки: " + e.Message, Text); }
+        };
+        tabGeneral.Controls.AddRange(new Control[] { general, pinBtn, auto });
+
+        // --- Claude: аккаунты ---
+        var accHelp = new Label
+        {
+            Text = "Аккаунты Claude Code: по ним показываются сессии и лимиты.\nВторой аккаунт: запускайте Claude Code с переменной CLAUDE_CONFIG_DIR=<папка> и войдите там.",
+            Dock = DockStyle.Bottom, Height = 44, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f), Padding = new Padding(8, 0, 8, 0),
+        };
+        var accButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(4) };
+        Button AB(string text, Action a) { var b = new Button { Text = text, Width = 110, Height = 30 }; b.Click += (_, _) => a(); return b; }
+        accButtons.Controls.Add(AB("Добавить…", AddAccount));
+        accButtons.Controls.Add(AB("Удалить", RemoveAccount));
+        _accounts.Dock = DockStyle.Fill;
+        tabClaude.Controls.Add(_accounts);
+        tabClaude.Controls.Add(accButtons);
+        tabClaude.Controls.Add(accHelp);
+        ReloadAccounts();
 
         // --- низ ---
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
@@ -140,6 +168,45 @@ internal sealed class TilesForm : Form
         Controls.Add(tabs);
         Controls.Add(bottom);
         Reload(0);
+    }
+
+    private readonly ListBox _accounts = new() { IntegralHeight = false };
+
+    private void ReloadAccounts()
+    {
+        _accounts.Items.Clear();
+        foreach (var a in _host.Settings.Accounts) _accounts.Items.Add($"{a.Name} — {a.ResolvedDir()}");
+    }
+
+    private void SaveAccounts(IEnumerable<ClaudeAccount> list)
+    {
+        try { _host.Settings.SetAccounts(list); _host.Settings.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "Не удалось записать настройки: " + e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        ReloadAccounts();
+    }
+
+    private void AddAccount()
+    {
+        var cur = _host.Settings.Accounts.ToList();
+        if (cur.Count >= ClaudeAccount.MaxAccounts) { MessageBox.Show(this, $"Не больше {ClaudeAccount.MaxAccounts} аккаунтов.", Text); return; }
+        using var f = new AccountForm();
+        if (f.ShowDialog(this) != DialogResult.OK || f.Result is null) return;
+        if (cur.Any(a => a.Name.Equals(f.Result.Name, StringComparison.OrdinalIgnoreCase))) { MessageBox.Show(this, "Аккаунт с таким именем уже есть.", Text); return; }
+        cur.Add(f.Result);
+        SaveAccounts(cur);
+    }
+
+    private void RemoveAccount()
+    {
+        var i = _accounts.SelectedIndex;
+        var cur = _host.Settings.Accounts.ToList();
+        if (i < 0 || i >= cur.Count) return;
+        if (MessageBox.Show(this, $"Убрать аккаунт «{cur[i].Name}» из списка? Файлы Claude Code не удаляются.", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        cur.RemoveAt(i);
+        SaveAccounts(cur); // пустой список → снова один «Основной»
     }
 
     private void Reload(int select)

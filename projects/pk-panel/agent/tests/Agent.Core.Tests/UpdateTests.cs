@@ -103,12 +103,12 @@ public class UpdateTests
     public void NullUriNotAllowed() => Assert.False(AgentUpdates.IsAllowedHost(null));
 
     [Fact]
-    public void DailySchedule()
+    public void HourlySchedule()
     {
         var now = new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
         Assert.True(AgentUpdates.IsDue(null, now));
-        Assert.False(AgentUpdates.IsDue(now.AddHours(-23), now));
-        Assert.True(AgentUpdates.IsDue(now.AddHours(-24), now));
+        Assert.False(AgentUpdates.IsDue(now.AddMinutes(-30), now));
+        Assert.True(AgentUpdates.IsDue(now.AddHours(-1), now));
         Assert.True(AgentUpdates.IsDue(now.AddDays(-3), now));
         Assert.True(AgentUpdates.IsDue(now.AddDays(3), now)); // часы переведены назад: не застрять навсегда
     }

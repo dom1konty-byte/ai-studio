@@ -393,7 +393,7 @@ public sealed class ProtocolSession
         var gh = new Dictionary<string, object?> { ["ok"] = s.Gh.Ok };
         if (s.Gh.Error is not null) gh["error"] = s.Gh.Error;
         gh["runs"] = s.Gh.Runs;
-        return Ser(new { t = "studio", gh, projects = s.Projects, sessions = s.Sessions });
+        return Ser(new { t = "studio", gh, projects = s.Projects, sessions = s.Sessions, accounts = s.Accounts ?? Array.Empty<AccountLimits>() });
     }
 
     public static string BuildStats(StatsSnapshot s) =>

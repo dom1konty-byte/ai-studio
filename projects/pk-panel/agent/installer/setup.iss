@@ -97,7 +97,7 @@ end;
 
 procedure StopAgent;
 var
-  Code: Integer;
+  Code, I: Integer;
   Exe: String;
 begin
   Exe := ExpandConstant('{app}\{#AppExe}');
@@ -105,7 +105,13 @@ begin
   begin
     { Агент сам закрывается по --quit (событие, не убийство процесса). }
     Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Sleep(2000);
+    { Ждём, пока процесс действительно завершится (до 20 с), иначе файлы заняты, а новая задача не стартует (IgnoreNew). }
+    for I := 1 to 40 do
+    begin
+      if not Exec(ExpandConstant('{cmd}'), '/C tasklist /FI "IMAGENAME eq {#AppExe}" /NH | find /I "{#AppExe}" >nul', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+        Break;
+      Sleep(500);
+    end;
   end;
 end;
 

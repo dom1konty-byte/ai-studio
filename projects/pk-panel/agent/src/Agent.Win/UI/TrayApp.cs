@@ -35,10 +35,13 @@ internal sealed class TrayApp : ApplicationContext
         _icon.BalloonTipClosed += (_, _) => _balloonIsUpdate = false;
         _updates.Available += o => Post(() =>
         {
+            if (_host.Settings.AutoUpdate) { StartInstall(o, auto: true); return; }
             _balloonIsUpdate = true;
             _icon.ShowBalloonTip(10000, "ПК-панель", $"Доступно обновление {o.Version}. Нажмите, чтобы установить.", ToolTipIcon.Info);
         });
         Rebuild(menu);
+        // Только что обновились: сообщаем один раз.
+        if (_updates.TakeInstalledNotice() is { } done) Notify($"Агент обновлён до {done}");
     }
 
     public void Post(Action a) => _ui.Post(_ => a(), null);
@@ -57,6 +60,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         if (_updates.Pending is { } upd)
             menu.Items.Add($"Доступно обновление {upd.Version} — установить…", null, (_, _) => ConfirmUpdate(upd));
+        menu.Items.Add("Проверить обновления", null, (_, _) => CheckNow());
         menu.Items.Add("Показать PIN для нового телефона", null, (_, _) => ShowPin());
         menu.Items.Add("Настройки плиток…", null, (_, _) => ShowTiles());
 
@@ -87,14 +91,41 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add("Выход", null, (_, _) => ExitApp());
     }
 
-    /// <summary>Подтверждение в трее, затем скачивание и тихая установка. Установщик сам закроет агента и запустит новую версию.</summary>
+    private void CheckNow()
+    {
+        Notify("Проверяю обновления…");
+        _ = Task.Run(async () =>
+        {
+            UpdateOffer? offer = null; var failed = false;
+            try { offer = await _updates.CheckAsync(CancellationToken.None); }
+            catch (Exception e) { failed = true; _log.Warn("Проверка обновлений: " + e.GetType().Name); }
+            Post(() =>
+            {
+                if (failed) { Notify("Не удалось проверить обновления."); return; }
+                if (offer is null) { Notify($"Установлена последняя версия ({_updates.CurrentVersion})."); return; }
+                _updates.SetPending(offer);
+                if (_host.Settings.AutoUpdate) StartInstall(offer, auto: true);
+                else ConfirmUpdate(offer);
+            });
+        });
+    }
+
+    /// <summary>Подтверждение в трее (только при выключенном автообновлении), затем скачивание и тихая установка.</summary>
     private void ConfirmUpdate(UpdateOffer offer)
     {
         if (_installing) return;
         if (MessageBox.Show($"Доступно обновление {offer.Version} (сейчас {_updates.CurrentVersion}).\nИсточник: github.com/{UpdateManager.Repo}\nТег: {offer.Tag}\n\nУстановщик запустится с правами администратора. Установить?\nАгент ненадолго перезапустится.", "ПК-панель",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        StartInstall(offer, auto: false);
+    }
+
+    /// <summary>Скачать, сверить SHA-256 и запустить установщик. Он сам закроет агента (--quit) и запустит новую версию.</summary>
+    private void StartInstall(UpdateOffer offer, bool auto)
+    {
+        if (_installing) return;
         _installing = true;
-        Notify("Скачиваю обновление…");
+        if (!auto) Notify("Скачиваю обновление…");
+        _log.Info($"Установка обновления {offer.Version}{(auto ? " (автоматически)" : "")}");
         _ = Task.Run(async () =>
         {
             var ok = false;
@@ -103,7 +134,9 @@ internal sealed class TrayApp : ApplicationContext
             Post(() =>
             {
                 _installing = false;
-                if (!ok) Notify("Обновление не удалось. Подробности в agent.log.");
+                if (ok) return;
+                _updates.ForgetPending(); // следующая часовая проверка попробует снова
+                if (!auto) Notify("Обновление не удалось. Подробности в agent.log.");
             });
         });
     }

@@ -2,7 +2,7 @@ namespace PkPanel.Agent.Core;
 
 public enum MediaStatus { Closed, Opened, Changing, Stopped, Playing, Paused }
 
-public enum MediaAction { Prev, PlayPause, Next, SeekForward20 }
+public enum MediaAction { Prev, PlayPause, Next, SeekForward20, SeekBack20 }
 
 /// <summary>
 /// Одна медиа-сессия Windows (GlobalSystemMediaTransportControls). Position и Duration — относительно начала дорожки
@@ -270,14 +270,17 @@ public sealed class MediaService
             case MediaAction.Next when !s.NextEnabled: return "unsupported";
             case MediaAction.PlayPause when !MediaTimeline.CanPlayPause(s): return "unsupported";
             case MediaAction.SeekForward20 when !MediaTimeline.CanSeek(s): return "unsupported";
+            case MediaAction.SeekBack20 when !MediaTimeline.CanSeek(s): return "unsupported";
         }
 
         var appId = s.AppId;
-        if (action == MediaAction.SeekForward20)
+        if (action is MediaAction.SeekForward20 or MediaAction.SeekBack20)
         {
-            var target = MediaTimeline.PositionSeconds(s, _time.GetUtcNow()) + SeekSeconds;
+            var delta = action == MediaAction.SeekBack20 ? -SeekSeconds : SeekSeconds;
+            var target = MediaTimeline.PositionSeconds(s, _time.GetUtcNow()) + delta;
             var dur = s.Duration.TotalSeconds;
             if (dur > 0 && target > dur) target = dur;
+            if (target < 0) target = 0;
             var ts = TimeSpan.FromSeconds(target);
             PendingCommand = Run(() => _backend.TrySeekAsync(appId, ts, CancellationToken.None), action);
         }
@@ -302,6 +305,7 @@ public sealed class MediaService
             case "media_playpause": action = MediaAction.PlayPause; return true;
             case "media_next": action = MediaAction.Next; return true;
             case "media_seek_fwd20": action = MediaAction.SeekForward20; return true;
+            case "media_seek_back20": action = MediaAction.SeekBack20; return true;
             default: action = default; return false;
         }
     }

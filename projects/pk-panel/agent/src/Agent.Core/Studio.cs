@@ -10,11 +10,11 @@ public sealed record StudioRun(string Project, string Name, string? Title, strin
 public sealed record StudioProject(string Slug, string Name, string Stage, bool WaitingYes);
 
 /// <summary>ActiveMinutes — сколько идёт сессия (от первого сообщения до последней записи); IdleMinutes — сколько минут назад была последняя запись.</summary>
-public sealed record StudioSession(string Project, string Title, string Where, int ActiveMinutes, int IdleMinutes);
+public sealed record StudioSession(string Project, string Title, string Where, int ActiveMinutes, int IdleMinutes, string Account = "");
 
 public sealed record StudioGh(bool Ok, string? Error, IReadOnlyList<StudioRun> Runs);
 
-public sealed record StudioSnapshot(StudioGh Gh, IReadOnlyList<StudioProject> Projects, IReadOnlyList<StudioSession> Sessions, DateTimeOffset At);
+public sealed record StudioSnapshot(StudioGh Gh, IReadOnlyList<StudioProject> Projects, IReadOnlyList<StudioSession> Sessions, DateTimeOffset At, IReadOnlyList<AccountLimits>? Accounts = null);
 
 /// <summary>Результат запуска gh: подделывается в тестах.</summary>
 public sealed record GhResult(bool Ok, string Output, int ExitCode, string Stderr, bool NotInstalled = false, bool TimedOut = false)
@@ -267,6 +267,7 @@ public sealed class StudioService
 
     private readonly IGhClient _gh;
     private readonly ClaudeSessionScanner? _sessions;
+    private readonly ClaudeLimitsService? _limits;
     private readonly Func<string> _repo;
     private readonly Func<bool>? _showTitles;
     private readonly TimeProvider _time;
@@ -280,8 +281,9 @@ public sealed class StudioService
     private List<StudioProject> _lastProjects = new();
 
     /// <param name="showTitles">Показывать заголовки сессий Claude (настройка studioShowTitles). null или false — заголовок пустой, виден только проект.</param>
-    public StudioService(IGhClient gh, ClaudeSessionScanner? sessions, Func<string> repo, TimeProvider? time = null, IAgentLog? log = null, Func<bool>? showTitles = null)
+    public StudioService(IGhClient gh, ClaudeSessionScanner? sessions, Func<string> repo, TimeProvider? time = null, IAgentLog? log = null, Func<bool>? showTitles = null, ClaudeLimitsService? limits = null)
     {
+        _limits = limits;
         _gh = gh; _sessions = sessions; _repo = repo; _showTitles = showTitles;
         _time = time ?? TimeProvider.System;
         _log = log ?? NullLog.Instance;
@@ -326,7 +328,12 @@ public sealed class StudioService
             }
             catch (Exception e) { _log.Warn("Сессии Claude: " + e.Message); }
 
-            var snap = new StudioSnapshot(gh, projects, sessions, _time.GetUtcNow());
+            IReadOnlyList<AccountLimits> accounts = Array.Empty<AccountLimits>();
+            try { if (_limits is not null) accounts = await _limits.GetAsync(ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception e) { _log.Warn("Лимиты Claude: " + e.GetType().Name); }
+
+            var snap = new StudioSnapshot(gh, projects, sessions, _time.GetUtcNow(), accounts);
             lock (_lock) _last = snap;
             return snap;
         }

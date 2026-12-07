@@ -11,8 +11,8 @@ using PkPanel.Agent.Core;
 namespace PkPanel.Agent.Win;
 
 /// <summary>
-/// Автообновление: раз в сутки смотрит релизы репозитория (тег pk-panel-agent-vX.Y.Z, asset setup.exe + .sha256),
-/// сообщает трею. Скачивает и запускает установщик (/SILENT) только после подтверждения пользователя.
+/// Автообновление: раз в час смотрит релизы репозитория (тег pk-panel-agent-vX.Y.Z, asset setup.exe + .sha256),
+/// сообщает трею. Скачивает и запускает установщик (/VERYSILENT) сам (autoUpdate=true, по умолчанию) или после подтверждения в трее.
 /// Скачивание: только HTTPS с github.com / objects.githubusercontent.com / release-assets.githubusercontent.com, редиректы проверяются вручную,
 /// файл кладётся в %ProgramData%\PkPanel\updates (запись только у администраторов) и сверяется с SHA-256 из релиза.
 /// </summary>
@@ -47,7 +47,7 @@ internal sealed class UpdateManager
     private static string StatePath => AppPaths.UpdateState;
     private static string UpdatesDir => AppPaths.UpdatesDir;
 
-    /// <summary>Через минуту после старта и дальше проверка раз в час, но реальный запрос — не чаще раза в сутки.</summary>
+    /// <summary>Через минуту после старта и дальше раз в час.</summary>
     public async Task RunAsync(CancellationToken ct)
     {
         try
@@ -83,7 +83,7 @@ internal sealed class UpdateManager
     public async Task<UpdateOffer?> CheckAsync(CancellationToken ct)
     {
         var repo = Repo;
-        var url = new Uri($"https://api.github.com/repos/{repo}/releases?per_page=20");
+        var url = new Uri($"https://api.github.com/repos/{repo}/releases?per_page=100");
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -94,9 +94,26 @@ internal sealed class UpdateManager
         }
         var text = await ReadLimitedStringAsync(res, 2 * 1024 * 1024, ct);
         var offer = AgentUpdates.PickLatest(text, _current, repo);
-        SaveState(new UpdateState { LastCheck = DateTimeOffset.UtcNow, Offer = UpdateState.From(offer) });
+        var st = LoadState();
+        st.LastCheck = DateTimeOffset.UtcNow; st.Offer = UpdateState.From(offer);
+        SaveState(st);
         _log.Info(offer is null ? "Обновлений нет" : $"Доступно обновление {offer.Version}");
         return offer;
+    }
+
+    /// <summary>Забыть найденное обновление: следующая проверка предложит его снова (повтор после неудачной установки).</summary>
+    public void ForgetPending() => Pending = null;
+    public void SetPending(UpdateOffer o) => Pending = o;
+
+    /// <summary>Версия, до которой агент только что обновился (установщик запускали мы). Один раз: запись сбрасывается.</summary>
+    public string? TakeInstalledNotice()
+    {
+        var st = LoadState();
+        if (string.IsNullOrEmpty(st.Installing)) return null;
+        var v = AgentUpdates.ParseVersion(st.Installing);
+        st.Installing = null;
+        SaveState(st);
+        return v is not null && v == _current ? _current.ToString() : null;
     }
 
     /// <summary>Скачать, сверить SHA-256 и запустить установщик. true — установщик запущен.</summary>
@@ -130,8 +147,12 @@ internal sealed class UpdateManager
                 if (actual != expected) { _log.Warn("Обновление отклонено: SHA-256 не совпал"); return false; }
 
                 // 3. Запускаем, пока файл удерживается открытым.
+                var st = LoadState();
+                st.Installing = offer.Version.ToString();
+                SaveState(st);
                 var psi = new ProcessStartInfo(file) { UseShellExecute = false };
-                psi.ArgumentList.Add("/SILENT");
+                psi.ArgumentList.Add("/VERYSILENT");
+                psi.ArgumentList.Add("/SUPPRESSMSGBOXES");
                 psi.ArgumentList.Add("/NORESTART");
                 Process.Start(psi);
                 _log.Info($"Запущен установщик {offer.Version}");
