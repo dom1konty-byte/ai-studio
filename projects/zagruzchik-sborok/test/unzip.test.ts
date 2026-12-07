@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { NotFoundError, TooBigError } from "../src/errors.js";
+import { ArchiveTooBigError, NotFoundError, TooBigError } from "../src/errors.js";
 import { extractBuild, safeName } from "../src/unzip.js";
 import { bytes, zip } from "./helpers.js";
 
@@ -62,6 +62,6 @@ describe("распаковка", () => {
 
   it("общий распакованный размер ограничен", async () => {
     const z = zip({ "a.apk": bytes(600), "junk.bin": bytes(600) });
-    await expect(extractBuild(z, ".apk", URL_, { maxTotalBytes: 1000 })).rejects.toBeInstanceOf(TooBigError);
+    await expect(extractBuild(z, ".apk", URL_, { maxTotalBytes: 1000 })).rejects.toBeInstanceOf(ArchiveTooBigError);
   });
 });

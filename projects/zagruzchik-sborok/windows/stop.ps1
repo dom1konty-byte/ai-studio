@@ -5,7 +5,8 @@ New-Item -ItemType File -Force -Path (Join-Path $PSScriptRoot "stop.flag") | Out
 $pidFile = Join-Path $proj "bot.pid"
 if (Test-Path $pidFile) {
   $botPid = [int](Get-Content $pidFile)
-  Stop-Process -Id $botPid -Force -ErrorAction SilentlyContinue
+  $p = Get-Process -Id $botPid -ErrorAction SilentlyContinue
+  if ($p -and $p.ProcessName -eq "node") { Stop-Process -Id $botPid -Force -ErrorAction SilentlyContinue }
   Remove-Item $pidFile -ErrorAction SilentlyContinue
 }
 if (-not $Quiet) { Write-Host "Бот остановлен." }

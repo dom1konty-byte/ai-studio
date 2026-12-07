@@ -31,3 +31,19 @@ export class TooBigError extends Error {
     this.name = "TooBigError";
   }
 }
+
+/** Архив распаковывается в слишком большой объём (защита от zip-бомбы). */
+export class ArchiveTooBigError extends TooBigError {
+  constructor(size: number, url = "") {
+    super(size, url);
+    this.name = "ArchiveTooBigError";
+  }
+}
+
+/** GitHub временно ограничил число запросов. */
+export class RateLimitError extends Error {
+  constructor() {
+    super("GitHub ограничил запросы");
+    this.name = "RateLimitError";
+  }
+}

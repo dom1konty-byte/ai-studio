@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { errText } from "./redact.js";
 
 export interface Source {
   name: string;
@@ -70,4 +72,15 @@ export function loadConfig(path = configPath()): Config {
 
 export function saveConfig(cfg: Config, path = configPath()): void {
   writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
+  restrictWindowsAcl(path);
+}
+
+/** Windows: mode 0o600 не работает — оставляем доступ к файлу только текущему пользователю. */
+export function restrictWindowsAcl(path: string): void {
+  if (process.platform !== "win32") return;
+  const user = process.env.USERNAME;
+  if (!user) return;
+  execFile("icacls", [path, "/inheritance:r", "/grant:r", `${user}:F`], (err) => {
+    if (err) console.error(new Date().toISOString(), "icacls:", errText(err));
+  });
 }

@@ -12,8 +12,8 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 }
 
 Write-Host "Ставлю пакеты (1–2 минуты)..."
-npm install --no-audit --no-fund
-if ($LASTEXITCODE -ne 0) { throw "npm install не удался" }
+npm ci --no-audit --no-fund
+if ($LASTEXITCODE -ne 0) { throw "npm ci не удался" }
 
 if (-not (Test-Path (Join-Path $proj "config.json"))) {
   npm run setup

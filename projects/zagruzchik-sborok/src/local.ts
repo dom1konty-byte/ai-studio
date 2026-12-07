@@ -7,7 +7,13 @@ import { existsSync, writeFileSync } from "node:fs";
 import { COMMANDS, createBot } from "./bot.js";
 import { ConfigError, configPath, loadConfig, type Config } from "./config.js";
 import { errText, registerSecrets } from "./redact.js";
+import { cleanTmp, trimLog } from "./housekeeping.js";
 import { runWizard } from "./wizard.js";
+
+// Журнал и ошибки: любой неперехваченный отказ — в лог, с вычисткой секретов.
+process.on("unhandledRejection", (e) => console.error(new Date().toISOString(), "unhandledRejection:", errText(e)));
+cleanTmp();
+trimLog("bot.log");
 
 const setupOnly = process.argv.includes("--setup");
 const path = configPath();

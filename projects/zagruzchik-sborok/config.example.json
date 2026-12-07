@@ -7,6 +7,7 @@
       "kind": "studio",
       "owner": "my-account",
       "repo": "ai-studio",
+      "_note": "у kind=studio поле branch игнорируется: ветка = имя проекта, main — через /get проект main",
       "token": "github_pat_FAKE_EXAMPLE_0000"
     },
     {

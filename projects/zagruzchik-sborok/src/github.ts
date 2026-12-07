@@ -1,5 +1,5 @@
 import type { Source } from "./config.js";
-import { AuthError, NetworkError, NotFoundError, TooBigError } from "./errors.js";
+import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "./errors.js";
 import { extractBuild, TG_LIMIT, type Extracted } from "./unzip.js";
 
 export type Platform = "apk" | "ipa";
@@ -144,6 +144,7 @@ export class GitHubBuilds implements BuildService {
           ...(manual ? { redirect: "manual" as const } : {}),
         });
         if (res.status < 500) return res;
+        await res.body?.cancel().catch(() => {});
         last = res;
       } catch {
         last = undefined;
@@ -155,12 +156,20 @@ export class GitHubBuilds implements BuildService {
 
   private async json(url: string, src: Source): Promise<Json> {
     const res = await this.send(url, src.token);
+    this.checkRateLimit(res);
     if (res.status === 401 || res.status === 403 || res.status === 404) throw new AuthError(res.status, src.name);
     if (!res.ok) throw new NetworkError(`GitHub ответил ${res.status}`);
     try {
       return (await res.json()) as Json;
     } catch {
       throw new NetworkError("GitHub прислал непонятный ответ");
+    }
+  }
+
+  private checkRateLimit(res: Response) {
+    if (res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0")) {
+      res.body?.cancel().catch(() => {});
+      throw new RateLimitError();
     }
   }
 
@@ -181,7 +190,8 @@ export class GitHubBuilds implements BuildService {
   }
 
   async find(src: Source, project: string, platforms: Platform[], branch?: string): Promise<FindResult> {
-    let br = branch ?? src.branch;
+    let br = branch ?? (src.kind === "studio" ? undefined : src.branch);
+    // studio: ветка всегда <slug> (поле branch игнорируется); `main` — через /get … main.
     if (!br) br = src.kind === "studio" ? project : (await this.checkAccess(src)).defaultBranch;
     const q = `branch=${encodeURIComponent(br)}&status=success&per_page=${MAX_RUNS}`;
     const runsUrl =
@@ -209,6 +219,34 @@ export class GitHubBuilds implements BuildService {
   }
 
   async download(b: Build): Promise<Extracted> {
+    try {
+      return await this.downloadOne(b);
+    } catch (e) {
+      if (!(e instanceof NotFoundError) || b.source.kind !== "repo") throw e;
+      // repo: в артефакте нет нужного файла — пробуем следующие успешные run (всего не больше MAX_RUNS).
+      const src = b.source;
+      const q = `branch=${encodeURIComponent(b.branch)}&status=success&per_page=${MAX_RUNS}`;
+      const runs = parseRuns(await this.json(`${this.repoUrl(src)}/actions/runs?${q}`, src)).slice(0, MAX_RUNS);
+      const idx = runs.findIndex((r) => r.runNumber === b.runNumber);
+      let err: unknown = e;
+      for (const run of runs.slice(idx + 1)) {
+        const arts = parseArtifacts(await this.json(`${this.repoUrl(src)}/actions/runs/${run.id}/artifacts?per_page=100`, src));
+        const a = pickArtifact("repo", b.project, b.platform, arts);
+        if (!a) continue;
+        try {
+          return await this.downloadOne({
+            ...b, sha: run.headSha, runNumber: run.runNumber, runUrl: run.htmlUrl, createdAt: run.createdAt, artifact: a,
+          });
+        } catch (e2) {
+          if (!(e2 instanceof NotFoundError)) throw e2;
+          err = e2;
+        }
+      }
+      throw err;
+    }
+  }
+
+  private async downloadOne(b: Build): Promise<Extracted> {
     const src = b.source;
     const actions = actionsUrl(src);
     if (b.artifact.size > ZIP_LIMIT) throw new TooBigError(b.artifact.size, b.runUrl);
@@ -216,24 +254,69 @@ export class GitHubBuilds implements BuildService {
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
       if (!loc) throw new NetworkError("GitHub не дал ссылку на файл");
+      if (!isAllowedRedirect(loc)) throw new NetworkError("GitHub дал подозрительную ссылку на файл");
       res = await this.send(loc, null, 300_000); // хранилище: БЕЗ Authorization
     }
+    this.checkRateLimit(res);
     if (res.status === 410) throw new NotFoundError(actions);
     if (res.status === 401 || res.status === 403 || res.status === 404) throw new AuthError(res.status, src.name);
     if (!res.ok) throw new NetworkError(`GitHub ответил ${res.status}`);
-    let zip: Uint8Array;
-    try {
-      zip = new Uint8Array(await res.arrayBuffer());
-    } catch {
-      throw new NetworkError("Загрузка прервалась");
+    const declared = Number(res.headers.get("content-length") ?? 0);
+    if (declared > ZIP_LIMIT) {
+      await res.body?.cancel().catch(() => {});
+      throw new TooBigError(declared, b.runUrl);
     }
+    const zip = await readLimited(res, b.runUrl);
     try {
       return await extractBuild(zip, b.platform === "apk" ? ".apk" : ".ipa", actions);
     } catch (e) {
+      if (e instanceof ArchiveTooBigError) throw new ArchiveTooBigError(e.size, b.runUrl);
       if (e instanceof TooBigError) throw new TooBigError(e.size, b.runUrl);
       throw e;
     }
   }
+}
+
+const REDIRECT_HOSTS = [".githubusercontent.com", ".blob.core.windows.net", ".github.com"];
+
+/** Редирект на скачивание: только https и хосты GitHub / его хранилища. */
+export function isAllowedRedirect(loc: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(loc);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:") return false;
+  const h = u.hostname.toLowerCase();
+  return h === "github.com" || REDIRECT_HOSTS.some((s) => h.endsWith(s));
+}
+
+/** Читает тело, прерываясь при превышении лимита zip. */
+async function readLimited(res: Response, runUrl: string): Promise<Uint8Array> {
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > ZIP_LIMIT) {
+        await reader.cancel().catch(() => {});
+        throw new TooBigError(total, runUrl);
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    if (e instanceof TooBigError) throw e;
+    throw new NetworkError("Загрузка прервалась");
+  }
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
 }
 
 export { TG_LIMIT };

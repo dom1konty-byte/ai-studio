@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AuthError, NetworkError, NotFoundError, TooBigError } from "../src/errors.js";
-import { actionsUrl, GitHubBuilds, parseArtifacts, parseWorkflows, pickArtifact } from "../src/github.js";
+import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "../src/errors.js";
+import { actionsUrl, GitHubBuilds, isAllowedRedirect, parseArtifacts, parseWorkflows, pickArtifact } from "../src/github.js";
 import { bytes, fixture, jsonRes, repoSrc, studioSrc, zip } from "./helpers.js";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
@@ -140,15 +140,15 @@ describe("скачивание", () => {
     const z = zip({ "app/app-release.apk": bytes(2048) });
     const routes: Record<string, Handler | unknown> = {
       ...studioRoutes(),
-      "/artifacts/11/zip": () => new Response(null, { status: 302, headers: { location: "https://storage.example/blob?sig=1" } }),
-      "storage.example": () => new Response(z, { status: 200 }),
+      "/artifacts/11/zip": () => new Response(null, { status: 302, headers: { location: "https://productionresultssa1.blob.core.windows.net/blob?sig=1" } }),
+      "blob.core.windows.net": () => new Response(z, { status: 200 }),
     };
     const { f, calls } = mockFetch(routes);
     const file = await client(f).download(await build(f));
     expect(file.name).toBe("app-release.apk");
     expect(file.size).toBe(2048);
     const first = calls.find((c) => c.url.includes("/artifacts/11/zip"))!;
-    const second = calls.find((c) => c.url.includes("storage.example"))!;
+    const second = calls.find((c) => c.url.includes("blob.core.windows.net"))!;
     expect((first.init!.headers as any).Authorization).toContain("Bearer");
     expect((second.init!.headers as any).Authorization).toBeUndefined();
     await file.dispose();
@@ -193,5 +193,110 @@ describe("скачивание", () => {
     const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response("no", { status: 403 }) };
     const { f } = mockFetch(routes);
     await expect(client(f).download(await build(f))).rejects.toBeInstanceOf(AuthError);
+  });
+
+  it("редирект на чужой хост или http → NetworkError, запрос туда не уходит", async () => {
+    for (const loc of ["https://evil.example/blob", "http://objects.githubusercontent.com/x", "https://githubusercontent.com.evil.io/x"]) {
+      const routes: Record<string, Handler | unknown> = {
+        ...studioRoutes(),
+        "/artifacts/11/zip": () => new Response(null, { status: 302, headers: { location: loc } }),
+      };
+      const { f, calls } = mockFetch(routes);
+      await expect(client(f).download(await build(f))).rejects.toBeInstanceOf(NetworkError);
+      expect(calls.some((c) => c.url === loc)).toBe(false);
+    }
+    expect(isAllowedRedirect("https://objects.githubusercontent.com/x")).toBe(true);
+    expect(isAllowedRedirect("https://x.blob.core.windows.net/y")).toBe(true);
+    expect(isAllowedRedirect("https://github.com/y")).toBe(true);
+    expect(isAllowedRedirect("https://pipelines.actions.github.com/y")).toBe(true);
+  });
+
+  it("content-length больше лимита zip → TooBig со ссылкой на run", async () => {
+    const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response("x", { headers: { "content-length": String(70 * 1024 * 1024) } }) };
+    const { f } = mockFetch(routes);
+    const err = await client(f).download(await build(f)).catch((e) => e);
+    expect(err).toBeInstanceOf(TooBigError);
+    expect(err.url).toBe("https://github.com/me/studio/actions/runs/100");
+  });
+
+  it("фактический размер тела больше лимита zip (без content-length) → TooBig", async () => {
+    const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response(new Uint8Array(61 * 1024 * 1024)) };
+    const { f } = mockFetch(routes);
+    const err = await client(f).download(await build(f)).catch((e) => e);
+    expect(err).toBeInstanceOf(TooBigError);
+    expect(err.url).toBe("https://github.com/me/studio/actions/runs/100");
+  });
+});
+
+describe("лимиты GitHub и повторы", () => {
+  it("429 → RateLimitError", async () => {
+    const { f } = mockFetch({ "/actions/workflows": () => jsonRes({}, 429) });
+    await expect(client(f).listProjects(studioSrc)).rejects.toBeInstanceOf(RateLimitError);
+  });
+
+  it("403 с x-ratelimit-remaining: 0 → RateLimitError, обычный 403 → AuthError", async () => {
+    const limited = () => new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0" } });
+    await expect(client(mockFetch({ "/actions/workflows": limited }).f).listProjects(studioSrc)).rejects.toBeInstanceOf(RateLimitError);
+    const plain = () => new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "55" } });
+    await expect(client(mockFetch({ "/actions/workflows": plain }).f).listProjects(studioSrc)).rejects.toBeInstanceOf(AuthError);
+  });
+
+  it("5xx: тело закрывается перед повтором", async () => {
+    let cancelled = 0;
+    let n = 0;
+    const f = (async () => {
+      if (n++ === 0) {
+        const r = new Response("err", { status: 502 });
+        const orig = r.body!.cancel.bind(r.body);
+        Object.defineProperty(r, "body", { value: { cancel: () => { cancelled++; return orig(); } } });
+        return r;
+      }
+      return jsonRes(fixture("workflows.json"));
+    }) as unknown as typeof fetch;
+    expect(await client(f).listProjects(studioSrc)).toContain("pk-panel");
+    expect(cancelled).toBe(1);
+  });
+
+  it("studio: поле branch источника игнорируется", async () => {
+    const { f, calls } = mockFetch(studioRoutes());
+    const r = await client(f).find({ ...studioSrc, branch: "main" }, "pk-panel", ["apk"]);
+    expect(r.branch).toBe("pk-panel");
+    expect(calls.some((c) => c.url.includes("branch=pk-panel"))).toBe(true);
+  });
+
+  it("repo: в артефакте нет apk → берёт следующий успешный run", async () => {
+    const arts = (id: number) => ({ artifacts: [{ id, name: "game-android", expired: false, size_in_bytes: 100, archive_download_url: `https://api.github.com/repos/me/game/actions/artifacts/${id}/zip` }] });
+    const { f, calls } = mockFetch({
+      "/actions/runs?": fixture("runs.json"),
+      "/runs/300/artifacts": arts(1),
+      "/runs/200/artifacts": arts(2),
+      "/runs/100/artifacts": arts(3),
+      "/artifacts/1/zip": () => new Response(zip({ "readme.txt": bytes(3) })),
+      "/artifacts/2/zip": () => new Response(zip({ "readme.txt": bytes(3) })),
+      "/artifacts/3/zip": () => new Response(zip({ "a/app.apk": bytes(500) })),
+    });
+    const c = client(f);
+    const b = (await c.find(repoSrc, "game", ["apk"])).builds.apk!;
+    expect(b.runNumber).toBe(30);
+    const file = await c.download(b);
+    expect(file.name).toBe("app.apk");
+    expect(calls.filter((x) => x.url.includes("/zip")).length).toBe(3);
+    await file.dispose();
+  });
+
+  it("repo: нигде нет apk → NotFound", async () => {
+    const arts = (id: number) => ({ artifacts: [{ id, name: "game-android", expired: false, size_in_bytes: 100, archive_download_url: `https://api.github.com/x/artifacts/${id}/zip` }] });
+    const { f } = mockFetch({
+      "/actions/runs?": fixture("runs.json"),
+      "/runs/300/artifacts": arts(1), "/runs/200/artifacts": arts(2), "/runs/100/artifacts": arts(3),
+      "/zip": () => new Response(zip({ "readme.txt": bytes(3) })),
+    });
+    const c = client(f);
+    const b = (await c.find(repoSrc, "game", ["apk"])).builds.apk!;
+    await expect(c.download(b)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("архив с огромной распаковкой → ArchiveTooBigError", () => {
+    expect(new ArchiveTooBigError(1)).toBeInstanceOf(TooBigError);
   });
 });

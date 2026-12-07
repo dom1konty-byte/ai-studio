@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { Update } from "grammy/types";
-import { createBot, fmtAge, fmtSize, levenshtein, parseGetArgs, similar } from "../src/bot.js";
-import { AuthError, NetworkError, NotFoundError, TooBigError } from "../src/errors.js";
+import { createBot, fmtAge, fmtDate, fmtSize, levenshtein, parseGetArgs, pool, similar } from "../src/bot.js";
+import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "../src/errors.js";
 import type { Build, BuildService, FindResult, Platform } from "../src/github.js";
 import type { Source } from "../src/config.js";
 import { config, repoSrc, studioSrc } from "./helpers.js";
@@ -84,6 +84,62 @@ describe("доступ", () => {
     await bot.handleUpdate(press("g:0:pk-panel:a", stranger));
     expect(calls).toEqual([]);
     expect(log.find).toEqual([]);
+  });
+});
+
+describe("личный чат, даты, пул, ошибки", () => {
+  it("владелец в группе: тишина (сообщение и кнопка)", async () => {
+    const { bot, calls, log } = setup();
+    const group = { id: -100, type: "group" as const, title: "Г" };
+    await bot.handleUpdate({ update_id: uid++, message: { message_id: 1, date: 0, chat: group, from: owner, text: "/list", entities: [{ type: "bot_command", offset: 0, length: 5 }] } });
+    await bot.handleUpdate({ update_id: uid++, callback_query: { id: "c", from: owner, chat_instance: "x", data: "g:0:pk-panel:a", message: { message_id: 5, date: 0, chat: group, text: "x" } } });
+    await bot.handleUpdate({ update_id: uid++, callback_query: { id: "c", from: owner, chat_instance: "x", data: "g:0:pk-panel:a" } });
+    expect(calls).toEqual([]);
+    expect(log.find).toEqual([]);
+  });
+
+  it("пустая и невалидная дата → «—»", () => {
+    expect(fmtAge("")).toBe("—");
+    expect(fmtAge("не дата")).toBe("—");
+    expect(fmtDate("")).toBe("—");
+    expect(fmtDate("abc")).toBe("—");
+  });
+
+  it("пул: не больше 3 одновременно", async () => {
+    const run = pool(3);
+    let active = 0, max = 0;
+    await Promise.all(Array.from({ length: 10 }, () => run(async () => {
+      max = Math.max(max, ++active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+    })));
+    expect(max).toBe(3);
+  });
+
+  it("/list: find идёт не более чем по 3 параллельно", async () => {
+    let active = 0, max = 0;
+    const { bot } = setup({
+      async listProjects() { return Array.from({ length: 8 }, (_, i) => `p${i}`); },
+      async find(src, project, platforms): Promise<FindResult> {
+        max = Math.max(max, ++active);
+        await new Promise((r) => setTimeout(r, 5));
+        active--;
+        return { branch: "b", builds: { apk: mkBuild(src, project, platforms[0], "b") } };
+      },
+    });
+    await bot.handleUpdate(message("/list"));
+    expect(max).toBeLessThanOrEqual(3);
+    expect(max).toBeGreaterThan(0);
+  });
+
+  it("RateLimit и слишком большой архив — свои тексты", async () => {
+    const a = setup({ async find() { throw new RateLimitError(); } });
+    await a.bot.handleUpdate(message("/get pk-panel"));
+    expect(a.last().text).toBe("⏳ GitHub временно ограничил запросы. Попробуй через несколько минут.");
+    const b = setup({ async download() { throw new ArchiveTooBigError(600e6, "https://github.com/x/runs/1"); } });
+    await b.bot.handleUpdate(message("/get pk-panel"));
+    expect(b.last().text).toContain("Архив слишком большой");
+    expect(b.last().text).not.toContain("Файл");
   });
 });
 

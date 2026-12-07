@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
-import { NotFoundError, TooBigError } from "./errors.js";
+import { ArchiveTooBigError, NotFoundError, TooBigError } from "./errors.js";
 
 export const TG_LIMIT = 50 * 1024 * 1024;
 export const MAX_TOTAL = 500 * 1024 * 1024;
@@ -56,7 +56,7 @@ export async function extractBuild(
   } catch {
     throw new NotFoundError(actionsUrl, "Архив артефакта повреждён");
   }
-  if (total > maxTotal) throw new TooBigError(total);
+  if (total > maxTotal) throw new ArchiveTooBigError(total);
   if (!candidates.length) throw new NotFoundError(actionsUrl, `В артефакте нет ${ext}`);
   const best = candidates.reduce((a, b) => (b.size > a.size ? b : a));
   if (best.size > maxFile) throw new TooBigError(best.size);

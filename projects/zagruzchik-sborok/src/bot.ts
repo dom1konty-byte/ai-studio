@@ -1,6 +1,6 @@
 import { Bot, type BotConfig, type Context, InlineKeyboard, InputFile } from "grammy";
 import type { Config, Source } from "./config.js";
-import { AuthError, NetworkError, NotFoundError, TooBigError } from "./errors.js";
+import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "./errors.js";
 import {
   actionsUrl, GitHubBuilds, type Build, type BuildService, type Platform,
 } from "./github.js";
@@ -27,6 +27,7 @@ export function fmtSize(bytes: number): string {
 }
 
 export function fmtAge(iso: string, now = new Date()): string {
+  if (!iso || Number.isNaN(new Date(iso).getTime())) return "—";
   const min = Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 60000));
   if (min < 1) return "только что";
   if (min < 60) return `${min} мин назад`;
@@ -36,6 +37,7 @@ export function fmtAge(iso: string, now = new Date()): string {
 
 export function fmtDate(iso: string): string {
   const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "—";
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
@@ -76,6 +78,23 @@ const HELP = `📦 <b>Загрузчик сборок</b>
 
 const UNKNOWN = "Не понял. Доступно: /list, /get, /sources, /help";
 
+/** Простой пул: не больше n задач одновременно. */
+export function pool(n: number) {
+  let active = 0;
+  const queue: (() => void)[] = [];
+  const next = () => {
+    if (active < n && queue.length) {
+      active++;
+      queue.shift()!();
+    }
+  };
+  return <T>(task: () => Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      queue.push(() => task().then(resolve, reject).finally(() => { active--; next(); }));
+      next();
+    });
+}
+
 // ---------- разбор /get ----------
 
 interface Entry { src: Source; srcIdx: number; project: string }
@@ -105,7 +124,15 @@ export function createBot(config: Config, deps: BotDeps = {}) {
   const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
 
   // Чужим — тишина (и сообщения, и кнопки).
-  bot.use((ctx, next) => (ctx.from?.id === config.ownerId ? next() : undefined));
+  // Только владелец и только личный чат (в группе — тоже тишина).
+  bot.use((ctx, next) => {
+    if (ctx.from?.id !== config.ownerId) return;
+    const type = ctx.callbackQuery ? ctx.callbackQuery.message?.chat.type : ctx.chat?.type;
+    return type === "private" ? next() : undefined;
+  });
+
+  // Не больше 3 запросов к GitHub одновременно (/list).
+  const limit = pool(3);
 
   const listAll = async (): Promise<{ entries: Entry[]; error?: unknown }> => {
     const entries: Entry[] = [];
@@ -125,6 +152,13 @@ export function createBot(config: Config, deps: BotDeps = {}) {
 
   const errorReply = (e: unknown, ctx: { src?: Source; project?: string; branch?: string; platform?: Platform }) => {
     const kb = new InlineKeyboard();
+    if (e instanceof ArchiveTooBigError) {
+      kb.url("🔗 Страница сборки", e.url || (ctx.src ? actionsUrl(ctx.src) : "https://github.com"));
+      return { text: "📦 Архив слишком большой, распаковывать не буду. Скачай со страницы сборки.", kb };
+    }
+    if (e instanceof RateLimitError) {
+      return { text: "⏳ GitHub временно ограничил запросы. Попробуй через несколько минут.", kb: undefined };
+    }
     if (e instanceof TooBigError) {
       kb.url("🔗 Страница сборки", e.url || (ctx.src ? actionsUrl(ctx.src) : "https://github.com"));
       return { text: `📦 Файл ${fmtSize(e.size)} — больше лимита Telegram (50 МБ). Скачай со страницы сборки.`, kb };
@@ -193,7 +227,7 @@ export function createBot(config: Config, deps: BotDeps = {}) {
     const lines = config.sources.map(
       (s, i) =>
         `${i + 1}. <b>${esc(s.name)}</b> — ${s.kind === "studio" ? "студия, много проектов" : "один проект"}\n` +
-        `   <code>${esc(s.owner)}/${esc(s.repo)}</code>, ветка: ${s.branch ? esc(s.branch) : "по умолчанию"}\n` +
+        `   <code>${esc(s.owner)}/${esc(s.repo)}</code>, ветка: ${s.kind === "studio" ? "ветка проекта" : s.branch ? esc(s.branch) : "по умолчанию"}\n` +
         `   токен: <code>${esc(maskToken(s.token))}</code>`,
     );
     return ctx.reply(`🔗 <b>Источники</b>\n${lines.join("\n")}`, html);
@@ -219,7 +253,7 @@ export function createBot(config: Config, deps: BotDeps = {}) {
           const rows = await Promise.all(
             projects.map(async (project) => {
               try {
-                const r = await builds.find(src, project, ["apk", "ipa"]);
+                const r = await limit(() => builds.find(src, project, ["apk", "ipa"]));
                 return { project, apk: r.builds.apk, ipa: r.builds.ipa };
               } catch (e) {
                 return { project, error: e };
