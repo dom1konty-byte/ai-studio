@@ -16,6 +16,10 @@ export interface Config {
   botToken: string;
   ownerId: number;
   sources: Source[];
+  /** Большие файлы (MTProto): с https://my.telegram.org. apiHash и mtprotoSession — секреты. */
+  apiId?: number;
+  apiHash?: string;
+  mtprotoSession?: string;
 }
 
 export class ConfigError extends Error {}
@@ -52,7 +56,31 @@ export function validateConfig(raw: unknown): Config {
     const branch = str(x.branch);
     return { name, kind: x.kind, owner, repo, token, ...(branch ? { branch } : {}) };
   });
-  return { botToken, ownerId, sources };
+  const apiIdRaw = o.apiId === undefined || o.apiId === null || o.apiId === "" ? 0 : Number(o.apiId);
+  if (apiIdRaw !== 0 && (!Number.isInteger(apiIdRaw) || apiIdRaw <= 0)) throw new ConfigError("config.json: apiId должен быть числом");
+  const apiHash = str(o.apiHash);
+  const mtprotoSession = str(o.mtprotoSession);
+  return {
+    botToken, ownerId, sources,
+    ...(apiIdRaw ? { apiId: apiIdRaw } : {}),
+    ...(apiHash ? { apiHash } : {}),
+    ...(mtprotoSession ? { mtprotoSession } : {}),
+  };
+}
+
+export const isApiId = (s: string) => /^\d{3,12}$/.test(s.trim());
+export const isApiHash = (s: string) => /^[0-9a-fA-F]{32}$/.test(s.trim());
+
+/** Дописать поля в существующий config.json, не трогая остальное. */
+export function patchConfig(patch: Record<string, unknown>, path = configPath()): void {
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, ""));
+  } catch {
+    throw new ConfigError(`Нет файла ${path} или он повреждён`);
+  }
+  writeFileSync(path, JSON.stringify({ ...raw, ...patch }, null, 2) + "\n", { mode: 0o600 });
+  restrictWindowsAcl(path);
 }
 
 export function loadConfig(path = configPath()): Config {

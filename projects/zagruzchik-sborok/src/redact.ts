@@ -15,6 +15,8 @@ const patterns = [
   /github_pat_[A-Za-z0-9_]+/g,
   /gh[pousr]_[A-Za-z0-9]{20,}/g,
   /\b\d{6,}:[A-Za-z0-9_-]{20,}/g, // токен Telegram-бота
+  /\b[0-9a-f]{32}\b/g, // api_hash с my.telegram.org
+  /\b1[A-Za-z0-9+/=]{200,}/g, // StringSession GramJS
 ];
 
 export function redact(text: string, extra: string[] = []): string {

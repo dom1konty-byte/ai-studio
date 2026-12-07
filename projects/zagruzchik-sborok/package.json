@@ -5,15 +5,20 @@
   "scripts": {
     "start": "tsx src/local.ts",
     "setup": "tsx src/local.ts --setup",
+    "big-files": "tsx src/local.ts --big-files",
     "check": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "big-integer": "^1.6.52",
     "fflate": "^0.8.2",
-    "grammy": "^1.48.0"
+    "grammy": "^1.48.0",
+    "telegram": "^2.26.22",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/yauzl": "^3.4.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

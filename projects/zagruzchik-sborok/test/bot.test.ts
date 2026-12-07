@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { Update } from "grammy/types";
-import { createBot, fmtAge, fmtDate, fmtSize, levenshtein, parseGetArgs, pool, similar } from "../src/bot.js";
+import { type BotDeps, createBot, fmtAge, fmtDate, fmtSize, levenshtein, parseGetArgs, pool, similar } from "../src/bot.js";
 import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "../src/errors.js";
 import type { Build, BuildService, FindResult, Platform } from "../src/github.js";
 import type { Source } from "../src/config.js";
@@ -48,9 +48,9 @@ function fakeBuilds(over: Partial<BuildService> = {}) {
   return { svc, log };
 }
 
-function setup(over: Partial<BuildService> = {}, cfg = config) {
+function setup(over: Partial<BuildService> = {}, cfg = config, extra: Partial<BotDeps> = {}) {
   const { svc, log } = fakeBuilds(over);
-  const bot = createBot(cfg, { builds: svc, botInfo: botInfo as never });
+  const bot = createBot(cfg, { builds: svc, botInfo: botInfo as never, ...extra });
   const calls: { method: string; payload: any }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload });
@@ -193,7 +193,7 @@ describe("команды", () => {
 
     const none = setup({ find: async (_s, _p, _pl, _b) => ({ branch: "x", builds: {} }) });
     await none.bot.handleUpdate(message("/list"));
-    expect(none.last().text).toContain("APK — · IPA — · сборок нет");
+    expect(none.last().text).toBe("📂 <b>studio</b>\n<i>Ещё 2 без сборок</i>\n\n📂 <b>game</b>\n<i>Ещё 1 без сборок</i>");
     expect(none.last().reply_markup).toBeUndefined();
 
     const bad = setup({ listProjects: async (s) => { if (s.kind === "studio") throw new AuthError(401, s.name); return [s.name]; } });
@@ -286,7 +286,7 @@ describe("/get", () => {
   it(">50 МБ: ссылка на страницу сборки", async () => {
     const { bot, last } = setup({ download: async () => { throw new TooBigError(60 * 1048576, "https://github.com/me/studio/actions/runs/7"); } });
     await bot.handleUpdate(message("/get pk-panel"));
-    expect(last().text).toBe("📦 Файл 60,0 МБ — больше лимита Telegram (50 МБ). Скачай со страницы сборки.");
+    expect(last().text).toBe("📦 Файл 60,0 МБ — больше лимита Telegram (50 МБ). Скачай со страницы сборки.\nЧтобы получать файлы до 1 ГБ — запусти windows\\big-files.cmd");
     expect(last().reply_markup.inline_keyboard[0][0]).toMatchObject({ text: "🔗 Страница сборки", url: "https://github.com/me/studio/actions/runs/7" });
   });
 
@@ -354,5 +354,103 @@ describe("вспомогательное", () => {
     expect(fmtAge("2026-05-16T11:55:00Z", now)).toBe("5 мин назад");
     expect(fmtAge("2026-05-16T10:00:00Z", now)).toBe("2 ч назад");
     expect(fmtAge("2026-05-13T12:00:00Z", now)).toBe("3 дн назад");
+  });
+});
+
+describe("/list: проекты без сборок скрыты", () => {
+  const onlyChistka = (): Partial<BuildService> => ({
+    async find(src, project, platforms): Promise<FindResult> {
+      const builds: FindResult["builds"] = {};
+      if (project === "chistka-pk" && platforms.includes("apk")) builds.apk = mkBuild(src, project, "apk", project);
+      return { branch: project, builds };
+    },
+  });
+  it("без сборок не показываем, в конце «Ещё N без сборок»", async () => {
+    const { bot, last } = setup(onlyChistka());
+    await bot.handleUpdate(message("/list"));
+    const t = last().text as string;
+    expect(t).toContain("chistka-pk");
+    expect(t).not.toContain("pk-panel");
+    expect(t).toContain("📂 <b>studio</b>\n• <b>chistka-pk</b>");
+    expect(t).toContain("<i>Ещё 1 без сборок</i>");
+    expect(last().reply_markup.inline_keyboard.flat()).toHaveLength(1);
+  });
+  it("N=0 — строки нет; источник совсем пустой — «Сборок нет»", async () => {
+    const full = setup();
+    await full.bot.handleUpdate(message("/list"));
+    expect(full.last().text).not.toContain("Ещё");
+    const emptySrc = setup({ listProjects: async (s) => (s.kind === "repo" ? [] : ["pk-panel"]) });
+    await emptySrc.bot.handleUpdate(message("/list"));
+    expect(emptySrc.last().text).toContain("📂 <b>game</b>\n<i>Сборок нет</i>");
+  });
+});
+
+describe("большие файлы", () => {
+  const MB = 1048576;
+  const withBig = (size: number, over: Partial<BuildService> = {}) => ({
+    async download(b: Build) {
+      const dir = mkdtempSync(join(tmpdir(), "zs-test-"));
+      const path = join(dir, "big.apk");
+      writeFileSync(path, "x");
+      return { path, name: "big.apk", size, dispose: async () => {} };
+    },
+    ...over,
+  });
+  const bigCfg = { ...config, apiId: 12345, apiHash: "0123456789abcdef0123456789abcdef" };
+  const hint = "Чтобы получать файлы до 1 ГБ — запусти windows\\big-files.cmd";
+
+  it("≤50 МБ → grammY, MTProto не трогаем", async () => {
+    const sent: unknown[] = [];
+    const { bot, calls } = setup(withBig(49 * MB), bigCfg, { bigSender: async (...a) => { sent.push(a); } });
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(calls.some((c) => c.method === "sendDocument")).toBe(true);
+    expect(sent).toHaveLength(0);
+  });
+
+  it(">50 МБ с apiId → через MTProto, подпись HTML, получатель — владелец", async () => {
+    const sent: any[] = [];
+    const { bot, calls, texts } = setup(withBig(52.9 * MB), bigCfg, { bigSender: async (...a) => { sent.push(a); } });
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(calls.some((c) => c.method === "sendDocument")).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(sent[0][1]).toContain("📱 <b>pk-panel</b>");
+    expect(sent[0][1]).toContain("Размер: 52,9 МБ");
+    expect(sent[0][2]).toBe(42);
+    expect(texts()).toContain("⏳ Отправляю большой файл 52,9 МБ…");
+    expect(calls.some((c) => c.method === "deleteMessage")).toBe(true);
+  });
+
+  it("ошибка MTProto → ссылка на страницу сборки, бот жив, секрета нет", async () => {
+    const { bot, last } = setup(withBig(60 * MB), bigCfg, { bigSender: async () => { throw new Error("boom 0123456789abcdef0123456789abcdef"); } });
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(last().text).toBe("😕 Не удалось отправить большой файл. Скачай со страницы сборки.");
+    expect(last().reply_markup.inline_keyboard[0][0]).toMatchObject({ text: "🔗 Страница сборки", url: "https://github.com/me/studio/actions/runs/7" });
+  });
+
+  it(">50 МБ без apiId → ссылка и подсказка", async () => {
+    const { bot, last } = setup(withBig(55 * MB));
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(last().text).toBe(`📦 Файл 55,0 МБ — больше лимита Telegram (50 МБ). Скачай со страницы сборки.\n${hint}`);
+    expect(last().reply_markup.inline_keyboard[0][0].url).toBe("https://github.com/me/studio/actions/runs/7");
+  });
+
+  it("без apiId zip-артефакт >60 МБ — отказ до скачивания", async () => {
+    const find = async (src: Source, project: string): Promise<FindResult> => {
+      const b = mkBuild(src, project, "apk", project);
+      b.artifact.size = 100 * MB;
+      return { branch: project, builds: { apk: b } };
+    };
+    const { bot, last, log } = setup({ find });
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(log.downloaded).toBe(0);
+    expect(last().text).toContain(hint);
+  });
+
+  it(">1 ГБ → ссылка, лимит 1 ГБ, MTProto не зовём", async () => {
+    const sent: unknown[] = [];
+    const { bot, last } = setup(withBig(1100 * MB), bigCfg, { bigSender: async (...a) => { sent.push(a); } });
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(sent).toHaveLength(0);
+    expect(last().text).toBe("📦 Файл 1100,0 МБ — больше лимита 1 ГБ. Скачай со страницы сборки.");
   });
 });

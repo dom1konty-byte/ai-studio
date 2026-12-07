@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "../src/errors.js";
-import { actionsUrl, GitHubBuilds, isAllowedRedirect, parseArtifacts, parseWorkflows, pickArtifact } from "../src/github.js";
+import { actionsUrl, GitHubBuilds, type ClientOptions, isAllowedRedirect, parseArtifacts, parseWorkflows, pickArtifact } from "../src/github.js";
 import { bytes, fixture, jsonRes, repoSrc, studioSrc, zip } from "./helpers.js";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
@@ -16,7 +16,7 @@ function mockFetch(routes: Record<string, Handler | unknown>) {
   }) as typeof fetch;
   return { f, calls };
 }
-const client = (f: typeof fetch) => new GitHubBuilds({ fetch: f, retryDelayMs: 0 });
+const client = (f: typeof fetch, extra: Partial<ClientOptions> = {}) => new GitHubBuilds({ fetch: f, retryDelayMs: 0, ...extra });
 
 const studioRoutes = () => ({
   "/actions/workflows?": fixture("workflows.json"),
@@ -164,10 +164,10 @@ describe("скачивание", () => {
   });
 
   it("файл >50 МБ → TooBig со ссылкой на страницу run", async () => {
-    const big = zip({ "big.apk": bytes(51 * 1024 * 1024, 1) });
+    const big = zip({ "big.apk": bytes(5000, 1) });
     const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response(big) };
     const { f } = mockFetch(routes);
-    const err = await client(f).download(await build(f)).catch((e) => e);
+    const err = await client(f, { unzip: { maxFileBytes: 1000 } }).download(await build(f)).catch((e) => e);
     expect(err).toBeInstanceOf(TooBigError);
     expect(err.url).toBe("https://github.com/me/studio/actions/runs/100");
   });
@@ -175,9 +175,9 @@ describe("скачивание", () => {
   it("zip-артефакт явно огромный → TooBig без скачивания", async () => {
     const { f, calls } = mockFetch(studioRoutes());
     const b = await build(f);
-    b.artifact.size = 200 * 1024 * 1024;
+    b.artifact.size = 2000;
     const before = calls.length;
-    const err = await client(f).download(b).catch((e) => e);
+    const err = await client(f, { zipLimit: 1000 }).download(b).catch((e) => e);
     expect(err).toBeInstanceOf(TooBigError);
     expect(err.url).toBe(b.runUrl);
     expect(calls.length).toBe(before);
@@ -212,17 +212,17 @@ describe("скачивание", () => {
   });
 
   it("content-length больше лимита zip → TooBig со ссылкой на run", async () => {
-    const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response("x", { headers: { "content-length": String(70 * 1024 * 1024) } }) };
+    const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response("x", { headers: { "content-length": "5000" } }) };
     const { f } = mockFetch(routes);
-    const err = await client(f).download(await build(f)).catch((e) => e);
+    const err = await client(f, { zipLimit: 1000 }).download(await build(f)).catch((e) => e);
     expect(err).toBeInstanceOf(TooBigError);
     expect(err.url).toBe("https://github.com/me/studio/actions/runs/100");
   });
 
   it("фактический размер тела больше лимита zip (без content-length) → TooBig", async () => {
-    const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response(new Uint8Array(61 * 1024 * 1024)) };
+    const routes = { ...studioRoutes(), "/artifacts/11/zip": () => new Response(new Uint8Array(5000)) };
     const { f } = mockFetch(routes);
-    const err = await client(f).download(await build(f)).catch((e) => e);
+    const err = await client(f, { zipLimit: 1000 }).download(await build(f)).catch((e) => e);
     expect(err).toBeInstanceOf(TooBigError);
     expect(err.url).toBe("https://github.com/me/studio/actions/runs/100");
   });

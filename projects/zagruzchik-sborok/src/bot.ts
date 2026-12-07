@@ -2,9 +2,11 @@ import { Bot, type BotConfig, type Context, InlineKeyboard, InputFile } from "gr
 import type { Config, Source } from "./config.js";
 import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "./errors.js";
 import {
-  actionsUrl, GitHubBuilds, type Build, type BuildService, type Platform,
+  actionsUrl, GitHubBuilds, SMALL_ZIP_LIMIT, type Build, type BuildService, type Platform,
 } from "./github.js";
+import { createMtprotoSender, type BigSender } from "./mtproto.js";
 import { errText, maskToken, registerSecrets } from "./redact.js";
+import { MAX_FILE, TG_LIMIT } from "./unzip.js";
 
 export const COMMANDS = [
   { command: "list", description: "Проекты и свежие сборки" },
@@ -16,7 +18,11 @@ export const COMMANDS = [
 export interface BotDeps {
   builds?: BuildService;
   botInfo?: BotConfig<Context>["botInfo"];
+  /** Отправка файлов больше 50 МБ (MTProto). По умолчанию — из apiId/apiHash в config.json. */
+  bigSender?: BigSender;
 }
+
+const BIG_HINT = "\nЧтобы получать файлы до 1 ГБ — запусти windows\\big-files.cmd";
 
 // ---------- форматирование ----------
 
@@ -118,7 +124,8 @@ export function parseGetArgs(text: string): GetArgs {
 // ---------- бот ----------
 
 export function createBot(config: Config, deps: BotDeps = {}) {
-  registerSecrets([config.botToken, ...config.sources.map((s) => s.token)]);
+  registerSecrets([config.botToken, config.apiHash ?? "", config.mtprotoSession ?? "", ...config.sources.map((s) => s.token)]);
+  const sender = deps.bigSender ?? createMtprotoSender(config);
   const builds = deps.builds ?? new GitHubBuilds();
   const bot = new Bot(config.botToken, deps.botInfo ? { botInfo: deps.botInfo } : undefined);
   const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
@@ -161,7 +168,11 @@ export function createBot(config: Config, deps: BotDeps = {}) {
     }
     if (e instanceof TooBigError) {
       kb.url("🔗 Страница сборки", e.url || (ctx.src ? actionsUrl(ctx.src) : "https://github.com"));
-      return { text: `📦 Файл ${fmtSize(e.size)} — больше лимита Telegram (50 МБ). Скачай со страницы сборки.`, kb };
+      const limitText = sender || e.size > MAX_FILE ? "1 ГБ" : "Telegram (50 МБ)";
+      return {
+        text: `📦 Файл ${fmtSize(e.size)} — больше лимита ${limitText}. Скачай со страницы сборки.${sender || e.size > MAX_FILE ? "" : BIG_HINT}`,
+        kb,
+      };
     }
     if (e instanceof NotFoundError) {
       kb.url("🔎 Открыть Actions", e.actionsUrl);
@@ -203,6 +214,8 @@ export function createBot(config: Config, deps: BotDeps = {}) {
       usedBranch = r.branch;
       const b = r.builds[platform];
       if (!b) throw new NotFoundError(actionsUrl(src));
+      // Без MTProto zip больше ~60 МБ заведомо не отправить — не качаем зря.
+      if (!sender && b.artifact.size > SMALL_ZIP_LIMIT) throw new TooBigError(b.artifact.size, b.runUrl);
       await edit(ctx, status.message_id, `⏳ Скачиваю ${fmtSize(b.artifact.size)}…`);
       file = await builds.download(b);
       const caption =
@@ -210,7 +223,21 @@ export function createBot(config: Config, deps: BotDeps = {}) {
         `Версия: <code>${esc(b.sha.slice(0, 7) || `#${b.runNumber}`)}</code>\n` +
         `Собрано: ${fmtDate(b.createdAt)}\n` +
         `Размер: ${fmtSize(file.size)}`;
-      await ctx.replyWithDocument(new InputFile(file.path, file.name), { caption, parse_mode: "HTML" });
+      if (file.size <= TG_LIMIT) {
+        await ctx.replyWithDocument(new InputFile(file.path, file.name), { caption, parse_mode: "HTML" });
+      } else {
+        if (file.size > MAX_FILE) throw new TooBigError(file.size, b.runUrl);
+        if (!sender) throw new TooBigError(file.size, b.runUrl);
+        await edit(ctx, status.message_id, `⏳ Отправляю большой файл ${fmtSize(file.size)}…`);
+        try {
+          await sender(file.path, caption, config.ownerId);
+        } catch (e) {
+          console.error(new Date().toISOString(), "Большой файл не ушёл:", errText(e));
+          const kb = new InlineKeyboard().url("🔗 Страница сборки", b.runUrl || actionsUrl(src));
+          await edit(ctx, status.message_id, "😕 Не удалось отправить большой файл. Скачай со страницы сборки.", kb);
+          return;
+        }
+      }
       await ctx.api.deleteMessage(ctx.chat!.id, status.message_id).catch(() => {});
     } catch (e) {
       const r = errorReply(e, { src, project, branch: usedBranch, platform });
@@ -269,19 +296,26 @@ export function createBot(config: Config, deps: BotDeps = {}) {
     for (const g of perSource) {
       let block = `📂 <b>${esc(g.src.name)}</b>`;
       if (g.error) block += `\n${errorReply(g.error, { src: g.src }).text}`;
+      let hidden = 0;
       for (const row of g.rows) {
         any = true;
+        if (!("error" in row) && !row.apk && !row.ipa) {
+          hidden++;
+          continue;
+        }
         if ("error" in row) {
           block += `\n• <b>${esc(row.project)}</b> — ${row.error instanceof AuthError ? "нет доступа" : "ошибка"}`;
           continue;
         }
         const times = [row.apk, row.ipa].filter((b): b is Build => !!b).map((b) => b.createdAt).sort();
-        const age = times.length ? fmtAge(times[times.length - 1]) : "сборок нет";
+        const age = fmtAge(times[times.length - 1]);
         block += `\n• <b>${esc(row.project)}</b> — APK ${row.apk ? "✅" : "—"} · IPA ${row.ipa ? "✅" : "—"} · ${age}`;
         const slug = g.src.kind === "repo" ? "" : row.project;
         if (row.apk) addBtn(`📱 ${row.project}`, `g:${g.srcIdx}:${slug}:a`);
         if (row.ipa) addBtn(`🍏 ${row.project} iOS`, `g:${g.srcIdx}:${slug}:i`);
       }
+      if (hidden) block += `\n<i>Ещё ${hidden} без сборок</i>`;
+      else if (!g.rows.length && !g.error) block += "\n<i>Сборок нет</i>";
       blocks.push(block);
     }
     if (!any && !perSource.some((g) => g.error)) {

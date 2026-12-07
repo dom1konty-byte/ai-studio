@@ -1,11 +1,18 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { unzipSync } from "fflate";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import yauzl from "yauzl";
 import { ArchiveTooBigError, NotFoundError, TooBigError } from "./errors.js";
 
+/** Лимит Bot API на отправку файла. */
 export const TG_LIMIT = 50 * 1024 * 1024;
-export const MAX_TOTAL = 500 * 1024 * 1024;
+/** Наш лимит одного файла (через MTProto). */
+export const MAX_FILE = 1024 * 1024 * 1024;
+/** Суммарный распакованный размер архива. */
+export const MAX_TOTAL = 2 * 1024 * 1024 * 1024;
 
 export interface Extracted {
   path: string;
@@ -27,59 +34,91 @@ export function safeName(entry: string, ext: string): string {
   return clean.toLowerCase().endsWith(ext) && clean.length > ext.length ? clean : `build${ext}`;
 }
 
+/** Пропускает не больше max байт; дальше — ошибка (заявленный размер в архиве может лгать). */
+export function byteLimit(max: number, onExceed: (seen: number) => Error) {
+  let seen = 0;
+  return new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      seen += chunk.length;
+      if (seen > max) cb(onExceed(seen));
+      else cb(null, chunk);
+    },
+  });
+}
+
+const open = (src: string | Uint8Array): Promise<yauzl.ZipFile> =>
+  new Promise((res, rej) => {
+    const cb = (err: Error | null, zf?: yauzl.ZipFile) => (err || !zf ? rej(err ?? new Error("zip")) : res(zf));
+    const o = { lazyEntries: true, autoClose: false, validateEntrySizes: true };
+    if (typeof src === "string") yauzl.open(src, o, cb);
+    else yauzl.fromBuffer(Buffer.from(src.buffer, src.byteOffset, src.byteLength), o, cb);
+  });
+
+const entries = (zf: yauzl.ZipFile): Promise<yauzl.Entry[]> =>
+  new Promise((res, rej) => {
+    const list: yauzl.Entry[] = [];
+    zf.on("entry", (e: yauzl.Entry) => { list.push(e); zf.readEntry(); });
+    zf.on("end", () => res(list));
+    zf.on("error", rej);
+    zf.readEntry();
+  });
+
 /**
- * Достаёт из zip один файл нужного расширения (самый большой) во временную папку.
- * Пути из архива не используются: пишем только basename. Нет файла → NotFoundError,
- * больше лимита → TooBigError (до распаковки, по заявленному размеру).
+ * Достаёт из zip (файл на диске или буфер) один файл нужного расширения (самый большой)
+ * во временную папку zs-*, потоково. Пути из архива не используются: пишем только basename.
+ * Нет файла → NotFoundError; больше лимита → TooBigError; распаковка больше суммарного
+ * лимита → ArchiveTooBigError. Лимиты проверяются и по заявленным размерам, и по фактическим байтам.
  */
 export async function extractBuild(
-  zip: Uint8Array,
+  src: string | Uint8Array,
   ext: ".apk" | ".ipa",
   actionsUrl: string,
   opts: UnzipOptions = {},
 ): Promise<Extracted> {
-  const maxFile = opts.maxFileBytes ?? TG_LIMIT;
+  const maxFile = opts.maxFileBytes ?? MAX_FILE;
   const maxTotal = opts.maxTotalBytes ?? MAX_TOTAL;
+  const broken = () => new NotFoundError(actionsUrl, "Архив артефакта повреждён");
 
-  let total = 0;
-  const candidates: { name: string; size: number }[] = [];
+  let zf: yauzl.ZipFile;
   try {
-    unzipSync(zip, {
-      filter: (f) => {
-        total += f.originalSize;
-        if (!f.name.endsWith("/") && f.name.toLowerCase().endsWith(ext)) {
-          candidates.push({ name: f.name, size: f.originalSize });
-        }
-        return false;
-      },
-    });
+    zf = await open(src);
   } catch {
-    throw new NotFoundError(actionsUrl, "Архив артефакта повреждён");
+    throw broken();
   }
-  if (total > maxTotal) throw new ArchiveTooBigError(total);
-  if (!candidates.length) throw new NotFoundError(actionsUrl, `В артефакте нет ${ext}`);
-  const best = candidates.reduce((a, b) => (b.size > a.size ? b : a));
-  if (best.size > maxFile) throw new TooBigError(best.size);
-
-  let data: Uint8Array | undefined;
   try {
-    const files = unzipSync(zip, { filter: (f) => f.name === best.name });
-    data = files[best.name];
-  } catch {
-    throw new NotFoundError(actionsUrl, "Архив артефакта повреждён");
-  }
-  if (!data) throw new NotFoundError(actionsUrl, `В артефакте нет ${ext}`);
-  if (data.length > maxFile) throw new TooBigError(data.length);
+    let list: yauzl.Entry[];
+    try {
+      list = await entries(zf);
+    } catch {
+      throw broken();
+    }
+    const total = list.reduce((n, e) => n + e.uncompressedSize, 0);
+    if (total > maxTotal) throw new ArchiveTooBigError(total);
+    const cands = list.filter((e) => !e.fileName.endsWith("/") && e.fileName.toLowerCase().endsWith(ext));
+    if (!cands.length) throw new NotFoundError(actionsUrl, `В артефакте нет ${ext}`);
+    const best = cands.reduce((a, b) => (b.uncompressedSize > a.uncompressedSize ? b : a));
+    if (best.uncompressedSize > maxFile) throw new TooBigError(best.uncompressedSize);
 
-  const dir = await mkdtemp(join(opts.tmpRoot ?? tmpdir(), "zs-"));
-  const dispose = () => rm(dir, { recursive: true, force: true });
-  try {
-    const name = safeName(best.name, ext);
-    const path = join(dir, name);
-    await writeFile(path, data, { mode: 0o600 });
-    return { path, name, size: data.length, dispose };
-  } catch (e) {
-    await dispose();
-    throw e;
+    const dir = await mkdtemp(join(opts.tmpRoot ?? tmpdir(), "zs-"));
+    const dispose = () => rm(dir, { recursive: true, force: true });
+    try {
+      const rs = await new Promise<NodeJS.ReadableStream>((res, rej) =>
+        zf.openReadStream(best, (err, s) => (err || !s ? rej(err ?? new Error("zip")) : res(s))),
+      );
+      const name = safeName(best.fileName, ext);
+      const path = join(dir, name);
+      try {
+        await pipeline(rs, byteLimit(maxFile, (n) => new TooBigError(n)), createWriteStream(path, { mode: 0o600 }));
+      } catch (e) {
+        if (e instanceof TooBigError) throw e;
+        throw broken();
+      }
+      return { path, name, size: best.uncompressedSize, dispose };
+    } catch (e) {
+      await dispose();
+      throw e;
+    }
+  } finally {
+    zf.close();
   }
 }

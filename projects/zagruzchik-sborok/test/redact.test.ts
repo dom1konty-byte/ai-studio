@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBotToken, isTelegramId, loadConfig, validateConfig } from "../src/config.js";
+import { isApiHash, isApiId, isBotToken, isTelegramId, loadConfig, patchConfig, validateConfig } from "../src/config.js";
 import { errText, maskToken, redact, registerSecrets } from "../src/redact.js";
 import { config, studioSrc } from "./helpers.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -24,6 +24,39 @@ describe("токены", () => {
   it("errText не выдаёт токен из текста ошибки", () => {
     registerSecrets([studioSrc.token]);
     expect(errText(new Error(`boom ${studioSrc.token}`))).not.toContain(studioSrc.token);
+  });
+});
+
+describe("секреты MTProto", () => {
+  const hash = "0123456789abcdef0123456789abcdef";
+  const session = "1" + "AbCdEf0123+/".repeat(30);
+  it("redact маскирует apiHash и session (и известные, и по шаблону)", () => {
+    const out = redact(`fail ${hash} and ${session}`);
+    expect(out).not.toContain(hash);
+    expect(out).not.toContain(session);
+    registerSecrets(["customhashvalue123", "customsessionvalue456"]);
+    const o2 = redact("x customhashvalue123 customsessionvalue456");
+    expect(o2).toBe("x …e123 …e456");
+  });
+  it("config: apiId/apiHash/session читаются, неверный apiId — ошибка без секретов", () => {
+    const c = validateConfig({ ...config, apiId: "12345", apiHash: hash, mtprotoSession: "s" });
+    expect(c).toMatchObject({ apiId: 12345, apiHash: hash, mtprotoSession: "s" });
+    expect(validateConfig(config).apiId).toBeUndefined();
+    expect(() => validateConfig({ ...config, apiId: "abc", apiHash: hash })).toThrow(/apiId/);
+  });
+  it("patchConfig дописывает поля и не трогает остальное; isApiHash/isApiId", () => {
+    const dir = mkdtempSync(join(tmpdir(), "zs-cfg-"));
+    const p = join(dir, "config.json");
+    writeFileSync(p, JSON.stringify(config));
+    patchConfig({ apiId: 777, apiHash: hash }, p);
+    const c = loadConfig(p);
+    expect(c.ownerId).toBe(42);
+    expect(c.apiId).toBe(777);
+    expect(c.sources).toHaveLength(2);
+    expect(isApiHash(hash)).toBe(true);
+    expect(isApiHash("zzz")).toBe(false);
+    expect(isApiId("12345")).toBe(true);
+    expect(isApiId("12a")).toBe(false);
   });
 });
 

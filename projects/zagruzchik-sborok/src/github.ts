@@ -1,6 +1,12 @@
 import type { Source } from "./config.js";
 import { ArchiveTooBigError, AuthError, NetworkError, NotFoundError, RateLimitError, TooBigError } from "./errors.js";
-import { extractBuild, TG_LIMIT, type Extracted } from "./unzip.js";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { byteLimit, extractBuild, TG_LIMIT, type Extracted, type UnzipOptions } from "./unzip.js";
 
 export type Platform = "apk" | "ipa";
 
@@ -45,8 +51,11 @@ export interface BuildService {
   download(build: Build): Promise<Extracted>;
 }
 
-/** Артефакт zip больше этого не качаем: внутри заведомо больше 50 МБ. */
-export const ZIP_LIMIT = 60 * 1024 * 1024;
+/** Артефакт zip больше этого не качаем (1 ГБ файла + запас на упаковку). */
+export const ZIP_LIMIT = 1.2 * 1024 * 1024 * 1024;
+/** Без MTProto (нет apiId) zip больше этого качать нет смысла: внутри заведомо больше 50 МБ. */
+export const SMALL_ZIP_LIMIT = 60 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 const MAX_RUNS = 10;
 const API = "https://api.github.com";
 
@@ -117,12 +126,19 @@ export function pickArtifact(
 export interface ClientOptions {
   fetch?: typeof fetch;
   retryDelayMs?: number;
+  /** Лимиты (в тестах уменьшаются). */
+  zipLimit?: number;
+  unzip?: UnzipOptions;
 }
 
 export class GitHubBuilds implements BuildService {
   private f: typeof fetch;
   private delay: number;
+  private zipLimit: number;
+  private unzipOpts: UnzipOptions;
   constructor(opts: ClientOptions = {}) {
+    this.zipLimit = opts.zipLimit ?? ZIP_LIMIT;
+    this.unzipOpts = opts.unzip ?? {};
     this.f = opts.fetch ?? fetch;
     this.delay = opts.retryDelayMs ?? 500;
   }
@@ -249,30 +265,34 @@ export class GitHubBuilds implements BuildService {
   private async downloadOne(b: Build): Promise<Extracted> {
     const src = b.source;
     const actions = actionsUrl(src);
-    if (b.artifact.size > ZIP_LIMIT) throw new TooBigError(b.artifact.size, b.runUrl);
-    let res = await this.send(b.artifact.url, src.token, 300_000, true);
+    if (b.artifact.size > this.zipLimit) throw new TooBigError(b.artifact.size, b.runUrl);
+    let res = await this.send(b.artifact.url, src.token, DOWNLOAD_TIMEOUT_MS, true);
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
       if (!loc) throw new NetworkError("GitHub не дал ссылку на файл");
       if (!isAllowedRedirect(loc)) throw new NetworkError("GitHub дал подозрительную ссылку на файл");
-      res = await this.send(loc, null, 300_000); // хранилище: БЕЗ Authorization
+      res = await this.send(loc, null, DOWNLOAD_TIMEOUT_MS); // хранилище: БЕЗ Authorization
     }
     this.checkRateLimit(res);
     if (res.status === 410) throw new NotFoundError(actions);
     if (res.status === 401 || res.status === 403 || res.status === 404) throw new AuthError(res.status, src.name);
     if (!res.ok) throw new NetworkError(`GitHub ответил ${res.status}`);
     const declared = Number(res.headers.get("content-length") ?? 0);
-    if (declared > ZIP_LIMIT) {
+    if (declared > this.zipLimit) {
       await res.body?.cancel().catch(() => {});
       throw new TooBigError(declared, b.runUrl);
     }
-    const zip = await readLimited(res, b.runUrl);
+    const dir = await mkdtemp(join(tmpdir(), "zs-"));
     try {
-      return await extractBuild(zip, b.platform === "apk" ? ".apk" : ".ipa", actions);
+      const zipPath = join(dir, "artifact.zip");
+      await saveLimited(res, zipPath, b.runUrl, this.zipLimit);
+      return await extractBuild(zipPath, b.platform === "apk" ? ".apk" : ".ipa", actions, this.unzipOpts);
     } catch (e) {
       if (e instanceof ArchiveTooBigError) throw new ArchiveTooBigError(e.size, b.runUrl);
       if (e instanceof TooBigError) throw new TooBigError(e.size, b.runUrl);
       throw e;
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
 }
@@ -292,31 +312,19 @@ export function isAllowedRedirect(loc: string): boolean {
   return h === "github.com" || REDIRECT_HOSTS.some((s) => h.endsWith(s));
 }
 
-/** Читает тело, прерываясь при превышении лимита zip. */
-async function readLimited(res: Response, runUrl: string): Promise<Uint8Array> {
-  if (!res.body) return new Uint8Array(0);
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
+/** Стримит тело в файл, прерываясь при превышении лимита фактических байт. */
+export async function saveLimited(res: Response, path: string, runUrl: string, limit = ZIP_LIMIT): Promise<void> {
+  if (!res.body) throw new NetworkError("Загрузка прервалась");
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > ZIP_LIMIT) {
-        await reader.cancel().catch(() => {});
-        throw new TooBigError(total, runUrl);
-      }
-      chunks.push(value);
-    }
+    await pipeline(
+      Readable.fromWeb(res.body as never),
+      byteLimit(limit, (n) => new TooBigError(n, runUrl)),
+      createWriteStream(path, { mode: 0o600 }),
+    );
   } catch (e) {
     if (e instanceof TooBigError) throw e;
     throw new NetworkError("Загрузка прервалась");
   }
-  const out = new Uint8Array(total);
-  let o = 0;
-  for (const c of chunks) { out.set(c, o); o += c.length; }
-  return out;
 }
 
 export { TG_LIMIT };

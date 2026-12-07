@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { ArchiveTooBigError, NotFoundError, TooBigError } from "../src/errors.js";
-import { extractBuild, safeName } from "../src/unzip.js";
+import { byteLimit, extractBuild, safeName } from "../src/unzip.js";
 import { bytes, zip } from "./helpers.js";
 
 const URL_ = "https://github.com/me/studio/actions";
@@ -27,14 +27,30 @@ describe("распаковка", () => {
     await f.dispose();
   });
 
-  it("путь ../evil.apk не выходит за временную папку", async () => {
+  it("путь ../evil.apk: архив отвергается, за пределы temp ничего не пишется", async () => {
     const z = zip({ "../../evil.apk": bytes(20) });
-    const f = await extractBuild(z, ".apk", URL_);
-    const root = resolve(dirname(f.path));
-    expect(f.name).toBe("evil.apk");
-    expect(root.startsWith(join(tmpdir(), "zs-"))).toBe(true);
-    expect(existsSync(resolve(root, "..", "evil.apk"))).toBe(false);
+    await expect(extractBuild(z, ".apk", URL_)).rejects.toBeInstanceOf(NotFoundError);
+    expect(existsSync(join(tmpdir(), "..", "evil.apk"))).toBe(false);
+  });
+
+  it("zip из файла на диске: потоково, только basename", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "zs-in-"));
+    const p = join(dir, "a.zip");
+    writeFileSync(p, zip({ "x/y/app.apk": bytes(300, 3) }));
+    const f = await extractBuild(p, ".apk", URL_);
+    expect(f.name).toBe("app.apk");
+    expect(resolve(dirname(f.path)).startsWith(join(tmpdir(), "zs-"))).toBe(true);
+    expect(readFileSync(f.path).length).toBe(300);
     await f.dispose();
+  });
+
+  it("byteLimit обрывает поток при превышении фактических байт", async () => {
+    const { Readable } = await import("node:stream");
+    const { pipeline } = await import("node:stream/promises");
+    const { Writable } = await import("node:stream");
+    const sink = new Writable({ write: (_c, _e, cb) => cb() });
+    const err = await pipeline(Readable.from([Buffer.alloc(600), Buffer.alloc(600)]), byteLimit(1000, (n) => new TooBigError(n)), sink).catch((e) => e);
+    expect(err).toBeInstanceOf(TooBigError);
   });
 
   it("safeName отбрасывает пути и странные символы", () => {
