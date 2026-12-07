@@ -5,7 +5,7 @@ enum TileKind { steam, app, url, folder, other }
 
 TileKind tileKindFrom(Object? v) => switch (v) {
   'steam' => TileKind.steam,
-  'app' => TileKind.app,
+  'app' || 'store' => TileKind.app,
   'url' => TileKind.url,
   'folder' => TileKind.folder,
   _ => TileKind.other,

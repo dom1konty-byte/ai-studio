@@ -7,7 +7,7 @@ internal sealed class TileEditForm : Form
 {
     private static readonly (string Label, string Kind)[] Kinds =
     {
-        ("Игра Steam", TileKinds.Steam), ("Программа", TileKinds.App), ("Сайт", TileKinds.Url), ("Папка", TileKinds.Folder),
+        ("Игра Steam", TileKinds.Steam), ("Программа", TileKinds.App), ("Сайт", TileKinds.Url), ("Папка", TileKinds.Folder), ("Приложение Магазина", TileKinds.Store),
     };
 
     private readonly TextBox _name = new();
@@ -104,10 +104,14 @@ internal sealed class TileEditForm : Form
         _gamesLabel.Visible = _games.Visible = _steamIdLabel.Visible = _steamId.Visible = steam;
         _targetLabel.Visible = _target.Visible = !steam;
         _browse.Visible = CurrentKind is TileKinds.App or TileKinds.Folder;
+        // Идентификатор приложения Магазина выбирается только в окне «Добавить»; здесь не меняется.
+        _target.ReadOnly = CurrentKind == TileKinds.Store;
+        _kind.Enabled = _original.Kind != TileKinds.Store;
         _targetLabel.Text = CurrentKind switch
         {
             TileKinds.App => "Программа (.exe, .lnk):",
             TileKinds.Url => "Ссылка (http/https):",
+            TileKinds.Store => "Приложение Магазина:",
             _ => "Папка:",
         };
         if (steam && _steamGames.Count == 0) _gamesLabel.Text = "Игры Steam не найдены:";

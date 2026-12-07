@@ -11,10 +11,11 @@ internal sealed class TilesForm : Form
         [TileKinds.App] = Color.FromArgb(0xE0, 0xBF, 0x5F),
         [TileKinds.Url] = Color.FromArgb(0x7F, 0xC8, 0xA6),
         [TileKinds.Folder] = Color.FromArgb(0xD9, 0x93, 0x7A),
+        [TileKinds.Store] = Color.FromArgb(0xE0, 0xBF, 0x5F),
     };
     private static readonly Dictionary<string, string> KindNames = new()
     {
-        [TileKinds.Steam] = "Игра Steam", [TileKinds.App] = "Программа", [TileKinds.Url] = "Сайт", [TileKinds.Folder] = "Папка",
+        [TileKinds.Steam] = "Игра Steam", [TileKinds.App] = "Программа", [TileKinds.Url] = "Сайт", [TileKinds.Folder] = "Папка", [TileKinds.Store] = "Приложение Магазина",
     };
 
     private readonly AgentHost _host;
@@ -155,8 +156,8 @@ internal sealed class TilesForm : Form
 
     private void Add()
     {
-        using var f = new TileEditForm(null);
-        if (f.ShowDialog(this) != DialogResult.OK) return;
+        using var f = new AddTileForm();
+        if (f.ShowDialog(this) != DialogResult.OK || f.Result is null) return;
         _tiles.Add(f.Result);
         Reload(_tiles.Count - 1);
     }

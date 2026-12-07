@@ -45,12 +45,27 @@ internal static class IconHelper
         switch (t.Kind)
         {
             case TileKinds.App: return FromFile(t.Target);
+            case TileKinds.Store:
+                return FromStoreApp(t.Target);
             case TileKinds.Steam:
                 var id = t.Target[(t.Target.LastIndexOf('/') + 1)..];
                 var cover = SteamLocator.FindCoverFile(id);
                 return cover is null ? null : FromCover(cover);
             default: return null;
         }
+    }
+
+    /// <summary>Значок приложения Магазина из shell:AppsFolder (128×128). Только для AUMID верного вида.</summary>
+    public static string? FromStoreApp(string aumid)
+    {
+        var path = StoreAppRules.LaunchTarget(aumid);
+        if (path is null) return null;
+        try
+        {
+            using var big = Native.ShellIcon.Get(path, Size);
+            return big is null ? null : ToPng128(big);
+        }
+        catch { return null; }
     }
 
     /// <summary>Обложка игры: пропорции сохраняются, большая сторона не больше 256 (если PNG слишком тяжёлый — 192, затем 128).</summary>

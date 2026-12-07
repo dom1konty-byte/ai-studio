@@ -25,7 +25,10 @@ internal sealed class ShellLauncher : ITileLauncher
         var err = TileValidator.Validate(tile, new RealFileProbe());
         if (err is not null) throw new InvalidOperationException("плитка не прошла проверку: " + err);
 
-        string file = tile.Target;
+        // store: только проверенный по формату AUMID, префикс shell:AppsFolder\ добавляем сами.
+        string file = tile.Kind == TileKinds.Store
+            ? StoreAppRules.LaunchTarget(tile.Target) ?? throw new InvalidOperationException("неверный идентификатор приложения Магазина")
+            : tile.Target;
         string dir = tile.Kind == TileKinds.App ? (Path.GetDirectoryName(tile.Target) ?? "") : "";
 
         // Не держим цикл приёма сообщений: запуск идёт в фоне (STA-поток), сбой и таймаут пишутся в журнал.

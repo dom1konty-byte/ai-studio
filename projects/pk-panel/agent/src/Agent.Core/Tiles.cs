@@ -6,8 +6,8 @@ namespace PkPanel.Agent.Core;
 
 public static class TileKinds
 {
-    public const string App = "app", Steam = "steam", Url = "url", Folder = "folder";
-    public static readonly string[] All = { App, Steam, Url, Folder };
+    public const string App = "app", Steam = "steam", Url = "url", Folder = "folder", Store = "store";
+    public static readonly string[] All = { App, Steam, Url, Folder, Store };
 }
 
 public sealed class Tile
@@ -33,7 +33,7 @@ public static partial class TileValidator
 
     public static bool IsValidId(string? id) => id is not null && IdRegex().IsMatch(id);
 
-    /// <summary>Есть ли на ПК то, что открывает плитка. url и steam — всегда да; app — файл; folder — папка.</summary>
+    /// <summary>Есть ли на ПК то, что открывает плитка. url, steam и store — всегда да; app — файл; folder — папка.</summary>
     public static bool IsAvailable(Tile t, IFileProbe probe) => t.Kind switch
     {
         TileKinds.App => probe.FileExists(t.Target),
@@ -76,6 +76,7 @@ public static partial class TileValidator
             TileKinds.Steam => SteamRegex().IsMatch(t.Target) ? null : "неверная ссылка Steam",
             TileKinds.Url => ValidateUrl(t.Target),
             TileKinds.Folder => ValidatePath(t.Target),
+            TileKinds.Store => StoreAppRules.IsValidAumid(t.Target) ? null : "неверный идентификатор приложения Магазина",
             _ => "неизвестный вид плитки",
         };
         if (err is not null) return err;
