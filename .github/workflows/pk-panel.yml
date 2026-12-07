@@ -125,47 +125,6 @@ jobs:
           track: internal
           status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
           releaseName: "${{ github.run_number }}"
-      - name: Скриншот главного экрана (для Telegram)
-        if: ${{ success() && github.event_name != 'pull_request' && vars.TELEGRAM_BUILDS != 'off' }}
-        continue-on-error: true
-        run: flutter test --update-goldens --dart-define=SCREENSHOTS=true test/screenshot_test.dart
-      - name: Telegram — сборка готова
-        if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --silent --photo build/telegram/screenshot.png --file build/app/outputs/flutter-apk/app-release.apk --text "✅ <b>ПК-панель</b>: новая сборка №$BUILD_NUMBER (ветка ${{ github.ref_name }})\nНажми на файл → Установить.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка на GitHub</a>"
-      - name: Telegram — выпуск
-        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --photo build/telegram/screenshot.png --file build/app/outputs/flutter-apk/app-release.apk --text "🚀 <b>ПК-панель</b>: выпуск слит в main, сборка №$BUILD_NUMBER\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка на GitHub</a>"
-      - name: Telegram — ушло в Google Play
-        if: ${{ success() && steps.play.outputs.ok == 'true' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --text "📲 <b>ПК-панель</b>: сборка №$BUILD_NUMBER загружена в Google Play (внутреннее тестирование). Обновится у тестировщиков в течение часа."
-      - name: Telegram — сборка упала
-        if: ${{ failure() && github.event_name != 'pull_request' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --text "❌ <b>ПК-панель</b>: сборка упала (ветка ${{ github.ref_name }}) на шаге: ${{ steps.analyze.outcome == 'failure' && 'flutter analyze (ошибки в коде)' || steps.test.outcome == 'failure' && 'flutter test (тесты)' || steps.pubget.outcome == 'failure' && 'flutter pub get (пакеты)' || steps.apk.outcome == 'failure' && 'сборка APK' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
-
   changes:
     # Агент (C#) собираем только когда менялся agent/** (или по кнопке)
     runs-on: ubuntu-latest
@@ -272,23 +231,6 @@ jobs:
               --title "Агент ПК-панели ${{ steps.ver.outputs.version }}" \
               --notes "Установщик агента ПК-панели ${{ steps.ver.outputs.version }}. Рядом лежит .sha256 для автообновления."
           fi
-      - name: Telegram — агент собран
-        if: ${{ success() && github.event_name != 'pull_request' && vars.TELEGRAM_BUILDS != 'off' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-        run: |
-          python ../../../scripts/telegram_notify.py --silent --file "installer/Output/${{ steps.iscc.outputs.file }}" --text "✅ <b>ПК-панель, агент для Windows</b> ${{ steps.ver.outputs.version }} (ветка ${{ github.ref_name }})\nЗапусти файл на ПК от имени администратора.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка на GitHub</a>"
-      - name: Telegram — сборка агента упала
-        if: ${{ failure() && github.event_name != 'pull_request' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-        run: |
-          python ../../../scripts/telegram_notify.py --text "❌ <b>ПК-панель, агент</b>: сборка упала (ветка ${{ github.ref_name }}) на шаге: ${{ steps.test.outcome == 'failure' && 'dotnet test' || steps.publish.outcome == 'failure' && 'dotnet publish' || steps.iscc.outcome == 'failure' && 'Inno Setup' || 'другой шаг' }}.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
-
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)
     needs: [android]
