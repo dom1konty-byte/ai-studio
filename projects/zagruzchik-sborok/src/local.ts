@@ -8,12 +8,20 @@ import { COMMANDS, createBot } from "./bot.js";
 import { ConfigError, configPath, loadConfig, type Config } from "./config.js";
 import { errText, registerSecrets } from "./redact.js";
 import { cleanTmp, trimLog } from "./housekeeping.js";
-import { runWizard } from "./wizard.js";
+import { runBigFiles, runWizard } from "./wizard.js";
 
 // Журнал и ошибки: любой неперехваченный отказ — в лог, с вычисткой секретов.
 process.on("unhandledRejection", (e) => console.error(new Date().toISOString(), "unhandledRejection:", errText(e)));
-cleanTmp();
 trimLog("bot.log");
+
+if (process.argv.includes("--big-files")) {
+  try {
+    process.exit((await runBigFiles()) ? 0 : 2);
+  } catch (e) {
+    console.error(e instanceof ConfigError ? e.message : errText(e));
+    process.exit(1);
+  }
+}
 
 const setupOnly = process.argv.includes("--setup");
 const path = configPath();
@@ -39,7 +47,8 @@ try {
   process.exit(1);
 }
 
-registerSecrets([config.botToken, ...config.sources.map((s) => s.token)]);
+cleanTmp();
+registerSecrets([config.botToken, config.apiHash ?? "", config.mtprotoSession ?? "", ...config.sources.map((s) => s.token)]);
 writeFileSync("bot.pid", String(process.pid));
 const bot = createBot(config);
 try {

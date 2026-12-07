@@ -1,13 +1,13 @@
 import { Writable } from "node:stream";
 import { createInterface } from "node:readline/promises";
 import { Bot } from "grammy";
-import { isBotToken, isTelegramId, saveConfig, type Config, type Source } from "./config.js";
+import { configPath, isApiHash, isApiId, isBotToken, isTelegramId, loadConfig, patchConfig, saveConfig, type Config, type Source } from "./config.js";
 import { AuthError, NetworkError } from "./errors.js";
 import { GitHubBuilds } from "./github.js";
 import { errText, registerSecrets } from "./redact.js";
 
-/** Мастер первого запуска в консоли. Токены вводятся скрыто. */
-export async function runWizard(path?: string): Promise<Config> {
+/** Ввод в консоли: скрытый режим для секретов. */
+function createPrompter() {
   let muted = false;
   const out = new Writable({
     write(chunk, _enc, cb) {
@@ -32,10 +32,56 @@ export async function runWizard(path?: string): Promise<Config> {
     while (!ok(v)) v = await ask(retry + "\n> ", hidden);
     return v;
   };
+  return { say, ask, askValid, close: () => rl.close() };
+}
+
+type Prompter = ReturnType<typeof createPrompter>;
+
+/** Большие файлы: api_id и api_hash с my.telegram.org. Пусто (Enter) — пропустить. */
+async function askBigFiles({ say, ask, askValid }: Prompter): Promise<{ apiId: number; apiHash: string } | undefined> {
+  say("  Телеграм принимает от бота файлы только до 50 МБ. Чтобы получать до 1 ГБ, нужны два значения:");
+  say("    1) открой https://my.telegram.org и войди по номеру телефона;");
+  say("    2) API development tools -> создай приложение (название и short name любые);");
+  say("    3) скопируй api_id (число) и api_hash (длинный код).");
+  const id = await askValid(
+    "  api_id (Enter - пропустить):\n> ",
+    (v) => v === "" || isApiId(v),
+    "api_id — это только цифры. Ещё раз (или Enter - пропустить):",
+  );
+  if (!id) return undefined;
+  const apiHash = await askValid("  api_hash (символы не видны):\n> ", isApiHash, "api_hash — 32 символа (0-9, a-f). Ещё раз:", true);
+  registerSecrets([apiHash]);
+  return { apiId: Number(id), apiHash };
+}
+
+/** Отдельный запуск: дописать api_id/api_hash в существующий config.json (npm run big-files). */
+export async function runBigFiles(path = configPath()): Promise<boolean> {
+  const p = createPrompter();
+  try {
+    loadConfig(path);
+    p.say("=== Большие файлы (больше 50 МБ) ===");
+    const r = await askBigFiles(p);
+    if (!r) {
+      p.say("Пропущено, config.json не менялся.");
+      return false;
+    }
+    patchConfig({ apiId: r.apiId, apiHash: r.apiHash, mtprotoSession: "" }, path);
+    p.say("Готово: сохранено в config.json.");
+    return true;
+  } finally {
+    p.close();
+  }
+}
+
+/** Мастер первого запуска в консоли. Токены вводятся скрыто. */
+export async function runWizard(path?: string): Promise<Config> {
+  const prompter = createPrompter();
+  const { say, ask, askValid } = prompter;
+  const rl = { close: prompter.close };
 
   try {
     say("=== Загрузчик сборок: первая настройка ===");
-    say("Нужно 3 шага (~3 минуты). Данные сохранятся в config.json рядом с ботом.\n");
+    say("Нужно 3 шага и один необязательный (~3 минуты). Данные сохранятся в config.json рядом с ботом.\n");
 
     say("Шаг 1 из 3. Токен бота");
     say("  Открой в Telegram @BotFather -> /newbot -> придумай имя и логин (заканчивается на bot).");
@@ -93,7 +139,10 @@ export async function runWizard(path?: string): Promise<Config> {
       say(`OK: доступ есть (${owner}/${repo}).`);
     } while ((await ask("Добавить ещё один источник? (y/N)\n> ")).toLowerCase() === "y");
 
-    const cfg: Config = { botToken, ownerId, sources };
+    say("\nШаг 4 (необязательно). Большие файлы (больше 50 МБ)");
+    const big = await askBigFiles(prompter);
+
+    const cfg: Config = { botToken, ownerId, sources, ...(big ?? {}) };
     saveConfig(cfg, path);
     say("\nГотово. config.json сохранён. Токены не покажу никому.");
     return cfg;
