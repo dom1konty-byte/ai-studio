@@ -2,6 +2,8 @@
 name: "{{SLUG}}"
 
 on:
+  push:
+    paths: ["projects/{{SLUG}}/**", ".github/workflows/{{SLUG}}.yml"]
   pull_request:
     paths: ["projects/{{SLUG}}/**", ".github/workflows/{{SLUG}}.yml"]
   workflow_dispatch:
@@ -9,6 +11,8 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write   # тестовый релиз {{SLUG}}-test (прямая ссылка на программу)
     defaults:
       run:
         working-directory: projects/{{SLUG}}
@@ -35,26 +39,17 @@ jobs:
           name: {{SLUG}}-windows
           path: projects/{{SLUG}}/build/windows/x64/runner/Release
           retention-days: 30
-      - name: Telegram — программа собрана
-        if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
+      - name: Тестовый релиз {{SLUG}}-test (прямая ссылка)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
         shell: bash
-        run: |
-          python ../../scripts/telegram_notify.py --silent --text "✅ <b>{{NAME}}</b>: программа для Windows собрана.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">скачать</a> (внизу, Artifacts)"
-      - name: Telegram — сборка упала
-        if: ${{ failure() && github.event_name != 'pull_request' }}
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
-          python ../../scripts/telegram_notify.py --text "❌ <b>{{NAME}}</b>: сборка Windows упала на шаге: ${{ steps.test.outcome == 'failure' && 'flutter test' || steps.build.outcome == 'failure' && 'сборка .exe' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
+          repo="${{ github.repository }}"
+          (cd build/windows/x64/runner/Release && 7z a -tzip "../../../../{{SLUG}}-windows.zip" . > /dev/null)
+          gh release create {{SLUG}}-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "{{NAME}} — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload {{SLUG}}-test build/{{SLUG}}-windows.zip --repo "$repo" --clobber
+          echo "Windows: ${{ github.server_url }}/$repo/releases/download/{{SLUG}}-test/{{SLUG}}-windows.zip" | tee -a "$GITHUB_STEP_SUMMARY"
 
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)

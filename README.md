@@ -47,18 +47,10 @@ flutter --version
 ## Хостинг сайтов
 Cloudflare Pages (бесплатно, адрес `<проект>.pages.dev`, свой домен — тоже бесплатно). Сайт публикуется сам при слиянии в `main`, то есть после твоего «да» на Выпуске. Один раз нужно добавить в GitHub Secrets `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID` — как их получить, в `.claude/skills/landing-page/SKILL.md`, раздел «Деплой».
 
-## Telegram-бот студии
-Бот сам пишет тебе (без сервера — сообщения отправляет GitHub):
-- ⏳ проект ждёт твоего «да» (ТЗ, Дизайн, Выпуск);
-- ✅ новая сборка — **скриншот главного экрана** и **APK-файл прямо в чат** (без звука): нажал → установил; для сайта — скриншот страницы;
-- ❌ сборка упала (студия чинит сама, это для сведения);
-- 🚀 выпуск слит в main, 📲 ушёл в Google Play, 🌐 сайт опубликован;
-- ☀️ каждое утро в 08:43 (МСК) — сводка по проектам;
-- 📊 по воскресеньям в 19:13 — отчёт за неделю;
-- 🔕 с 23:00 до 08:00 (МСК) всё приходит без звука.
-
-Подключение (5 минут): @BotFather → `/newbot` → токен; открыть своего бота → Start; @userinfobot → твой Id. GitHub → Settings → Secrets and variables → Actions → секреты `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID`.
-Выключить: GitHub → Settings → Variables → `TELEGRAM_BUILDS` = `off` (сообщения о каждой сборке), `TELEGRAM_MORNING` = `off` (утренняя сводка) или `TELEGRAM_WEEKLY` = `off` (недельный отчёт). Другой часовой пояс — переменная `TELEGRAM_TZ` (сдвиг от UTC, например `5`).
+## Где брать сборки
+Прямые ссылки, без zip и без входа в GitHub — тестовый релиз проекта `<проект>-test`:
+`https://github.com/dom1konty-byte/ai-studio/releases/download/<проект>-test/<проект>.apk` (для iPhone — `<проект>.ipa`, для Windows — `<проект>-windows.zip`). Обновляется при каждом push в ветку проекта. Все ссылки — на табло студии (Issue «Табло студии»).
+Приложение без Google Play подписано постоянным ключом (хранится в кеше ветки проекта) — новая версия ставится поверх старой. Для самообновления из приложения есть релизы `<проект>-app-v<номер>` (APK + `.sha256`, хранятся 3 последних).
 
 ## Telegram-боты (проекты)
 `/new-project Мой бот bot`. Где работает — выбираешь на ТЗ:
@@ -66,7 +58,7 @@ Cloudflare Pages (бесплатно, адрес `<проект>.pages.dev`, с�
 - **круглосуточно в Cloudflare** — бесплатно, публикуется сам после «да» на Выпуске (секреты `CLOUDFLARE_*` и `BOT_TOKEN_<ИМЯ>`).
 
 ## iPhone (только для себя)
-Приложение можно собрать и для айфона — без App Store, для себя. Директор включает iOS в проекте, GitHub собирает `.ipa` и присылает в Telegram. Ставится на айфон бесплатно через AltStore с компьютера (подпись продлевается сама раз в неделю). Шаги — `.claude/skills/flutter-ios-personal/SKILL.md`.
+Приложение можно собрать и для айфона — без App Store, для себя. Директор включает iOS в проекте, GitHub собирает `.ipa` и кладёт по прямой ссылке (релиз `<проект>-test`). Ставится на айфон бесплатно через AltStore с компьютера (подпись продлевается сама раз в неделю). Шаги — `.claude/skills/flutter-ios-personal/SKILL.md`.
 
 ## Табло студии (с телефона)
 GitHub (приложение или сайт) → репозиторий → **Issues** → закреплённый «Табло студии». Там все проекты: тип, этап, ветка, есть ли в `main`, ссылка на последнюю сборку (APK). Обновляется само: после каждой сборки, при изменениях проектов и раз в час. Видят только те, у кого есть доступ к репозиторию.
@@ -117,7 +109,7 @@ GitHub → репозиторий → **Actions** → workflow с именем �
 .claude/commands/   /new-project, /status, /release, /econ
 templates/          шаблоны: flutter-app, web-landing, telegram-bot, windows-app, workflows/
 projects/           все проекты; список — projects/README.md
-scripts/            new_project.py, status.py, dashboard.py, lessons.py, telegram_notify.py, notify_approvals.py, econ.py, check_studio.py, ci_status.py, merge_pr.py, android_signing.py
+scripts/            new_project.py, status.py, dashboard.py, lessons.py, econ.py, check_studio.py, ci_status.py, merge_pr.py, android_signing.py
 .github/workflows/  сборка каждого проекта отдельно, проверка студии и шаблонов, табло
 .claude/hooks/      проверки после правок
 ```
