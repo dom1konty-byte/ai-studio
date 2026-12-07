@@ -1,4 +1,4 @@
-# Сборка Android-приложения «Плеер». Создано /new-project.
+# Сборка Android-приложения «Волна». Создано /new-project.
 name: "pleer"
 
 on:
@@ -12,6 +12,10 @@ on:
         description: "Собрать AAB для Google Play"
         type: boolean
         default: false
+      test_links:
+        description: "Выложить APK в тестовый релиз pleer-test (прямая ссылка для проверки)"
+        type: boolean
+        default: false
 
 concurrency:
   group: pleer-${{ github.ref }}
@@ -21,7 +25,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # пре-релиз pleer-latest для автообновления
+      contents: write   # релизы pleer-app-v<N> и pleer-test (прямые ссылки на APK)
       actions: read
     defaults:
       run:
@@ -30,6 +34,11 @@ jobs:
       # versionCode растёт сам с каждым запуском (Google Play требует новый номер на каждую загрузку)
       BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}   # если в Play уже есть номер больше — задать переменную репозитория
       RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # релизы pleer-app-v<N> (самообновление) и pleer-test: только push в ветку проекта —
+      # постоянный ключ подписи лежит в кеше этой ветки; из main ключ был бы другим и обновление не встало бы.
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/pleer' }}
+      GH_TOKEN: ${{ github.token }}
+      HAS_KEY_SECRETS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v7
       - name: Номер сборки (versionCode)
@@ -70,32 +79,64 @@ jobs:
             echo "Подпись: ключ из секретов (годится для Google Play)"
             echo "SIGNED=true" >> "$GITHUB_ENV"
           else
-            echo "::notice::Секретов ключа нет — APK подписан отладочным ключом: ставится на телефон, но не для Google Play."
+            echo "::notice::Секретов ключа нет — APK подписан постоянным отладочным ключом из кеша: ставится поверх старой версии, но не для Google Play."
           fi
+      # Постоянный ключ без секретов (APK без стора): все сборки подписаны одним ключом → новая версия ставится поверх старой.
+      # Кеш ветки pleer виден только ей, поэтому ключ создаётся и сохраняется на push в pleer.
+      - name: Постоянный отладочный ключ из кеша
+        id: dbgks
+        if: ${{ env.HAS_KEY_SECRETS != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pleer-debug-keystore-v1
+      - name: Создать ключ, если кеша нет
+        id: dbgks_new
+        if: ${{ env.HAS_KEY_SECRETS != 'true' && steps.dbgks.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "created=true" >> "$GITHUB_OUTPUT"
+      - name: Сохранить ключ в кеш ветки
+        if: ${{ steps.dbgks_new.outputs.created == 'true' && env.PUBLISH == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pleer-debug-keystore-v1
       - id: apk
         run: flutter build apk --release --build-number=$BUILD_NUMBER
-      - name: Автообновление — пре-релиз pleer-latest
-        # Приложение само проверяет этот релиз и предлагает обновиться.
-        # Только с постоянным ключом: APK с разными отладочными ключами не встаёт поверх.
-        if: ${{ success() && github.event_name == 'push' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$SIGNED" != "true" ]; then
-            echo "::notice::Нет ключа подписи ANDROID_* — автообновление не публикую (APK с разными ключами не обновляет друг друга)."
-            exit 0
-          fi
-          cp build/app/outputs/flutter-apk/app-release.apk "pleer-$BUILD_NUMBER.apk"
-          gh release delete pleer-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create pleer-latest "pleer-$BUILD_NUMBER.apk" --prerelease \
-            --title "Волна — сборка $BUILD_NUMBER" \
-            --notes "Автообновление «Волны» (ветка ${{ github.ref_name }}). Приложение скачивает его само." \
-            --target ${{ github.sha }}
       - uses: actions/upload-artifact@v7
         with:
           name: pleer-apk
           path: projects/pleer/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
+      - name: Релизы pleer-app-v<N> (самообновление) и pleer-test (прямая ссылка)
+        if: ${{ env.PUBLISH == 'true' || (github.event_name == 'workflow_dispatch' && inputs.test_links) }}
+        run: |
+          repo="${{ github.repository }}"
+          mkdir -p build/rel
+          cp build/app/outputs/flutter-apk/app-release.apk build/rel/pleer.apk
+          sha256sum build/rel/pleer.apk | cut -d' ' -f1 > build/rel/pleer.apk.sha256
+          if [ "$PUBLISH" = "true" ]; then
+            tag="pleer-app-v$BUILD_NUMBER"
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release upload "$tag" build/rel/pleer.apk build/rel/pleer.apk.sha256 --repo "$repo" --clobber
+            else
+              gh release create "$tag" build/rel/pleer.apk build/rel/pleer.apk.sha256 --repo "$repo" --prerelease --target "${{ github.sha }}" \
+                --title "Волна $BUILD_NUMBER" --notes "Сборка $BUILD_NUMBER. Файл .sha256 нужен для обновления из приложения."
+            fi
+            # храним 3 последних, старые удаляем вместе с тегом
+            gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^pleer-app-v[0-9]+$' | sort -V -r | tail -n +4 | while read -r old; do
+              gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
+            done || true
+          fi
+          # постоянная ссылка на свежий файл
+          gh release create pleer-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Волна — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload pleer-test build/rel/pleer.apk --repo "$repo" --clobber
+          echo "APK: ${{ github.server_url }}/$repo/releases/download/pleer-test/pleer.apk" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: AAB (по кнопке или при выпуске из main)
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
         run: flutter build appbundle --release --build-number=$BUILD_NUMBER
@@ -130,54 +171,31 @@ jobs:
           track: internal
           status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
           releaseName: "${{ github.run_number }}"
-      - name: Скриншот главного экрана (для Telegram)
-        if: ${{ success() && github.event_name != 'pull_request' && vars.TELEGRAM_BUILDS != 'off' }}
-        continue-on-error: true
-        run: flutter test --update-goldens --dart-define=SCREENSHOTS=true test/screenshot_test.dart
-      - name: Telegram — сборка готова
-        if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
+
+  ios-check:
+    # iOS (IPA) собираем для каждого приложения автоматически, вместе с APK. Отключить для проекта:
+    # положить пустой файл projects/<slug>/.no-ios (например, если пакеты только под Android/Windows).
+    # Репозиторий публичный → Mac-минуты бесплатны. На PR не строим (только на push).
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    outputs:
+      build_ios: ${{ steps.check.outputs.build_ios }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: projects/pleer/.no-ios
+      - id: check
         run: |
-          python3 ../../scripts/telegram_notify.py --silent --photo build/telegram/screenshot.png --file build/app/outputs/flutter-apk/app-release.apk --text "✅ <b>Плеер</b>: новая сборка №$BUILD_NUMBER (ветка ${{ github.ref_name }})\nНажми на файл → Установить.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка на GitHub</a>"
-      - name: Telegram — выпуск
-        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --photo build/telegram/screenshot.png --file build/app/outputs/flutter-apk/app-release.apk --text "🚀 <b>Плеер</b>: выпуск слит в main, сборка №$BUILD_NUMBER\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">сборка на GitHub</a>"
-      - name: Telegram — ушло в Google Play
-        if: ${{ success() && steps.play.outputs.ok == 'true' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --text "📲 <b>Плеер</b>: сборка №$BUILD_NUMBER загружена в Google Play (внутреннее тестирование). Обновится у тестировщиков в течение часа."
-      - name: Telegram — сборка упала
-        if: ${{ failure() && github.event_name != 'pull_request' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --text "❌ <b>Плеер</b>: сборка упала (ветка ${{ github.ref_name }}) на шаге: ${{ steps.analyze.outcome == 'failure' && 'flutter analyze (ошибки в коде)' || steps.test.outcome == 'failure' && 'flutter test (тесты)' || steps.pubget.outcome == 'failure' && 'flutter pub get (пакеты)' || steps.apk.outcome == 'failure' && 'сборка APK' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
+          if [ ! -f projects/pleer/.no-ios ]; then echo "build_ios=true" >> "$GITHUB_OUTPUT"; fi
 
   ios:
-    # Сборка для iPhone — только если в проекте есть папка ios/ (включить: flutter create --platforms=ios .).
-    # Без подписи: на свой айфон ставится через AltStore / Sideloadly (навык flutter-ios-personal).
-    # Mac в GitHub тратит бесплатные минуты в 10 раз быстрее — поэтому только на push, не на PR.
-    # hashFiles() нельзя в if на уровне job (workflow не запускался) → включается переменной репозитория PLEER_IOS=on
-    if: ${{ github.event_name != 'pull_request' && vars.PLEER_IOS == 'on' }}
+    # Сборка для iPhone (.ipa, без подписи). Строится автоматически для каждого приложения/игры.
+    # На айфон ставится через AltStore / Sideloadly (навык flutter-ios-personal). Отключить — файл .no-ios.
+    needs: [ios-check]
+    if: ${{ needs.ios-check.outputs.build_ios == 'true' }}
     runs-on: macos-latest
+    permissions:
+      contents: write   # .ipa в тестовый релиз pleer-test
     defaults:
       run:
         working-directory: projects/pleer
@@ -188,6 +206,11 @@ jobs:
           flutter-version: 3.50.1
           channel: stable
           cache: true
+      - name: Создать ios/, если его нет
+        run: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios --org com.aistudio --project-name pleer .
+          fi
       - id: pubget
         run: flutter pub get
       - id: build
@@ -203,22 +226,15 @@ jobs:
           name: pleer-ipa
           path: projects/pleer/build/pleer.ipa
           retention-days: 30
-      - name: Telegram — сборка для iPhone
-        if: ${{ success() && vars.TELEGRAM_BUILDS != 'off' }}
+      - name: .ipa в тестовый релиз pleer-test (прямая ссылка)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 ../../scripts/telegram_notify.py --silent --file build/pleer.ipa --text "🍏 <b>Плеер</b>: сборка для iPhone (ветка ${{ github.ref_name }}). Сохрани файл на компьютер и установи через AltStore или Sideloadly."
-      - name: Telegram — сборка для iPhone упала
-        if: ${{ failure() }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-        run: |
-          python3 ../../scripts/telegram_notify.py --text "❌ <b>Плеер</b>: сборка для iPhone упала на шаге: ${{ steps.build.outcome == 'failure' && 'сборка .ipa' || steps.pubget.outcome == 'failure' && 'пакеты' || 'другой шаг' }}. Студия чинит сама."
+          repo="${{ github.repository }}"
+          gh release create pleer-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Волна — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload pleer-test build/pleer.ipa --repo "$repo" --clobber
+          echo "iPhone: ${{ github.server_url }}/$repo/releases/download/pleer-test/pleer.ipa" | tee -a "$GITHUB_STEP_SUMMARY"
 
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)
