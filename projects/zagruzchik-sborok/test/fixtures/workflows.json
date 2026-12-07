@@ -1,0 +1,7 @@
+{ "total_count": 5, "workflows": [
+  { "id": 1, "name": "chistka-pk", "path": ".github/workflows/chistka-pk.yml", "state": "active" },
+  { "id": 2, "name": "studio-check", "path": ".github/workflows/studio-check.yml", "state": "active" },
+  { "id": 3, "name": "studio-board", "path": ".github/workflows/studio-board.yml", "state": "active" },
+  { "id": 4, "name": "pk-panel", "path": ".github/workflows/pk-panel.yml", "state": "active" },
+  { "id": 5, "name": "old", "path": ".github/workflows/old.yml", "state": "disabled_manually" }
+] }
