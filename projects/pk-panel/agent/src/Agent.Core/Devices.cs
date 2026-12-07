@@ -5,7 +5,19 @@ namespace PkPanel.Agent.Core;
 
 public sealed record DeviceInfo(string Id, string Name, DateTimeOffset CreatedUtc);
 
-/// <summary>Сопряжённые телефоны. На диск пишется только ключ-хеш токена (devices.json), сам токен не хранится.</summary>
+/// <summary>Защита ключей телефонов на диске. В Windows — DPAPI (LocalMachine); в тестах — подделка.</summary>
+public interface IKeyProtector
+{
+    string Protect(byte[] key);
+    /// <summary>null — не удалось расшифровать.</summary>
+    byte[]? Unprotect(string stored);
+}
+
+/// <summary>
+/// Сопряжённые телефоны. На диск пишется только ключ HMAC (SHA-256 от токена), сам токен не хранится.
+/// Поле «key» в devices.json защищено IKeyProtector (DPAPI LocalMachine) и лежит в папке с доступом только у SYSTEM и администраторов.
+/// Старое поле «keyHash» (открытое значение) читается и при первой записи заменяется защищённым «key».
+/// </summary>
 public sealed class DeviceStore
 {
     public const int MaxDevices = 16;
@@ -14,7 +26,11 @@ public sealed class DeviceStore
     {
         [JsonPropertyName("id")] public string Id { get; set; } = "";
         [JsonPropertyName("name")] public string Name { get; set; } = "";
-        [JsonPropertyName("keyHash")] public string KeyHash { get; set; } = "";
+        /// <summary>Ключ HMAC. Новый формат: защищённая строка; без протектора — base64url.</summary>
+        [JsonPropertyName("key")] public string? Key { get; set; }
+        /// <summary>Старый формат: открытый ключ base64url.</summary>
+        [JsonPropertyName("keyHash")] public string? LegacyKeyHash { get; set; }
+        [JsonIgnore] public byte[]? KeyBytes { get; set; }
         [JsonPropertyName("created")] public DateTimeOffset Created { get; set; }
     }
 
@@ -25,6 +41,7 @@ public sealed class DeviceStore
     }
 
     private readonly string? _path;
+    private readonly IKeyProtector? _protector;
     private readonly TimeProvider _time;
     private readonly IAgentLog _log;
     private readonly object _lock = new();
@@ -32,9 +49,10 @@ public sealed class DeviceStore
 
     public event Action? Changed;
 
-    public DeviceStore(string? path = null, TimeProvider? time = null, IAgentLog? log = null)
+    public DeviceStore(string? path = null, TimeProvider? time = null, IAgentLog? log = null, IKeyProtector? protector = null)
     {
         _path = path;
+        _protector = protector;
         _time = time ?? TimeProvider.System;
         _log = log ?? NullLog.Instance;
         Load();
@@ -46,8 +64,26 @@ public sealed class DeviceStore
         try
         {
             var m = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(_path));
-            if (m?.Devices is not null)
-                _devices = m.Devices.Where(d => !string.IsNullOrEmpty(d.Id) && AgentCrypto.FromBase64Url(d.KeyHash) is { Length: 32 }).ToList();
+            if (m?.Devices is null) return;
+            var needResave = false;
+            var list = new List<Rec>();
+            foreach (var d in m.Devices)
+            {
+                if (string.IsNullOrEmpty(d.Id)) continue;
+                byte[]? key;
+                if (!string.IsNullOrEmpty(d.Key))
+                    key = _protector is not null ? _protector.Unprotect(d.Key) : AgentCrypto.FromBase64Url(d.Key);
+                else
+                {
+                    key = d.LegacyKeyHash is null ? null : AgentCrypto.FromBase64Url(d.LegacyKeyHash);
+                    if (key is { Length: 32 } && _protector is not null) needResave = true; // открытый ключ → защищённый
+                }
+                if (key is not { Length: 32 }) { _log.Warn($"devices.json: ключ телефона {LogText.Escape(d.Id)} не читается, запись пропущена"); continue; }
+                d.KeyBytes = key;
+                list.Add(d);
+            }
+            _devices = list;
+            if (needResave) Save();
         }
         catch (Exception e) when (e is JsonException or IOException)
         {
@@ -61,7 +97,12 @@ public sealed class DeviceStore
         var dir = Path.GetDirectoryName(_path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(new FileModel { Devices = _devices }, new JsonSerializerOptions { WriteIndented = true }));
+        foreach (var d in _devices)
+        {
+            d.Key = _protector is not null ? _protector.Protect(d.KeyBytes!) : AgentCrypto.Base64Url(d.KeyBytes!);
+            d.LegacyKeyHash = null;
+        }
+        File.WriteAllText(tmp, JsonSerializer.Serialize(new FileModel { Devices = _devices }, new JsonSerializerOptions { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }));
         File.Move(tmp, _path, true);
     }
 
@@ -83,7 +124,7 @@ public sealed class DeviceStore
             {
                 Id = AgentCrypto.NewId(),
                 Name = SanitizeName(deviceName),
-                KeyHash = AgentCrypto.Base64Url(AgentCrypto.KeyFromToken(token)),
+                KeyBytes = AgentCrypto.KeyFromToken(token),
                 Created = _time.GetUtcNow(),
             };
             _devices.Add(rec);
@@ -102,8 +143,7 @@ public sealed class DeviceStore
             string? found = null;
             foreach (var d in _devices) // перебираем все без раннего выхода
             {
-                var key = AgentCrypto.FromBase64Url(d.KeyHash)!;
-                if (AgentCrypto.MacEquals(AgentCrypto.Mac(key, nonce), mac)) found = d.Id;
+                if (AgentCrypto.MacEquals(AgentCrypto.Mac(d.KeyBytes!, nonce), mac)) found = d.Id;
             }
             return found;
         }
@@ -114,7 +154,7 @@ public sealed class DeviceStore
         lock (_lock)
         {
             var d = _devices.FirstOrDefault(x => x.Id == id);
-            return d is null ? null : AgentCrypto.FromBase64Url(d.KeyHash);
+            return d?.KeyBytes?.ToArray();
         }
     }
 

@@ -5,23 +5,26 @@ using PkPanel.Agent.Core;
 
 namespace PkPanel.Agent.Win;
 
-/// <summary>Отвечает на UDP-поиск телефона: PKPANEL_DISCOVER 1 → JSON {agentId,name,port,proto}.</summary>
+/// <summary>Отвечает на UDP-поиск телефона: PKPANEL_DISCOVER 1 → JSON {agentId,name,port}. Не чаще 1 ответа в секунду на IP.</summary>
 internal sealed class UdpResponder : IDisposable
 {
     private readonly AgentSettings _settings;
+    private readonly LocalNetFilter _net;
     private readonly IAgentLog _log;
     private readonly CancellationTokenSource _cts = new();
     private UdpClient? _udp;
-    private readonly Dictionary<string, DateTime> _lastReply = new();
+    private readonly RateGate _rate = new(TimeSpan.FromSeconds(1));
+    private readonly RateGate _warnRate = new(TimeSpan.FromSeconds(30));
 
-    public UdpResponder(AgentSettings settings, IAgentLog log) { _settings = settings; _log = log; }
+    public UdpResponder(AgentSettings settings, LocalNetFilter net, IAgentLog log) { _settings = settings; _net = net; _log = log; }
 
     public void Start()
     {
         try
         {
             _udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
-            _udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            // Порт только наш: другая программа не может сесть на него рядом и подслушивать запросы.
+            _udp.ExclusiveAddressUse = true;
             _udp.Client.Bind(new IPEndPoint(IPAddress.Any, Discovery.UdpPort));
         }
         catch (Exception e)
@@ -43,13 +46,13 @@ internal sealed class UdpResponder : IDisposable
             {
                 var r = await udp.ReceiveAsync(_cts.Token);
                 if (r.Buffer.Length > 64) continue;
-                if (!IpFilter.IsAllowed(r.RemoteEndPoint.Address)) { _log.Warn($"UDP-поиск не из своей сети: {r.RemoteEndPoint.Address}"); continue; }
-
                 var key = r.RemoteEndPoint.Address.ToString();
-                var now = DateTime.UtcNow;
-                if (_lastReply.TryGetValue(key, out var t) && now - t < TimeSpan.FromMilliseconds(200)) continue;
-                if (_lastReply.Count > 200) _lastReply.Clear();
-                _lastReply[key] = now;
+                if (!_net.IsAllowed(r.RemoteEndPoint.Address))
+                {
+                    if (_warnRate.Allow(key)) _log.Warn($"UDP-поиск не из своей сети: {key}");
+                    continue;
+                }
+                if (!_rate.Allow(key)) continue;
 
                 var reply = Discovery.BuildReply(Encoding.UTF8.GetString(r.Buffer), _settings.AgentId, _settings.Name, _settings.Port);
                 if (reply is null) continue;

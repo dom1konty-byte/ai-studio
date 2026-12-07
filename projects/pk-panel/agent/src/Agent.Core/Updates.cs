@@ -8,6 +8,11 @@ public sealed record UpdateOffer(Version Version, string Tag, Uri InstallerUrl, 
 
 public static partial class AgentUpdates
 {
+    /// <summary>
+    /// Репозиторий обновлений зашит в код: его нельзя подменить через settings.json (иначе чужой setup.exe запустился бы от администратора).
+    /// Настройка studioRepo относится только к «Студии».
+    /// </summary>
+    public const string Repo = "dom1konty-byte/ai-studio";
     public const string TagPrefix = "pk-panel-agent-v";
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
 
@@ -103,4 +108,41 @@ public static partial class AgentUpdates
     private sealed record Asset(string? Name, string? Url, long Size);
 
     private static string? Str(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+}
+
+/// <summary>Содержимое update.json: время последней проверки и найденное, но ещё не установленное обновление.</summary>
+public sealed class UpdateState
+{
+    [System.Text.Json.Serialization.JsonPropertyName("lastCheck")] public DateTimeOffset? LastCheck { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("offer")] public StoredOffer? Offer { get; set; }
+
+    public sealed class StoredOffer
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("version")] public string? Version { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("tag")] public string? Tag { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("installerUrl")] public string? InstallerUrl { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("shaUrl")] public string? ShaUrl { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")] public string? Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("size")] public long Size { get; set; }
+    }
+
+    public static StoredOffer? From(UpdateOffer? o) => o is null ? null : new StoredOffer
+    {
+        Version = o.Version.ToString(), Tag = o.Tag, InstallerUrl = o.InstallerUrl.AbsoluteUri, ShaUrl = o.ShaUrl.AbsoluteUri,
+        Name = o.InstallerName, Size = o.Size,
+    };
+
+    /// <summary>Сохранённое предложение, если оно ещё новее текущей версии и адреса из репозитория обновлений. Иначе null.</summary>
+    public UpdateOffer? ValidOffer(Version current)
+    {
+        var o = Offer;
+        if (o is null) return null;
+        var tagVer = AgentUpdates.ParseTag(o.Tag);
+        if (tagVer is null || !Version.TryParse(o.Version, out _) || AgentUpdates.ParseVersion(o.Version) != tagVer) return null;
+        if (!AgentUpdates.IsNewer(tagVer, current)) return null;
+        if (!Uri.TryCreate(o.InstallerUrl, UriKind.Absolute, out var exe) || !Uri.TryCreate(o.ShaUrl, UriKind.Absolute, out var sha)) return null;
+        if (!AgentUpdates.IsExpectedAssetUrl(exe, AgentUpdates.Repo) || !AgentUpdates.IsExpectedAssetUrl(sha, AgentUpdates.Repo)) return null;
+        if (string.IsNullOrWhiteSpace(o.Name) || o.Name.Any(char.IsControl) || o.Size < 0) return null;
+        return new UpdateOffer(tagVer, o.Tag!, exe, sha, o.Name, o.Size);
+    }
 }

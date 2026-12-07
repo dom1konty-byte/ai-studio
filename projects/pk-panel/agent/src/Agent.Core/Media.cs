@@ -155,7 +155,9 @@ public static class MediaTimeline
 public sealed class MediaService
 {
     public const int SeekSeconds = 20;
-    private const int MaxCoverTries = 3;
+    /// <summary>Попыток получить обложку новой дорожки и пауза между ними.</summary>
+    public const int MaxCoverTries = 8;
+    public static readonly TimeSpan CoverRetryInterval = TimeSpan.FromSeconds(1);
 
     private readonly IMediaBackend _backend;
     private readonly TimeProvider _time;
@@ -169,6 +171,9 @@ public sealed class MediaService
     private string? _trackKey;
     private string? _cover;
     private int _coverTries;
+    private DateTimeOffset _lastCoverTry;
+    private string? _lastKnownHash;   // хеш последней принятой обложки (у прошлой дорожки)
+    private string? _staleHash;       // хеш обложки прошлой дорожки: новую дорожку с таким хешем не принимаем
 
     public MediaService(IMediaBackend backend, TimeProvider? time = null, IAgentLog? log = null)
     {
@@ -184,7 +189,7 @@ public sealed class MediaService
     public MediaState? Current { get { lock (_lock) return _state; } }
 
     /// <summary>Последняя команда (для тестов).</summary>
-    public Task? PendingCommand { get; private set; }
+    internal Task? PendingCommand { get; private set; }
 
     public async Task<MediaState?> PollAsync(CancellationToken ct = default)
     {
@@ -211,17 +216,33 @@ public sealed class MediaService
             var title = Clean(pick.Title, 200);
             var artist = Clean(pick.Artist, 200);
             var key = pick.AppId + "\n" + title + "\n" + artist;
-            if (key != _trackKey) { _trackKey = key; _cover = null; _coverTries = 0; }
+            var now = _time.GetUtcNow();
+            if (key != _trackKey)
+            {
+                // Новая дорожка: Windows может ещё отдавать обложку прошлой — запоминаем её хеш и не принимаем такую.
+                _trackKey = key; _cover = null; _coverTries = 0; _lastCoverTry = DateTimeOffset.MinValue;
+                _staleHash = _lastKnownHash;
+            }
 
-            if (_cover is null && _coverTries < MaxCoverTries)
+            if (_cover is null && _coverTries < MaxCoverTries && now - _lastCoverTry >= CoverRetryInterval)
             {
                 _coverTries++;
-                try { _cover = await _backend.GetCoverPngAsync(pick.AppId, ct); }
+                _lastCoverTry = now;
+                try
+                {
+                    var got = await _backend.GetCoverPngAsync(pick.AppId, ct);
+                    if (got is not null)
+                    {
+                        var h = HashOf(got);
+                        // Хеш прошлой дорожки: пропускаем (ждём новую). Последняя попытка принимает любую:
+                        // две дорожки одного альбома честно имеют одну обложку.
+                        if (h != _staleHash || _coverTries >= MaxCoverTries) { _cover = got; _lastKnownHash = h; }
+                    }
+                }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception e) { _log.Warn("Обложка: " + e.Message); }
             }
 
-            var now = _time.GetUtcNow();
             var info = new MediaInfo(title, artist, MediaAppNames.Friendly(pick.AppId),
                 pick.Status == MediaStatus.Playing,
                 MediaTimeline.PositionSeconds(pick, now), MediaTimeline.DurationSeconds(pick),
@@ -284,6 +305,9 @@ public sealed class MediaService
             default: action = default; return false;
         }
     }
+
+    private static string HashOf(string cover) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(cover)));
 
     private static string Clean(string? s, int max)
     {

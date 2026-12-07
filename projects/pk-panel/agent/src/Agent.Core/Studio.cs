@@ -268,6 +268,7 @@ public sealed class StudioService
     private readonly IGhClient _gh;
     private readonly ClaudeSessionScanner? _sessions;
     private readonly Func<string> _repo;
+    private readonly Func<bool>? _showTitles;
     private readonly TimeProvider _time;
     private readonly IAgentLog _log;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -278,9 +279,10 @@ public sealed class StudioService
     private readonly Dictionary<string, (DateTimeOffset At, string? Stage)> _branchStage = new();
     private List<StudioProject> _lastProjects = new();
 
-    public StudioService(IGhClient gh, ClaudeSessionScanner? sessions, Func<string> repo, TimeProvider? time = null, IAgentLog? log = null)
+    /// <param name="showTitles">Показывать заголовки сессий Claude (настройка studioShowTitles). null или false — заголовок пустой, виден только проект.</param>
+    public StudioService(IGhClient gh, ClaudeSessionScanner? sessions, Func<string> repo, TimeProvider? time = null, IAgentLog? log = null, Func<bool>? showTitles = null)
     {
-        _gh = gh; _sessions = sessions; _repo = repo;
+        _gh = gh; _sessions = sessions; _repo = repo; _showTitles = showTitles;
         _time = time ?? TimeProvider.System;
         _log = log ?? NullLog.Instance;
     }
@@ -314,7 +316,14 @@ public sealed class StudioService
             }
 
             IReadOnlyList<StudioSession> sessions = Array.Empty<StudioSession>();
-            try { if (_sessions is not null) sessions = _sessions.Scan(); }
+            try
+            {
+                if (_sessions is not null)
+                {
+                    sessions = _sessions.Scan();
+                    if (!(_showTitles?.Invoke() ?? false)) sessions = sessions.Select(x => x with { Title = "" }).ToList();
+                }
+            }
             catch (Exception e) { _log.Warn("Сессии Claude: " + e.Message); }
 
             var snap = new StudioSnapshot(gh, projects, sessions, _time.GetUtcNow());
@@ -347,7 +356,10 @@ public sealed class StudioService
         using var sem = new SemaphoreSlim(4);
         await Task.WhenAll(need.Select(async p =>
         {
-            if (_branchStage.TryGetValue(p.Slug, out var cached) && now - cached.At < ReadmeTtl) return;
+            (DateTimeOffset At, string? Stage) cached;
+            bool has;
+            lock (_branchStage) has = _branchStage.TryGetValue(p.Slug, out cached);
+            if (has && now - cached.At < ReadmeTtl) return;
             await sem.WaitAsync(ct);
             try
             {

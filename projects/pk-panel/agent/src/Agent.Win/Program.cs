@@ -1,4 +1,6 @@
+using System.Security.AccessControl;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Principal;
 using PkPanel.Agent.Core;
 using PkPanel.Agent.Win.UI;
 
@@ -7,8 +9,9 @@ namespace PkPanel.Agent.Win;
 internal static class Program
 {
     // Одиночный экземпляр — только по своему мьютексу (урок: не по классу окна).
-    private const string MutexName = @"Global\PkPanelAgent.Single.6f2d1c";
-    private const string QuitEventName = @"Global\PkPanelAgent.Quit.6f2d1c";
+    // Local\ (сессия пользователя), а не Global\: чужая сессия не может занять имя заранее. Права — только SYSTEM и администраторы.
+    private const string MutexName = @"Local\PkPanelAgent.Single.6f2d1c";
+    private const string QuitEventName = @"Local\PkPanelAgent.Quit.6f2d1c";
 
     [STAThread]
     private static int Main(string[] args)
@@ -18,7 +21,7 @@ internal static class Program
         Mutex? mutex = null;
         try
         {
-            mutex = new Mutex(true, MutexName, out var created);
+            mutex = MutexAcl.Create(true, MutexName, out var created, MutexLock());
             if (!created) { mutex.Dispose(); return 0; }
         }
         catch (UnauthorizedAccessException) { return 0; } // мьютекс уже есть у экземпляра с другими правами
@@ -27,7 +30,14 @@ internal static class Program
         var log = new FileLog();
         try
         {
-            AppPaths.Ensure();
+            try { AppPaths.Ensure(); }
+            catch (Exception e)
+            {
+                FileLog.Crash("data-dir", e);
+                MessageBox.Show("Папка данных агента небезопасна или недоступна:\n" + e.Message, "ПК-панель", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+            DataMigration.Migrate(AppPaths.LegacyDir, AppPaths.Dir, log);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (_, e) => { FileLog.Crash("ui-thread", e.Exception); log.Warn("Сбой интерфейса: " + e.Exception.Message); };
             AppDomain.CurrentDomain.UnhandledException += (_, e) => FileLog.Crash("domain", e.ExceptionObject as Exception);
@@ -38,6 +48,7 @@ internal static class Program
 
             var settings = AgentSettings.LoadOrCreate();
             var cert = CertificateStore.LoadOrCreate(log);
+            var net = new LocalNetFilter(new WinNetworkInfo());
             var probe = new RealFileProbe();
             var tiles = new TileCatalog(AppPaths.Tiles, probe, log);
             tiles.Load();
@@ -45,27 +56,28 @@ internal static class Program
             var audio = new WinAudioController();
             var media = new MediaService(new WinMediaBackend(log), TimeProvider.System, log);
             var studio = new StudioService(new GhCli(log), new ClaudeSessionScanner(ClaudeSessionScanner.DefaultRoot(), TimeProvider.System, log),
-                () => settings.Repo, TimeProvider.System, log);
+                () => settings.Repo, TimeProvider.System, log, () => settings.StudioShowTitles);
             using var sensors = new WinSensorProvider(log);
             var ctx = new AgentContext
             {
                 AgentName = settings.Name,
                 AgentVersion = AgentHost.Version,
                 Pin = new PinManager(),
-                Devices = new DeviceStore(AppPaths.Devices, TimeProvider.System, log),
+                Devices = new DeviceStore(AppPaths.Devices, TimeProvider.System, log, new DpapiKeyProtector()),
                 Limiter = new AuthLimiter(),
                 Confirmations = new ConfirmationManager(),
                 Tiles = tiles,
                 Audio = audio,
                 Power = new WinPowerController(log),
                 Launcher = new ShellLauncher(log),
+                CertSha256Hex = CertificateStore.FingerprintLower(cert),
                 Media = media,
                 Studio = studio,
                 Log = log,
             };
 
-            var host = new AgentHost(settings, ctx, sensors, audio, cert, log);
-            var updates = new UpdateManager(log, () => settings.Repo, AgentHost.Version);
+            var host = new AgentHost(settings, ctx, sensors, audio, cert, net, log);
+            var updates = new UpdateManager(log, AgentHost.Version);
             var tray = new TrayApp(host, log, updates);
             using var updatesCts = new CancellationTokenSource();
             _ = Task.Run(() => updates.RunAsync(updatesCts.Token));
@@ -78,16 +90,23 @@ internal static class Program
                 tray.Notify("Сервер не запустился (порт " + settings.Port + " занят?). Подробности в agent.log.");
             }
 
-            var udp = new UdpResponder(settings, log);
+            var udp = new UdpResponder(settings, net, log);
             udp.Start();
 
             // Сигнал «выйти» от установщика (--quit при обновлении).
             EventWaitHandle? quit = null;
             try
             {
-                quit = new EventWaitHandle(false, EventResetMode.ManualReset, QuitEventName);
+                quit = EventWaitHandleAcl.Create(false, EventResetMode.ManualReset, QuitEventName, out var quitCreated, QuitSecurity());
+                if (!quitCreated)
+                {
+                    // Имя уже занято до нас (другим процессом) — доверять такому событию нельзя.
+                    log.Warn("Событие выхода уже существует (создано не нами), --quit отключён");
+                    quit.Dispose(); quit = null;
+                }
                 var q = quit;
-                new Thread(() => { try { q.WaitOne(); tray.Post(tray.ExitApp); } catch (ObjectDisposedException) { } }) { IsBackground = true }.Start();
+                if (q is not null)
+                    new Thread(() => { try { q.WaitOne(); tray.Post(tray.ExitApp); } catch (ObjectDisposedException) { } }) { IsBackground = true }.Start();
             }
             catch (Exception e) { log.Warn("Событие выхода не создано: " + e.Message); }
 
@@ -113,11 +132,27 @@ internal static class Program
         }
     }
 
+    private static MutexSecurity MutexLock()
+    {
+        var sec = new MutexSecurity();
+        sec.AddAccessRule(new MutexAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), MutexRights.FullControl, AccessControlType.Allow));
+        sec.AddAccessRule(new MutexAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), MutexRights.FullControl, AccessControlType.Allow));
+        return sec;
+    }
+
+    private static EventWaitHandleSecurity QuitSecurity()
+    {
+        var sec = new EventWaitHandleSecurity();
+        sec.AddAccessRule(new EventWaitHandleAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        sec.AddAccessRule(new EventWaitHandleAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        return sec;
+    }
+
     private static int SignalQuit()
     {
         try
         {
-            using var ev = EventWaitHandle.OpenExisting(QuitEventName);
+            using var ev = EventWaitHandle.OpenExisting(QuitEventName, EventWaitHandleRights.Modify | EventWaitHandleRights.Synchronize);
             ev.Set();
             return 0;
         }

@@ -16,6 +16,8 @@ public sealed class AgentContext
     public required IAudioController Audio { get; init; }
     public required IPowerController Power { get; init; }
     public required ITileLauncher Launcher { get; init; }
+    /// <summary>SHA-256 от DER сертификата сервера, hex нижнего регистра без двоеточий (64 символа). Нужен для проверки cb в pair.</summary>
+    public required string CertSha256Hex { get; init; }
     /// <summary>«Что играет». Нет — команды media_* отвечают unsupported.</summary>
     public MediaService? Media { get; init; }
     /// <summary>«Студия». Нет — сообщение studio не отправляется.</summary>
@@ -28,6 +30,14 @@ public sealed class SessionOutput
 {
     public List<string> Messages { get; } = new();
     public bool Close { get; set; }
+    /// <summary>Действия, которые хозяин выполняет ПОСЛЕ того, как Messages реально ушли (сон, выключение: ответ result должен дойти раньше).</summary>
+    public List<Action> AfterSend { get; } = new();
+
+    public void RunAfterSend()
+    {
+        foreach (var a in AfterSend.ToList()) a();
+        AfterSend.Clear();
+    }
 }
 
 /// <summary>Один WebSocket-клиент: hello → (auth | pair) → команды. Без сети: на входе строка, на выходе строки.</summary>
@@ -154,7 +164,7 @@ public sealed class ProtocolSession
     {
         _pairAttempts++;
         var pin = Str(root, "pin");
-        var res = _ctx.Pin.Verify(pin);
+        var res = _ctx.Pin.Verify(pin, _ip, Str(root, "cb"), _ctx.CertSha256Hex);
         if (res != PinResult.Ok)
         {
             var blocked = _ctx.Limiter.RegisterFailure(_ip);
@@ -236,7 +246,7 @@ public sealed class ProtocolSession
             case AudioDeviceNextCommand:
                 _ctx.Audio.NextDevice();
                 o.Messages.Add(Result(n, true, null));
-                o.Messages.Add(BuildCatalog());
+                o.Messages.Add(BuildAudio());
                 break;
             case AudioDeviceSetCommand s:
                 if (!_ctx.Audio.GetState().Devices.Any(d => d.Id == s.Id))
@@ -247,7 +257,7 @@ public sealed class ProtocolSession
                 }
                 _ctx.Audio.SetDevice(s.Id);
                 o.Messages.Add(Result(n, true, null));
-                o.Messages.Add(BuildCatalog());
+                o.Messages.Add(BuildAudio());
                 break;
             case LockCommand:
                 _ctx.Power.Lock();
@@ -270,8 +280,13 @@ public sealed class ProtocolSession
                 }
                 // Сначала ответ, потом действие: после сна/выключения отвечать будет некому.
                 o.Messages.Add(Result(n, true, null));
-                _ctx.Log.Info($"{_ip}: выполняется {c.Action}");
-                if (c.Action == "sleep") _ctx.Power.Sleep(); else _ctx.Power.Shutdown();
+                _ctx.Log.Info($"{_ip}: {c.Action} будет выполнен после отправки ответа");
+                var action = c.Action;
+                o.AfterSend.Add(() =>
+                {
+                    try { if (action == "sleep") _ctx.Power.Sleep(); else _ctx.Power.Shutdown(); }
+                    catch (Exception e) { _ctx.Log.Warn($"{_ip}: {action} не выполнен: {e.Message}"); }
+                });
                 break;
             }
             case MediaCommand mc:
@@ -305,6 +320,7 @@ public sealed class ProtocolSession
         }
     }
 
+    /// <summary>catalog: плитки (с иконками) и текущее состояние звука. Рассылается при входе и при смене плиток; изменения звука идут сообщением audio.</summary>
     public string BuildCatalog()
     {
         var a = _ctx.Audio.GetState();
@@ -312,15 +328,31 @@ public sealed class ProtocolSession
         {
             t = "catalog",
             tiles = _ctx.Tiles.Tiles.Select(x => new { x.Id, x.Name, x.Kind, x.IconPng, Available = TileValidator.IsAvailable(x, _ctx.Tiles.Probe) }).ToList(),
-            audio = new
-            {
-                devices = a.Devices.Select(d => new { d.Id, d.Name }).ToList(),
-                current = a.Current,
-                volume = a.Volume,
-                muted = a.Muted,
-            },
+            audio = AudioBody(a),
         });
     }
+
+    /// <summary>{t:"audio", volume, muted, current, devices:[{id,name}]} — малое сообщение при любом изменении звука.</summary>
+    public string BuildAudio()
+    {
+        var a = _ctx.Audio.GetState();
+        return Ser(new
+        {
+            t = "audio",
+            volume = a.Volume,
+            muted = a.Muted,
+            current = a.Current,
+            devices = a.Devices.Select(d => new { d.Id, d.Name }).ToList(),
+        });
+    }
+
+    private static object AudioBody(AudioState a) => new
+    {
+        devices = a.Devices.Select(d => new { d.Id, d.Name }).ToList(),
+        current = a.Current,
+        volume = a.Volume,
+        muted = a.Muted,
+    };
 
     private string? _sentCoverKey;
     private readonly object _mediaLock = new();
@@ -371,5 +403,5 @@ public sealed class ProtocolSession
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-    private static string Trunc(string? s) => s is null ? "" : (s.Length > 40 ? s[..40] : s).Replace('\n', ' ').Replace('\r', ' ');
+    private static string Trunc(string? s) => s is null ? "" : LogText.Escape(s.Length > 40 ? s[..40] : s);
 }

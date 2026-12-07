@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -19,20 +20,29 @@ public sealed record ConnectedPhone(string DeviceId, string Name, string Ip, Dat
 /// <summary>Сервер агента: Kestrel (wss, самоподписанный сертификат), сессии, рассылка stats и catalog.</summary>
 internal sealed class AgentHost : IAsyncDisposable
 {
-    public const string Version = "1.0.0";
-    private const int MaxSessions = 8;
-    private const int MaxPerIp = 4;
+    public static readonly string Version = typeof(AgentHost).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
+    private const int MaxQueued = 64;
+    private const int StatsMaxQueued = 4;
+
+    private sealed class OutItem
+    {
+        public required string Text;
+        /// <summary>Завершается, когда сообщение реально записано в сокет (true) или не ушло (false).</summary>
+        public TaskCompletionSource<bool>? Sent;
+    }
 
     private sealed class LiveSession
     {
-        public Guid Id = Guid.NewGuid();
+        public required Guid Id;
         public required WebSocket Ws;
         public required ProtocolSession Session;
         public required string Ip;
         public DateTimeOffset Since = DateTimeOffset.UtcNow;
-        public SemaphoreSlim SendLock = new(1, 1);
         public CancellationTokenSource Cts = new();
         public volatile bool Registered;
+        /// <summary>Единая очередь отправки: порядок сообщений строгий, пишет один писатель.</summary>
+        public Channel<OutItem> Out = Channel.CreateBounded<OutItem>(new BoundedChannelOptions(MaxQueued) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+        public Task Writer = Task.CompletedTask;
     }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -40,11 +50,14 @@ internal sealed class AgentHost : IAsyncDisposable
     private readonly IAgentLog _log;
     private readonly ISensorProvider _sensors;
     private readonly IAudioController _audio;
+    private readonly LocalNetFilter _net;
+    private readonly ConnectionGate _gate = new();
     private readonly ConcurrentDictionary<Guid, LiveSession> _live = new();
     private readonly CancellationTokenSource _stop = new();
     private WebApplication? _app;
     private string _audioSignature = "";
     private string _tilesSignature = "";
+    private DateTime _lastStatsRead = DateTime.MinValue;
     private readonly SemaphoreSlim _mediaGate = new(1, 1);
     private string? _mediaSignature;
 
@@ -53,14 +66,16 @@ internal sealed class AgentHost : IAsyncDisposable
     public X509Certificate2 Certificate { get; }
     public string CertFingerprint { get; }
 
-    public event Action? ConnectionsChanged;
-
     public AgentHost(AgentSettings settings, AgentContext ctx, ISensorProvider sensors, IAudioController audio,
-        X509Certificate2 cert, IAgentLog log)
+        X509Certificate2 cert, LocalNetFilter net, IAgentLog log)
     {
-        Settings = settings; Context = ctx; _sensors = sensors; _audio = audio; Certificate = cert; _log = log;
+        Settings = settings; Context = ctx; _sensors = sensors; _audio = audio; Certificate = cert; _net = net; _log = log;
         CertFingerprint = CertificateStore.Fingerprint(cert);
-        ctx.Tiles.Changed += () => _ = BroadcastCatalogAsync();
+        ctx.Tiles.Changed += () =>
+        {
+            _tilesSignature = Context.Tiles.AvailabilitySignature();
+            _ = BroadcastCatalogAsync();
+        };
         ctx.Devices.Changed += OnDevicesChanged;
         if (ctx.Media is not null) ctx.Media.Changed += () => _ = PushMediaAsync(false);
     }
@@ -89,7 +104,7 @@ internal sealed class AgentHost : IAsyncDisposable
                 lo.Use(next => async conn =>
                 {
                     var ep = conn.RemoteEndPoint as IPEndPoint;
-                    if (!IpFilter.IsAllowed(ep?.Address))
+                    if (!_net.IsAllowed(ep?.Address))
                     {
                         _log.Warn($"Соединение не из своей сети отклонено: {ep?.Address}");
                         conn.Abort();
@@ -126,7 +141,7 @@ internal sealed class AgentHost : IAsyncDisposable
     private async Task HandleRequestAsync(HttpContext http)
     {
         var ip = http.Connection.RemoteIpAddress;
-        if (!IpFilter.IsAllowed(ip)) { http.Response.StatusCode = 403; return; }
+        if (!_net.IsAllowed(ip)) { http.Response.StatusCode = 403; return; }
         var ipKey = IpFilter.Key(ip!);
 
         if (http.Request.Path != "/ws") { http.Response.StatusCode = 404; return; }
@@ -138,26 +153,32 @@ internal sealed class AgentHost : IAsyncDisposable
         }
         if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }
         if (Context.Limiter.IsBlocked(ipKey)) { http.Response.StatusCode = 403; return; }
-        if (_live.Count >= MaxSessions || _live.Values.Count(l => l.Ip == ipKey) >= MaxPerIp)
+        var id = Guid.NewGuid();
+        if (!_gate.TryEnter(id, ipKey))
         {
             _log.Warn($"{ipKey}: слишком много соединений");
             http.Response.StatusCode = 503;
             return;
         }
 
-        using var ws = await http.WebSockets.AcceptWebSocketAsync();
-        var live = new LiveSession { Ws = ws, Session = new ProtocolSession(Context, ip!), Ip = ipKey };
-        _live[live.Id] = live;
-        try { await RunSessionAsync(live, http.RequestAborted); }
-        catch (Exception e) when (e is OperationCanceledException or WebSocketException or IOException) { }
-        catch (Exception e) { _log.Warn($"{ipKey}: сбой сессии: {e.Message}"); FileLog.Crash("session", e); }
-        finally
+        LiveSession? live = null;
+        try
         {
-            _live.TryRemove(live.Id, out _);
-            live.Cts.Cancel();
-            ConnectionsChanged?.Invoke();
-            try { ws.Abort(); } catch { }
+            using var ws = await http.WebSockets.AcceptWebSocketAsync();
+            live = new LiveSession { Id = id, Ws = ws, Session = new ProtocolSession(Context, ip!), Ip = ipKey };
+            _live[live.Id] = live;
+            try { await RunSessionAsync(live, http.RequestAborted); }
+            catch (Exception e) when (e is OperationCanceledException or WebSocketException or IOException) { }
+            catch (Exception e) { _log.Warn($"{ipKey}: сбой сессии: {LogText.Escape(e.Message)}"); FileLog.Crash("session", e); }
+            finally
+            {
+                _live.TryRemove(live.Id, out _);
+                live.Out.Writer.TryComplete();
+                live.Cts.Cancel();
+                try { ws.Abort(); } catch { }
+            }
         }
+        finally { _gate.Leave(id); }
     }
 
     private async Task RunSessionAsync(LiveSession live, CancellationToken requestAborted)
@@ -166,8 +187,9 @@ internal sealed class AgentHost : IAsyncDisposable
         link.CancelAfter(TimeSpan.FromSeconds(10)); // на вход — 10 секунд
         var ct = link.Token;
 
+        live.Writer = Task.Run(() => WriterLoopAsync(live));
         var start = live.Session.Start();
-        if (!await SendAllAsync(live, start, ct)) return;
+        if (!await SendOutputAsync(live, start, ct)) return;
 
         var buf = new byte[4096];
         using var ms = new MemoryStream();
@@ -190,48 +212,103 @@ internal sealed class AgentHost : IAsyncDisposable
 
             var wasAuth = live.Session.IsAuthenticated;
             var o = live.Session.Handle(text);
-            if (!await SendAllAsync(live, o, ct)) return;
+            if (!await SendOutputAsync(live, o, ct)) return;
             if (o.Close) { await CloseAsync(live, WebSocketCloseStatus.PolicyViolation, "closed"); return; }
 
             if (!wasAuth && live.Session.IsAuthenticated)
             {
                 live.Registered = true;
+                _gate.MarkAuthenticated(live.Id);
                 link.CancelAfter(Timeout.InfiniteTimeSpan); // вошли — таймаут входа снят
-                ConnectionsChanged?.Invoke();
                 _ = Task.Run(OnPhoneEnteredAsync);
             }
         }
     }
 
-    private async Task<bool> SendAllAsync(LiveSession live, SessionOutput o, CancellationToken ct)
+    /// <summary>
+    /// Кладёт ответы сессии в очередь отправки. Если есть действия «после отправки» (сон, выключение),
+    /// ждёт, пока последнее сообщение реально ушло, и только потом запускает их.
+    /// </summary>
+    private async Task<bool> SendOutputAsync(LiveSession live, SessionOutput o, CancellationToken ct)
     {
-        foreach (var m in o.Messages)
-            if (!await SendAsync(live, m, false, ct)) return false;
+        TaskCompletionSource<bool>? last = null;
+        for (var i = 0; i < o.Messages.Count; i++)
+        {
+            var wait = i == o.Messages.Count - 1 && o.AfterSend.Count > 0;
+            if (wait) last = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!await EnqueueAsync(live, o.Messages[i], last, ct)) return false;
+        }
         if (o.Close && o.Messages.Count == 0) { await CloseAsync(live, WebSocketCloseStatus.PolicyViolation, "closed"); return false; }
+        if (last is not null)
+        {
+            bool sent;
+            try { sent = await last.Task.WaitAsync(TimeSpan.FromSeconds(5), ct); }
+            catch (Exception e) when (e is TimeoutException or OperationCanceledException) { sent = false; }
+            // Ответ не ушёл (телефон пропал) — действие всё равно подтверждено телефоном, выполняем.
+            _ = sent;
+            _ = Task.Run(o.RunAfterSend);
+        }
         return true;
     }
 
-    private async Task<bool> SendAsync(LiveSession live, string text, bool dropIfBusy, CancellationToken ct = default)
+    private static async ValueTask<bool> EnqueueAsync(LiveSession live, string text, TaskCompletionSource<bool>? sent, CancellationToken ct)
     {
-        if (dropIfBusy) { if (!await live.SendLock.WaitAsync(0, CancellationToken.None)) return true; }
-        else
-        {
-            try { await live.SendLock.WaitAsync(ct); } catch (OperationCanceledException) { return false; }
-        }
         try
         {
-            if (live.Ws.State != WebSocketState.Open) return false;
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(live.Cts.Token);
-            cts.CancelAfter(TimeSpan.FromSeconds(5));
-            await live.Ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, cts.Token);
+            await live.Out.Writer.WriteAsync(new OutItem { Text = text, Sent = sent }, ct);
             return true;
         }
-        catch { live.Cts.Cancel(); return false; }
-        finally { live.SendLock.Release(); }
+        catch (Exception e) when (e is ChannelClosedException or OperationCanceledException) { return false; }
+    }
+
+    /// <summary>Рассылка без ожидания. droppable (stats) — при забитой очереди сообщение пропускается.</summary>
+    private void Send(LiveSession live, string text, bool droppable)
+    {
+        if (droppable)
+        {
+            if (live.Out.Reader.Count >= StatsMaxQueued) return;
+            live.Out.Writer.TryWrite(new OutItem { Text = text });
+            return;
+        }
+        _ = EnqueueAsync(live, text, null, _stop.Token);
+    }
+
+    /// <summary>Единственный писатель в сокет сессии: сообщения уходят строго по порядку.</summary>
+    private async Task WriterLoopAsync(LiveSession live)
+    {
+        try
+        {
+            await foreach (var item in live.Out.Reader.ReadAllAsync(live.Cts.Token))
+            {
+                var ok = false;
+                try
+                {
+                    if (live.Ws.State == WebSocketState.Open)
+                    {
+                        using var cts = CancellationTokenSource.CreateLinkedTokenSource(live.Cts.Token);
+                        cts.CancelAfter(TimeSpan.FromSeconds(5));
+                        await live.Ws.SendAsync(Encoding.UTF8.GetBytes(item.Text), WebSocketMessageType.Text, true, cts.Token);
+                        ok = true;
+                    }
+                }
+                catch { /* ok остаётся false */ }
+                item.Sent?.TrySetResult(ok);
+                if (!ok) { live.Cts.Cancel(); break; }
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            live.Out.Writer.TryComplete();
+            while (live.Out.Reader.TryRead(out var rest)) rest.Sent?.TrySetResult(false);
+        }
     }
 
     private static async Task CloseAsync(LiveSession live, WebSocketCloseStatus status, string reason)
     {
+        // Сначала дописываем очередь (в ней может быть сообщение об ошибке), потом закрываем.
+        live.Out.Writer.TryComplete();
+        try { await live.Writer.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -251,11 +328,19 @@ internal sealed class AgentHost : IAsyncDisposable
             while (await timer.WaitForNextTickAsync(_stop.Token))
             {
                 if (!_live.Values.Any(l => l.Registered)) continue;
+                var gap = DateTime.UtcNow - _lastStatsRead;
                 string json;
-                try { json = ProtocolSession.BuildStats(_sensors.Read()); }
-                catch (Exception e) { _log.Warn("Датчики: " + e.Message); continue; }
+                try
+                {
+                    var snap = _sensors.Read();
+                    _lastStatsRead = DateTime.UtcNow;
+                    // После паузы счётчики (PDH, сеть) отдают среднее за всё время простоя: первый замер выбрасываем.
+                    if (gap > TimeSpan.FromSeconds(3)) continue;
+                    json = ProtocolSession.BuildStats(snap);
+                }
+                catch (Exception e) { _log.Warn("Датчики: " + LogText.Escape(e.Message)); continue; }
                 foreach (var l in _live.Values.Where(l => l.Registered))
-                    _ = SendAsync(l, json, true);
+                    Send(l, json, true);
             }
         }
         catch (OperationCanceledException) { }
@@ -272,11 +357,16 @@ internal sealed class AgentHost : IAsyncDisposable
             while (await timer.WaitForNextTickAsync(_stop.Token))
             {
                 // Файлы и папки плиток проверяем раз в 10 с: новое значение available уходит в catalog.
-                if (++tick % 5 == 0) _tilesSignature = Context.Tiles.AvailabilitySignature();
+                if (++tick % 5 == 0)
+                {
+                    var tiles = Context.Tiles.AvailabilitySignature();
+                    if (tiles != _tilesSignature) { _tilesSignature = tiles; await BroadcastCatalogAsync(); }
+                }
+                // Любое изменение звука на ПК — малое сообщение audio (без иконок плиток).
                 var sig = AudioSignature();
                 if (sig == _audioSignature) continue;
                 _audioSignature = sig;
-                await BroadcastCatalogAsync();
+                BroadcastAudio();
             }
         }
         catch (OperationCanceledException) { }
@@ -315,7 +405,7 @@ internal sealed class AgentHost : IAsyncDisposable
                 _mediaSignature = sig;
                 if (!changed && !(st?.Info.Playing ?? false)) return;
                 foreach (var l in _live.Values.Where(l => l.Registered))
-                    _ = SendAsync(l, l.Session.BuildMedia(st), false, _stop.Token);
+                    Send(l, l.Session.BuildMedia(st), false);
             }
             finally { _mediaGate.Release(); }
         }
@@ -343,7 +433,7 @@ internal sealed class AgentHost : IAsyncDisposable
             var snap = await studio.RefreshAsync(_stop.Token);
             var json = ProtocolSession.BuildStudio(snap);
             foreach (var l in _live.Values.Where(l => l.Registered))
-                _ = SendAsync(l, json, false, _stop.Token);
+                Send(l, json, false);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { _log.Warn("Студия: " + e.Message); FileLog.Crash("studio", e); }
@@ -361,14 +451,23 @@ internal sealed class AgentHost : IAsyncDisposable
     private string AudioSignature()
     {
         var s = _audio.GetState();
-        return string.Join("|", s.Devices.Select(d => d.Id + "=" + d.Name)) + "#" + s.Current + "#" + s.Volume + "#" + s.Muted + "#" + _tilesSignature;
+        return string.Join("|", s.Devices.Select(d => d.Id + "=" + d.Name)) + "#" + s.Current + "#" + s.Volume + "#" + s.Muted;
     }
 
-    private async Task BroadcastCatalogAsync()
+    private Task BroadcastCatalogAsync()
     {
         foreach (var l in _live.Values.Where(l => l.Registered))
         {
-            try { await SendAsync(l, l.Session.BuildCatalog(), false, _stop.Token); } catch { }
+            try { Send(l, l.Session.BuildCatalog(), false); } catch { }
+        }
+        return Task.CompletedTask;
+    }
+
+    private void BroadcastAudio()
+    {
+        foreach (var l in _live.Values.Where(l => l.Registered))
+        {
+            try { Send(l, l.Session.BuildAudio(), false); } catch { }
         }
     }
 
@@ -384,7 +483,6 @@ internal sealed class AgentHost : IAsyncDisposable
                 try { l.Ws.Abort(); } catch { }
             }
         }
-        ConnectionsChanged?.Invoke();
     }
 
     public async ValueTask DisposeAsync()

@@ -1,13 +1,17 @@
 using System.Diagnostics;
 using System.Text;
 using PkPanel.Agent.Core;
+using PkPanel.Agent.Win.Native;
 
 namespace PkPanel.Agent.Win;
 
 /// <summary>
-/// Запуск `gh api &lt;endpoint&gt;` без оболочки, аргументы отдельными элементами. Только эндпоинты из белого списка (GhEndpoints.IsAllowed),
-/// только чтение. gh ищется в Program Files и в папках PATH внутри Program Files/Windows: агент работает с правами администратора,
-/// запускать exe из папки, куда пишет обычный пользователь, нельзя.
+/// Запуск `gh api &lt;endpoint&gt;` без оболочки, аргументы отдельными элементами. Только эндпоинты из белого списка (GhEndpoints.IsAllowed), только чтение.
+/// Агент работает с правами администратора, поэтому gh берётся ТОЛЬКО по фиксированному пути
+/// %ProgramFiles%\GitHub CLI\gh.exe (и %ProgramW6432%): PATH не просматривается. Перед запуском проверяется подпись Authenticode
+/// (WinVerifyTrust) и что издатель содержит «GitHub». Окружение процесса чистое: только то, что нужно gh.
+/// Вход gh хранится в Windows Credential Manager и в %APPDATA% пользователя: агент работает от того же пользователя
+/// (задача планировщика при входе), поэтому USERPROFILE/APPDATA/LOCALAPPDATA передаются и вход виден.
 /// </summary>
 internal sealed class GhCli : IGhClient
 {
@@ -15,7 +19,8 @@ internal sealed class GhCli : IGhClient
     private const int MaxOutputChars = 4 * 1024 * 1024;
 
     private readonly IAgentLog _log;
-    private string? _path;
+    private string? _verifiedPath;
+    private (DateTime Written, long Length) _verifiedStamp;
 
     public GhCli(IAgentLog log) => _log = log;
 
@@ -26,7 +31,7 @@ internal sealed class GhCli : IGhClient
             _log.Warn("gh: эндпоинт вне белого списка отклонён");
             return GhResult.Fail(2, "bad endpoint");
         }
-        var exe = _path ??= Locate();
+        var exe = LocateVerified();
         if (exe is null) return GhResult.Missing;
 
         var psi = new ProcessStartInfo(exe)
@@ -37,12 +42,11 @@ internal sealed class GhCli : IGhClient
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = Path.GetDirectoryName(exe)!,
         };
         psi.ArgumentList.Add("api");
         psi.ArgumentList.Add(endpoint);
-        psi.Environment["GH_PROMPT_DISABLED"] = "1";
-        psi.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
-        psi.Environment["NO_COLOR"] = "1";
+        ApplyCleanEnvironment(psi);
 
         try
         {
@@ -61,16 +65,35 @@ internal sealed class GhCli : IGhClient
             catch (OperationCanceledException)
             {
                 try { p.Kill(true); } catch { }
+                // Читатели должны закончиться, иначе их исключения останутся необработанными.
+                try { await Task.WhenAll(outTask, errTask).WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
                 if (ct.IsCancellationRequested) throw;
                 return GhResult.Timeout;
             }
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
-            _log.Warn("gh не запустился: " + e.Message);
-            _path = null;
+            _log.Warn("gh не запустился: " + LogText.Escape(e.Message));
+            _verifiedPath = null;
             return GhResult.Missing;
         }
+    }
+
+    /// <summary>Чистое окружение: без PATH, HTTPS_PROXY, GH_TOKEN и прочего, что мог подложить пользователь.</summary>
+    internal static void ApplyCleanEnvironment(ProcessStartInfo psi)
+    {
+        psi.Environment.Clear();
+        void Set(string name, string? value) { if (!string.IsNullOrEmpty(value)) psi.Environment[name] = value; }
+        Set("SystemRoot", Environment.GetEnvironmentVariable("SystemRoot") ?? Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        Set("USERPROFILE", Environment.GetEnvironmentVariable("USERPROFILE") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        Set("APPDATA", Environment.GetEnvironmentVariable("APPDATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+        Set("LOCALAPPDATA", Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        Set("ProgramData", Environment.GetEnvironmentVariable("ProgramData") ?? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+        AppPaths.Ensure();
+        Set("TEMP", AppPaths.Tmp);
+        Set("TMP", AppPaths.Tmp);
+        psi.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
+        psi.Environment["GH_PROMPT_DISABLED"] = "1";
     }
 
     private static async Task<string> ReadLimitedAsync(StreamReader r, CancellationToken ct)
@@ -86,41 +109,38 @@ internal sealed class GhCli : IGhClient
         return sb.ToString();
     }
 
-    private string? Locate()
+    /// <summary>Путь к gh после проверки подписи. Результат проверки помнится, пока файл не изменился.</summary>
+    private string? LocateVerified()
     {
-        var secure = SecureRoots();
-        var candidates = new List<string>();
-        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
-            if (!string.IsNullOrEmpty(root)) candidates.Add(Path.Combine(root, "GitHub CLI", "gh.exe"));
+        foreach (var path in CandidatePaths())
+        {
+            FileInfo fi;
+            try { fi = new FileInfo(path); if (!fi.Exists) continue; }
+            catch (Exception) { continue; }
 
-        var userDirFound = false;
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string f;
-            try { f = Path.Combine(dir.Trim().Trim('"'), "gh.exe"); } catch (ArgumentException) { continue; }
-            if (!Path.IsPathRooted(f)) continue;
-            if (IsUnder(f, secure)) candidates.Add(f);
-            else if (File.Exists(f)) userDirFound = true;
+            var stamp = (fi.LastWriteTimeUtc, fi.Length);
+            if (_verifiedPath == path && _verifiedStamp == stamp) return path;
+
+            if (!WinTrust.IsSigned(path)) { _log.Warn("gh: подпись файла недействительна или её нет, gh не запущен"); continue; }
+            var subject = WinTrust.SignerSubject(path);
+            if (subject is null || !subject.Contains("GitHub", StringComparison.OrdinalIgnoreCase))
+            {
+                _log.Warn("gh: издатель подписи не GitHub, gh не запущен");
+                continue;
+            }
+            _verifiedPath = path; _verifiedStamp = stamp;
+            _log.Info("gh: " + path);
+            return path;
         }
-        foreach (var c in candidates)
-        {
-            if (File.Exists(c)) { _log.Info("gh: " + c); return c; }
-        }
-        if (userDirFound) _log.Warn("gh найден только в папке пользователя; для безопасности агент берёт gh только из Program Files");
         return null;
     }
 
-    private static string[] SecureRoots() => new[]
+    /// <summary>Только Program Files (64-бит и обычный). PATH не используется.</summary>
+    internal static IEnumerable<string> CandidatePaths()
     {
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-        Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-    }.Where(s => !string.IsNullOrEmpty(s)).ToArray();
-
-    private static bool IsUnder(string path, string[] roots)
-    {
-        string full;
-        try { full = Path.GetFullPath(path); } catch (Exception) { return false; }
-        return roots.Any(r => full.StartsWith(r.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+        var roots = new List<string>();
+        foreach (var r in new[] { Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+            if (!string.IsNullOrEmpty(r) && !roots.Contains(r, StringComparer.OrdinalIgnoreCase)) roots.Add(r);
+        return roots.Select(r => Path.Combine(r, "GitHub CLI", "gh.exe"));
     }
 }

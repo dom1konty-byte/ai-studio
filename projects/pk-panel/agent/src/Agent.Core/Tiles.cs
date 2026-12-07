@@ -43,8 +43,27 @@ public static partial class TileValidator
 
     public static string SteamUrl(string appId) => "steam://rungameid/" + appId;
 
-    /// <summary>Возвращает текст ошибки или null, если плитка допустима.</summary>
+    /// <summary>
+    /// Полная проверка перед запуском и сохранением из окна: форма И существование файла/папки.
+    /// Возвращает текст ошибки или null.
+    /// </summary>
     public static string? Validate(Tile? t, IFileProbe probe)
+    {
+        var shape = ValidateShape(t);
+        if (shape is not null) return shape;
+        return t!.Kind switch
+        {
+            TileKinds.App => probe.FileExists(t.Target) ? null : "файл не найден",
+            TileKinds.Folder => probe.DirectoryExists(t.Target) ? null : "папка не найдена",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Только форма: id, название, цель допустимого вида, значок. Наличие файла не проверяется:
+    /// плитка с пропавшим файлом остаётся в списке (available=false), а не пропадает из tiles.json.
+    /// </summary>
+    public static string? ValidateShape(Tile? t)
     {
         if (t is null) return "пустая плитка";
         if (!IsValidId(t.Id)) return "неверный id";
@@ -53,10 +72,10 @@ public static partial class TileValidator
 
         string? err = t.Kind switch
         {
-            TileKinds.App => ValidateApp(t.Target, probe),
+            TileKinds.App => ValidateApp(t.Target),
             TileKinds.Steam => SteamRegex().IsMatch(t.Target) ? null : "неверная ссылка Steam",
             TileKinds.Url => ValidateUrl(t.Target),
-            TileKinds.Folder => ValidatePath(t.Target) ?? (probe.DirectoryExists(t.Target) ? null : "папка не найдена"),
+            TileKinds.Folder => ValidatePath(t.Target),
             _ => "неизвестный вид плитки",
         };
         if (err is not null) return err;
@@ -72,13 +91,13 @@ public static partial class TileValidator
         return null;
     }
 
-    private static string? ValidateApp(string target, IFileProbe probe)
+    private static string? ValidateApp(string target)
     {
         var e = ValidatePath(target);
         if (e is not null) return e;
         var ext = Path.GetExtension(target).ToLowerInvariant();
         if (ext is not (".exe" or ".lnk")) return "только .exe и .lnk";
-        return probe.FileExists(target) ? null : "файл не найден";
+        return null;
     }
 
     private static string? ValidateUrl(string target)
@@ -153,8 +172,8 @@ public sealed class TileCatalog
         [JsonPropertyName("tiles")] public List<Tile> Tiles { get; set; } = new();
     }
 
-    /// <summary>Разобрать JSON. Неверные плитки отбрасываются и попадают в Errors. Файл на диске не нужен.</summary>
-    public static TilesLoadResult Parse(string json, IFileProbe probe)
+    /// <summary>Разобрать JSON. Плитки неверной формы отбрасываются и попадают в Errors. Существование файлов не проверяется.</summary>
+    public static TilesLoadResult Parse(string json)
     {
         var errors = new List<string>();
         var result = new List<Tile>();
@@ -167,7 +186,7 @@ public sealed class TileCatalog
         foreach (var t in m.Tiles ?? new())
         {
             if (result.Count >= TileValidator.MaxTiles) { errors.Add("слишком много плиток"); break; }
-            var err = TileValidator.Validate(t, probe);
+            var err = TileValidator.ValidateShape(t);
             if (err is null && !ids.Add(t.Id)) err = "повторяющийся id";
             if (err is not null) { errors.Add($"плитка «{t?.Id}»: {err}"); continue; }
             result.Add(t!);
@@ -184,7 +203,7 @@ public sealed class TileCatalog
             try
             {
                 if (new FileInfo(_path).Length > MaxFileBytes) r = new(new(), new() { "tiles.json слишком большой" });
-                else r = Parse(File.ReadAllText(_path), _probe);
+                else r = Parse(File.ReadAllText(_path));
             }
             catch (IOException e) { r = new(new(), new() { "tiles.json: " + e.Message }); }
         }
@@ -194,7 +213,7 @@ public sealed class TileCatalog
         return r;
     }
 
-    /// <summary>Заменить набор плиток (окно настроек). Бросает ArgumentException, если есть неверная плитка.</summary>
+    /// <summary>Заменить набор плиток (окно настроек). Бросает ArgumentException, если есть плитка неверной формы. Наличие файлов проверяет окно (TileValidator.Validate).</summary>
     public void Replace(IEnumerable<Tile> tiles)
     {
         var list = tiles.Select(t => t.Clone()).ToList();
@@ -202,7 +221,7 @@ public sealed class TileCatalog
         var ids = new HashSet<string>();
         foreach (var t in list)
         {
-            var err = TileValidator.Validate(t, _probe);
+            var err = TileValidator.ValidateShape(t);
             if (err is null && !ids.Add(t.Id)) err = "повторяющийся id";
             if (err is not null) throw new ArgumentException($"плитка «{t.Name}»: {err}");
         }

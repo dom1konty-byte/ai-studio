@@ -19,6 +19,13 @@ public static class AgentCrypto
     public static string Mac(byte[] key, string message) =>
         Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(message))).ToLowerInvariant();
 
+    /// <summary>
+    /// Поле cb сообщения pair: lower-hex(HMAC-SHA256(ключ = UTF-8(PIN), данные = UTF-8(отпечаток))).
+    /// Отпечаток — SHA-256 от DER (RawData) сертификата сервера, hex в нижнем регистре, без двоеточий (64 символа).
+    /// </summary>
+    public static string PairCallback(string pin, string certSha256Hex) =>
+        Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(pin), Encoding.UTF8.GetBytes(certSha256Hex.ToLowerInvariant()))).ToLowerInvariant();
+
     public static bool MacEquals(string a, string b) =>
         CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 

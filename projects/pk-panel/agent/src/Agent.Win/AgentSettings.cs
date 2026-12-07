@@ -9,8 +9,11 @@ internal sealed class AgentSettings
     [JsonPropertyName("agentId")] public string AgentId { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
 
-    /// <summary>Репозиторий для «Студии» и обновлений, строго owner/name. Неверное значение игнорируется.</summary>
+    /// <summary>Репозиторий только для «Студии» (сборки, этапы), строго owner/name. Неверное значение игнорируется. На обновления агента НЕ влияет (там репозиторий зашит в код).</summary>
     [JsonPropertyName("studioRepo")] public string? StudioRepo { get; set; }
+
+    /// <summary>Показывать заголовки сессий Claude на телефоне. По умолчанию false: виден только проект.</summary>
+    [JsonPropertyName("studioShowTitles")] public bool StudioShowTitles { get; set; }
 
     [JsonIgnore] public string Repo => GhEndpoints.IsValidRepo(StudioRepo) ? StudioRepo! : GhEndpoints.DefaultRepo;
 

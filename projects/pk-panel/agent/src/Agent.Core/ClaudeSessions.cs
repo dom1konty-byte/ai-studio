@@ -151,10 +151,12 @@ public sealed class ClaudeSessionScanner
         {
             foreach (var dir in Directory.EnumerateDirectories(_root))
             {
+                if (IsReparsePoint(dir)) continue; // junction/симлинк не открываем: он может вести куда угодно
                 foreach (var f in Directory.EnumerateFiles(dir, "*.jsonl", SearchOption.TopDirectoryOnly))
                 {
                     if (files.Count >= MaxFilesChecked) break;
                     DateTimeOffset w;
+                    if (IsReparsePoint(f)) continue;
                     try { w = new DateTimeOffset(File.GetLastWriteTimeUtc(f), TimeSpan.Zero); }
                     catch (IOException) { continue; }
                     if (now - w <= ActiveWindow && w - now < TimeSpan.FromMinutes(5)) files.Add((Path.GetFileName(dir), f, w));
@@ -176,6 +178,12 @@ public sealed class ClaudeSessionScanner
                 "pc", active, idle));
         }
         return result;
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
 
     /// <summary>Первые 128 КБ файла. Файл открыт с разрешением записи другим: сессия его сейчас пишет.</summary>
