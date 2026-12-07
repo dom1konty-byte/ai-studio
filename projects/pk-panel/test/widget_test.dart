@@ -174,26 +174,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('кнопки: сетка 3×2, цветной блок, свайп с главной', (
+  testWidgets('кнопки: сетка 4×2 на 7 плиток, цветной блок, свайп с главной', (
     tester,
   ) async {
     await _openConnected(tester);
     await tester.fling(find.byType(PanelPage), const Offset(-500, 0), 1000);
     await tester.pumpAndSettle();
     expect(find.byType(ButtonsPage), findsOneWidget);
-    // 6 из 7 видны сразу, 7-я — после прокрутки
+    // 7 плиток — сетка 4×2, все видны без прокрутки
     expect(find.text('Dota 2'), findsOneWidget);
     expect(find.text('Загрузки'), findsOneWidget);
     expect(find.text('Steam'), findsWidgets);
-    expect(find.text('Проекты'), findsNothing);
+    expect(find.text('Проекты'), findsOneWidget);
     expect(find.text('DAMIR-PC · на связи'), findsOneWidget);
     expect(
       find.text('23:41'),
       findsOneWidget,
     ); // на «Кнопках» часы в строке состояния
-    await tester.drag(find.byType(GridView), const Offset(0, -400));
-    await tester.pumpAndSettle();
-    expect(find.text('Проекты'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
