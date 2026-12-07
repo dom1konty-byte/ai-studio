@@ -173,26 +173,26 @@ jobs:
           releaseName: "${{ github.run_number }}"
 
   ios-check:
-    # Есть ли в проекте iOS (папка ios/). hashFiles() нельзя в if уровня job — GitHub отклоняет весь workflow,
-    # поэтому проверяем здесь (дешёвый Linux) и передаём результат.
+    # iOS (IPA) собираем для каждого приложения автоматически, вместе с APK. Отключить для проекта:
+    # положить пустой файл projects/<slug>/.no-ios (например, если пакеты только под Android/Windows).
+    # Репозиторий публичный → Mac-минуты бесплатны. На PR не строим (только на push).
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     outputs:
-      has_ios: ${{ steps.check.outputs.has_ios }}
+      build_ios: ${{ steps.check.outputs.build_ios }}
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: projects/{{SLUG}}/ios
+          sparse-checkout: projects/{{SLUG}}/.no-ios
       - id: check
         run: |
-          if [ -f projects/{{SLUG}}/ios/Runner.xcodeproj/project.pbxproj ]; then echo "has_ios=true" >> "$GITHUB_OUTPUT"; fi
+          if [ ! -f projects/{{SLUG}}/.no-ios ]; then echo "build_ios=true" >> "$GITHUB_OUTPUT"; fi
 
   ios:
-    # Сборка для iPhone — только если в проекте есть папка ios/ (включить: flutter create --platforms=ios .).
-    # Без подписи: на свой айфон ставится через AltStore / Sideloadly (навык flutter-ios-personal).
-    # Mac в GitHub тратит бесплатные минуты в 10 раз быстрее — поэтому только на push, не на PR.
+    # Сборка для iPhone (.ipa, без подписи). Строится автоматически для каждого приложения/игры.
+    # На айфон ставится через AltStore / Sideloadly (навык flutter-ios-personal). Отключить — файл .no-ios.
     needs: [ios-check]
-    if: ${{ needs.ios-check.outputs.has_ios == 'true' }}
+    if: ${{ needs.ios-check.outputs.build_ios == 'true' }}
     runs-on: macos-latest
     permissions:
       contents: write   # .ipa в тестовый релиз {{SLUG}}-test
@@ -206,6 +206,11 @@ jobs:
           flutter-version: 3.50.1
           channel: stable
           cache: true
+      - name: Создать ios/, если его нет
+        run: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios --org com.aistudio --project-name {{PACKAGE}} .
+          fi
       - id: pubget
         run: flutter pub get
       - id: build
