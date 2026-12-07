@@ -45,8 +45,7 @@ export function createMtprotoSender(config: Config, saveSession: (s: string) => 
   ensure().catch((e) => console.error(new Date().toISOString(), "mtproto start:", errText(e)));
 
   return async (path, caption, ownerId) => {
-    ensure();
-    const { client, Api } = await clientP;
+    const { client, Api } = await ensure();
     const opts = { file: path, caption, parseMode: "html", forceDocument: true };
     try {
       await client.sendFile(ownerId, opts);

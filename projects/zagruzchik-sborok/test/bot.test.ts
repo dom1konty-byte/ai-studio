@@ -427,6 +427,26 @@ describe("большие файлы", () => {
     expect(last().reply_markup.inline_keyboard[0][0]).toMatchObject({ text: "🔗 Страница сборки", url: "https://github.com/me/studio/actions/runs/7" });
   });
 
+  it("большая отправка занята → «Уже отправляю», второй вызов не стартует", async () => {
+    let release!: () => void;
+    let n = 0;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { bot, texts } = setup(withBig(60 * MB), bigCfg, { bigSender: async () => { n++; await gate; } });
+    const first = bot.handleUpdate(message("/get pk-panel"));
+    await new Promise((r) => setTimeout(r, 20));
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(texts()).toContain("⏳ Уже отправляю большой файл, подожди.");
+    expect(n).toBe(1);
+    release();
+    await first;
+  });
+
+  it("большая отправка зависла → таймаут, ссылка на страницу сборки", async () => {
+    const { bot, last } = setup(withBig(60 * MB), bigCfg, { bigSender: () => new Promise<void>(() => {}), bigSendTimeoutMs: 30 });
+    await bot.handleUpdate(message("/get pk-panel"));
+    expect(last().text).toBe("😕 Не удалось отправить большой файл. Скачай со страницы сборки.");
+  });
+
   it(">50 МБ без apiId → ссылка и подсказка", async () => {
     const { bot, last } = setup(withBig(55 * MB));
     await bot.handleUpdate(message("/get pk-panel"));

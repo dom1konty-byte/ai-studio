@@ -56,6 +56,9 @@ describe("распаковка", () => {
   it("safeName отбрасывает пути и странные символы", () => {
     expect(safeName("..\\..\\x\\a:b.apk", ".apk")).toBe("a_b.apk");
     expect(safeName("..apk", ".apk")).toBe("build.apk");
+    for (const n of ["con.apk", "NUL.apk", "Aux.apk", "com1.apk", "LPT9.apk", "prn.apk"]) expect(safeName(n, ".apk")).toBe("build.apk");
+    expect(safeName("app. .apk ", ".apk")).toBe("build.apk");
+    expect(safeName("console.apk", ".apk")).toBe("console.apk");
   });
 
   it("zip без apk — «нет артефакта» со ссылкой на Actions", async () => {

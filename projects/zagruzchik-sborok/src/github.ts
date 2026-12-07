@@ -269,6 +269,7 @@ export class GitHubBuilds implements BuildService {
     let res = await this.send(b.artifact.url, src.token, DOWNLOAD_TIMEOUT_MS, true);
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
+      await res.body?.cancel().catch(() => {});
       if (!loc) throw new NetworkError("GitHub не дал ссылку на файл");
       if (!isAllowedRedirect(loc)) throw new NetworkError("GitHub дал подозрительную ссылку на файл");
       res = await this.send(loc, null, DOWNLOAD_TIMEOUT_MS); // хранилище: БЕЗ Authorization

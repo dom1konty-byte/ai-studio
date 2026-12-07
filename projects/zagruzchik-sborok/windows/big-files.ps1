@@ -10,7 +10,10 @@ if (-not (Test-Path (Join-Path $proj "config.json"))) {
   exit 1
 }
 npm run big-files
-if ($LASTEXITCODE -ne 0) { throw "Настройка не завершена. Запусти big-files.cmd снова." }
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "Настройка не завершена, бот не перезапускался. Запусти big-files.cmd снова."
+  exit 1
+}
 
 & (Join-Path $PSScriptRoot "stop.ps1") -Quiet
 Remove-Item (Join-Path $PSScriptRoot "stop.flag") -ErrorAction SilentlyContinue

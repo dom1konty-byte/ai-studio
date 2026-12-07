@@ -12,13 +12,11 @@ import { runBigFiles, runWizard } from "./wizard.js";
 
 // Журнал и ошибки: любой неперехваченный отказ — в лог, с вычисткой секретов.
 process.on("unhandledRejection", (e) => console.error(new Date().toISOString(), "unhandledRejection:", errText(e)));
-cleanTmp();
 trimLog("bot.log");
 
 if (process.argv.includes("--big-files")) {
   try {
-    await runBigFiles();
-    process.exit(0);
+    process.exit((await runBigFiles()) ? 0 : 2);
   } catch (e) {
     console.error(e instanceof ConfigError ? e.message : errText(e));
     process.exit(1);
@@ -49,6 +47,7 @@ try {
   process.exit(1);
 }
 
+cleanTmp();
 registerSecrets([config.botToken, config.apiHash ?? "", config.mtprotoSession ?? "", ...config.sources.map((s) => s.token)]);
 writeFileSync("bot.pid", String(process.pid));
 const bot = createBot(config);

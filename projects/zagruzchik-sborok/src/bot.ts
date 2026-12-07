@@ -20,6 +20,8 @@ export interface BotDeps {
   botInfo?: BotConfig<Context>["botInfo"];
   /** Отправка файлов больше 50 МБ (MTProto). По умолчанию — из apiId/apiHash в config.json. */
   bigSender?: BigSender;
+  /** Таймаут большой отправки, мс (по умолчанию 30 минут). */
+  bigSendTimeoutMs?: number;
 }
 
 const BIG_HINT = "\nЧтобы получать файлы до 1 ГБ — запусти windows\\big-files.cmd";
@@ -126,6 +128,8 @@ export function parseGetArgs(text: string): GetArgs {
 export function createBot(config: Config, deps: BotDeps = {}) {
   registerSecrets([config.botToken, config.apiHash ?? "", config.mtprotoSession ?? "", ...config.sources.map((s) => s.token)]);
   const sender = deps.bigSender ?? createMtprotoSender(config);
+  const bigTimeout = deps.bigSendTimeoutMs ?? 30 * 60 * 1000;
+  let bigBusy = false;
   const builds = deps.builds ?? new GitHubBuilds();
   const bot = new Bot(config.botToken, deps.botInfo ? { botInfo: deps.botInfo } : undefined);
   const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
@@ -209,6 +213,7 @@ export function createBot(config: Config, deps: BotDeps = {}) {
     const status = await ctx.reply("⏳ Ищу сборку…");
     let file: Awaited<ReturnType<BuildService["download"]>> | undefined;
     let usedBranch = branch ?? "";
+    let holdsBig = false;
     try {
       const r = await builds.find(src, project, [platform], branch);
       usedBranch = r.branch;
@@ -216,6 +221,14 @@ export function createBot(config: Config, deps: BotDeps = {}) {
       if (!b) throw new NotFoundError(actionsUrl(src));
       // Без MTProto zip больше ~60 МБ заведомо не отправить — не качаем зря.
       if (!sender && b.artifact.size > SMALL_ZIP_LIMIT) throw new TooBigError(b.artifact.size, b.runUrl);
+      if (sender && b.artifact.size > TG_LIMIT) {
+        if (bigBusy) {
+          await edit(ctx, status.message_id, "⏳ Уже отправляю большой файл, подожди.");
+          return;
+        }
+        bigBusy = true;
+        holdsBig = true;
+      }
       await edit(ctx, status.message_id, `⏳ Скачиваю ${fmtSize(b.artifact.size)}…`);
       file = await builds.download(b);
       const caption =
@@ -228,14 +241,28 @@ export function createBot(config: Config, deps: BotDeps = {}) {
       } else {
         if (file.size > MAX_FILE) throw new TooBigError(file.size, b.runUrl);
         if (!sender) throw new TooBigError(file.size, b.runUrl);
+        if (!holdsBig) {
+          if (bigBusy) {
+            await edit(ctx, status.message_id, "⏳ Уже отправляю большой файл, подожди.");
+            return;
+          }
+          bigBusy = true;
+          holdsBig = true;
+        }
         await edit(ctx, status.message_id, `⏳ Отправляю большой файл ${fmtSize(file.size)}…`);
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          await sender(file.path, caption, config.ownerId);
+          await Promise.race([
+            sender(file.path, caption, config.ownerId),
+            new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error("Таймаут большой отправки")), bigTimeout); }),
+          ]);
         } catch (e) {
           console.error(new Date().toISOString(), "Большой файл не ушёл:", errText(e));
           const kb = new InlineKeyboard().url("🔗 Страница сборки", b.runUrl || actionsUrl(src));
           await edit(ctx, status.message_id, "😕 Не удалось отправить большой файл. Скачай со страницы сборки.", kb);
           return;
+        } finally {
+          clearTimeout(timer);
         }
       }
       await ctx.api.deleteMessage(ctx.chat!.id, status.message_id).catch(() => {});
@@ -243,6 +270,7 @@ export function createBot(config: Config, deps: BotDeps = {}) {
       const r = errorReply(e, { src, project, branch: usedBranch, platform });
       await edit(ctx, status.message_id, r.text, r.kb);
     } finally {
+      if (holdsBig) bigBusy = false;
       await file?.dispose().catch(() => {});
     }
   };

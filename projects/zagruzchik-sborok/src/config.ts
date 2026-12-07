@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { errText } from "./redact.js";
 
@@ -79,8 +79,7 @@ export function patchConfig(patch: Record<string, unknown>, path = configPath())
   } catch {
     throw new ConfigError(`Нет файла ${path} или он повреждён`);
   }
-  writeFileSync(path, JSON.stringify({ ...raw, ...patch }, null, 2) + "\n", { mode: 0o600 });
-  restrictWindowsAcl(path);
+  writeAtomic(path, JSON.stringify({ ...raw, ...patch }, null, 2) + "\n");
 }
 
 export function loadConfig(path = configPath()): Config {
@@ -99,7 +98,14 @@ export function loadConfig(path = configPath()): Config {
 }
 
 export function saveConfig(cfg: Config, path = configPath()): void {
-  writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
+  writeAtomic(path, JSON.stringify(cfg, null, 2) + "\n");
+}
+
+/** Запись через временный файл + rename: обрыв посреди записи не портит config.json. */
+function writeAtomic(path: string, text: string): void {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text, { mode: 0o600 });
+  renameSync(tmp, path);
   restrictWindowsAcl(path);
 }
 

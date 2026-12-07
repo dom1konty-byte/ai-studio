@@ -31,6 +31,9 @@ export interface UnzipOptions {
 export function safeName(entry: string, ext: string): string {
   const base = entry.split(/[\\/]/).pop() ?? "";
   const clean = base.replace(/[<>:"|?*\u0000-\u001f]/g, "_").replace(/^\.+/, "");
+  if (/[. ]$/.test(clean)) return `build${ext}`;
+  const stem = clean.slice(0, clean.length - ext.length);
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem.replace(/[. ]+$/, "").split(".")[0])) return `build${ext}`;
   return clean.toLowerCase().endsWith(ext) && clean.length > ext.length ? clean : `build${ext}`;
 }
 
@@ -102,9 +105,14 @@ export async function extractBuild(
     const dir = await mkdtemp(join(opts.tmpRoot ?? tmpdir(), "zs-"));
     const dispose = () => rm(dir, { recursive: true, force: true });
     try {
-      const rs = await new Promise<NodeJS.ReadableStream>((res, rej) =>
-        zf.openReadStream(best, (err, s) => (err || !s ? rej(err ?? new Error("zip")) : res(s))),
-      );
+      let rs: NodeJS.ReadableStream;
+      try {
+        rs = await new Promise<NodeJS.ReadableStream>((res, rej) =>
+          zf.openReadStream(best, (err, s) => (err || !s ? rej(err ?? new Error("zip")) : res(s))),
+        );
+      } catch {
+        throw broken();
+      }
       const name = safeName(best.fileName, ext);
       const path = join(dir, name);
       try {
