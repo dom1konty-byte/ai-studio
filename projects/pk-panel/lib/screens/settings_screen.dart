@@ -201,14 +201,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         _Row(
+                          title: 'Вместо сна экрана — часы',
+                          subtitle: 'Пока панель открыта, экран не гаснет, а включаются часы',
+                          trailing: Switch(
+                            key: const Key('sw-clock-sleep'),
+                            value: s.clockInsteadOfSleep,
+                            onChanged: s.setClockInsteadOfSleep,
+                          ),
+                        ),
+                        _Row(
                           title: 'Часы при бездействии',
                           subtitle:
                               'Чёрный экран с часами, если не трогать панель',
                           trailing: SegmentedButton<int>(
                             showSelectedIcon: false,
-                            segments: const [
-                              ButtonSegment(value: 0, label: Text('Выкл')),
+                            segments: [
+                              if (!s.clockInsteadOfSleep)
+                                const ButtonSegment(
+                                  value: 0,
+                                  label: Text('Выкл'),
+                                ),
                               ButtonSegment(value: 1, label: Text('1')),
+                              ButtonSegment(value: 2, label: Text('2')),
                               ButtonSegment(value: 5, label: Text('5')),
                               ButtonSegment(value: 10, label: Text('10 мин')),
                             ],

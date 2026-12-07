@@ -50,14 +50,27 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Через сколько минут без касаний включать часы: 0 — выкл, 1, 5, 10. По умолчанию 5.
+  /// Вместо сна экрана — часы: пока приложение открыто, экран не гаснет. По умолчанию включено.
+  bool get clockInsteadOfSleep => _prefs.getBool('clockInsteadOfSleep') ?? true;
+
+  Future<void> setClockInsteadOfSleep(bool v) async {
+    await _prefs.setBool('clockInsteadOfSleep', v);
+    notifyListeners();
+  }
+
+  /// Через сколько минут без касаний включать часы: 1, 2, 5, 10; 0 — выкл (только если «вместо сна» выключено).
+  /// По умолчанию 1.
   int get idleMinutes {
-    final v = _prefs.getInt('idleMinutes') ?? 5;
-    return const [0, 1, 5, 10].contains(v) ? v : 5;
+    final v = _prefs.getInt('idleMinutes') ?? 1;
+    if (v == 0) return clockInsteadOfSleep ? 1 : 0;
+    return const [1, 2, 5, 10].contains(v) ? v : 1;
   }
 
   Future<void> setIdleMinutes(int v) async {
-    await _prefs.setInt('idleMinutes', const [0, 1, 5, 10].contains(v) ? v : 5);
+    await _prefs.setInt(
+      'idleMinutes',
+      const [0, 1, 2, 5, 10].contains(v) ? v : 1,
+    );
     notifyListeners();
   }
 }

@@ -43,7 +43,7 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   late final PcConnection _conn;
   late final PanelController _panel;
   late final WeatherController _weather;
@@ -52,6 +52,7 @@ class _ShellState extends State<Shell> {
   late String _city;
   bool _clock = false;
   Timer? _idle;
+  bool _foreground = true;
   StreamSubscription<String>? _errSub;
   final _messenger = GlobalKey<ScaffoldMessengerState>();
 
@@ -87,12 +88,46 @@ class _ShellState extends State<Shell> {
       ..startPeriodic();
     _conn.start();
     _restartIdle();
+    WidgetsBinding.instance.addObserver(this);
+    final ls = WidgetsBinding.instance.lifecycleState;
+    _foreground = ls == null || ls == AppLifecycleState.resumed;
+    _applyWakelock();
+  }
+
+  /// Вместо сна — часы: wakelock держим, пока приложение на переднем плане.
+  void _applyWakelock() {
+    final a = widget.services.awake;
+    if (_foreground && widget.services.settings.clockInsteadOfSleep) {
+      a.enable();
+    } else if (!_clock) {
+      a.disable();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground && _clock) {
+      // Ушли из приложения: снять и wakelock, и приглушение (часы остаются, при возврате включатся заново).
+      widget.services.awake
+        ..disable()
+        ..undim();
+      return;
+    }
+    if (_foreground && _clock) {
+      widget.services.awake
+        ..enable()
+        ..dim();
+      return;
+    }
+    _applyWakelock();
   }
 
   void _onSettings() {
     final st = widget.services.settings;
     _panel.refresh = Duration(seconds: st.refreshSeconds);
     _restartIdle();
+    _applyWakelock();
     if (st.city != _city) {
       _city = st.city;
       _weather.cityChanged();
@@ -129,6 +164,8 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _idle?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    if (!_clock) widget.services.awake.disable();
     widget.services.settings.removeListener(_onSettings);
     widget.services.updates
       ?..removeListener(_onUpdate)
@@ -371,6 +408,7 @@ class _ShellState extends State<Shell> {
                 city: () => s.settings.city,
                 battery: s.battery,
                 awake: s.awake,
+                keepAwake: _foreground && s.settings.clockInsteadOfSleep,
                 now: s.now,
                 onExit: _closeClock,
               ),

@@ -141,6 +141,12 @@ class FakeScreenAwake implements ScreenAwake {
 
   @override
   Future<void> disable() async => calls.add('disable');
+
+  @override
+  Future<void> dim() async => calls.add('dim');
+
+  @override
+  Future<void> undim() async => calls.add('undim');
 }
 
 Map<String, Object?> helloMsg([String nonce = 'n0nce']) => {

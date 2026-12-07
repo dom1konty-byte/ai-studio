@@ -28,6 +28,7 @@ class ClockOverlay extends StatefulWidget {
     required this.awake,
     required this.now,
     required this.onExit,
+    this.keepAwake = false,
     this.random,
   });
 
@@ -38,6 +39,9 @@ class ClockOverlay extends StatefulWidget {
   final ScreenAwake awake;
   final DateTime Function() now;
   final VoidCallback onExit;
+
+  /// Wakelock держит оболочка всё время (настройка «вместо сна — часы»): при выходе не снимать.
+  final bool keepAwake;
   final Random? random;
 
   @override
@@ -56,6 +60,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
   void initState() {
     super.initState();
     widget.awake.enable();
+    widget.awake.dim();
     _sub = widget.battery.watch().listen((b) {
       if (mounted) setState(() => _level = b.level);
     });
@@ -86,7 +91,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
   void dispose() {
     _timer?.cancel();
     _sub?.cancel();
-    widget.awake.disable();
+    if (!widget.keepAwake) widget.awake.disable();
+    widget.awake.undim();
     super.dispose();
   }
 
