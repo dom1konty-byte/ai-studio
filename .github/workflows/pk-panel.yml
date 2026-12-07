@@ -201,6 +201,9 @@ jobs:
       # prerelease pk-panel-agent-v<версия> на push в pk-panel и main (тестовый канал автообновления)
       PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/pk-panel') }}
       GH_TOKEN: ${{ github.token }}
+      # SHA-256 (hex) проверенного PawnIO_setup.exe. Пусто = не вкладывать (кроме vars.PAWNIO_SHA256).
+      # Заполнить после первого прогона: взять sha256 из строки "PAWNIO:" в логе и проверить подписанта.
+      PAWNIO_SHA256: ""
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v4
@@ -218,22 +221,30 @@ jobs:
       - id: publish
         name: dotnet publish (win-x64, self-contained, без single-file)
         run: dotnet publish src/Agent.Win -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -p:Version=${{ steps.ver.outputs.version }} -o publish
-      - name: PawnIO_setup.exe (официальный релиз, только с проверенным SHA-256)
+      - name: PawnIO_setup.exe (официальный релиз; вкладываю только при совпадении SHA-256 и подписи Valid)
+        shell: pwsh
         env:
-          PAWNIO_SHA256: ${{ vars.PAWNIO_SHA256 }}
+          PAWNIO_SHA256_VAR: ${{ vars.PAWNIO_SHA256 }}
         run: |
-          if [ -z "$PAWNIO_SHA256" ]; then
-            echo "::notice::Переменная PAWNIO_SHA256 не задана — установщик PawnIO в setup не вкладываю (температура CPU без него недоступна)."
-          else
-            gh release download --repo namazso/PawnIO.Setup --pattern PawnIO_setup.exe --dir installer --clobber
-            actual=$(sha256sum installer/PawnIO_setup.exe | cut -d' ' -f1)
-            if [ "$actual" = "$(echo "$PAWNIO_SHA256" | tr 'A-F' 'a-f' | tr -d '[:space:]')" ]; then
-              echo "PawnIO_setup.exe: SHA-256 совпал, вкладываю"
-            else
-              echo "::warning::SHA-256 PawnIO_setup.exe не совпал ($actual) — не вкладываю"
-              rm -f installer/PawnIO_setup.exe
-            fi
-          fi
+          $f = 'installer/PawnIO_setup.exe'
+          gh release download --repo namazso/PawnIO.Setup --pattern PawnIO_setup.exe --dir installer --clobber
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $f)) {
+            Write-Output "::notice::Не удалось скачать PawnIO_setup.exe - установщик без PawnIO (температура CPU недоступна)."
+            Remove-Item $f -ErrorAction SilentlyContinue
+            exit 0
+          }
+          $sha = (Get-FileHash -Algorithm SHA256 -Path $f).Hash.ToLowerInvariant()
+          $sig = Get-AuthenticodeSignature -FilePath $f
+          $c = $sig.SignerCertificate
+          Write-Output "PAWNIO: sha256=$sha status=$($sig.Status) subject=$($c.Subject) issuer=$($c.Issuer) thumbprint=$($c.Thumbprint)"
+          $allowed = @($env:PAWNIO_SHA256, $env:PAWNIO_SHA256_VAR) |
+            ForEach-Object { "$_".Trim().ToLowerInvariant() } | Where-Object { $_ -ne '' }
+          if (($allowed -contains $sha) -and ($sig.Status -eq 'Valid')) {
+            Write-Output "PawnIO_setup.exe: SHA-256 совпал, подпись Valid - вкладываю в установщик"
+          } else {
+            Write-Output "::notice::PawnIO_setup.exe не вложен (SHA-256 sha256=$sha не в списке разрешённых или подпись не Valid: $($sig.Status)). Проверьте подписанта в логе строкой PAWNIO: и задайте PAWNIO_SHA256."
+            Remove-Item $f -Force
+          }
       - name: Inno Setup
         id: iscc
         run: |

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using PkPanel.Agent.Core;
+using QRCoder;
 
 namespace PkPanel.Agent.Win.UI;
 
@@ -12,6 +13,7 @@ internal sealed class PinForm : Form
     private readonly Label _pin = new() { Font = new Font("Consolas", 44f, FontStyle.Bold), AutoSize = true };
     private readonly Label _status = new() { AutoSize = true };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
+    private readonly PictureBox _qr = new() { Size = new Size(240, 240), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White };
     private int _devicesAtStart;
     private bool _done;
 
@@ -22,7 +24,7 @@ internal sealed class PinForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false; MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(520, 360);
+        ClientSize = new Size(780, 360);
         Font = new Font("Segoe UI", 9.5f);
 
         var intro = new Label
@@ -49,12 +51,18 @@ internal sealed class PinForm : Form
             Text = "Телефон и ПК должны быть в одной домашней сети. В Windows у этой сети должен быть профиль «Частная».",
             Location = new Point(16, 274), Size = new Size(488, 40),
         };
-        var newPin = new Button { Text = "Новый PIN", Location = new Point(300, 320), Size = new Size(100, 30) };
+        var newPin = new Button { Text = "Новый PIN", Location = new Point(560, 320), Size = new Size(100, 30) };
         newPin.Click += (_, _) => Restart();
-        var close = new Button { Text = "Закрыть", Location = new Point(408, 320), Size = new Size(96, 30), DialogResult = DialogResult.Cancel };
+        var close = new Button { Text = "Закрыть", Location = new Point(668, 320), Size = new Size(96, 30), DialogResult = DialogResult.Cancel };
         CancelButton = close;
 
-        Controls.AddRange(new Control[] { intro, _pin, _status, addr, fpLabel, fp, hint, newPin, close });
+        _qr.Location = new Point(528, 40);
+        var qrHint = new Label
+        {
+            Text = "Или наведите камеру приложения на QR: телефон возьмёт отпечаток из него и подключится только к этому ПК.",
+            Location = new Point(528, 288), Size = new Size(240, 60),
+        };
+        Controls.AddRange(new Control[] { intro, _pin, _status, addr, fpLabel, fp, hint, newPin, close, _qr, qrHint });
 
         Restart();
         _timer.Tick += (_, _) => Tick();
@@ -66,8 +74,29 @@ internal sealed class PinForm : Form
     {
         _done = false;
         _devicesAtStart = _host.Context.Devices.List().Count; // новый PIN — новый отсчёт подключённых телефонов
-        _pin.Text = _host.Context.Pin.Open().Insert(3, " ");
+        var pin = _host.Context.Pin.Open();
+        _pin.Text = pin.Insert(3, " ");
+        ShowQr(pin);
         Tick();
+    }
+
+    private void ShowQr(string pin)
+    {
+        var old = _qr.Image;
+        try
+        {
+            var hosts = PairingUri.PickHosts(new WinNetworkInfo().GetSubnets());
+            if (hosts.Count == 0) { _qr.Image = null; return; }
+            var uri = PairingUri.Build(_host.Settings.AgentId, hosts, _host.Settings.Port,
+                _host.CertFingerprint.ToLowerInvariant(), pin, _host.Settings.Name);
+            using var gen = new QRCodeGenerator();
+            using var data = gen.CreateQrCode(uri, QRCodeGenerator.ECCLevel.M);
+            var png = new PngByteQRCode(data).GetGraphic(8);
+            using var ms = new MemoryStream(png);
+            _qr.Image = new Bitmap(ms); // копия: поток можно закрыть
+        }
+        catch { _qr.Image = null; }
+        old?.Dispose();
     }
 
     private void Tick()
@@ -81,6 +110,7 @@ internal sealed class PinForm : Form
             return;
         }
         _done = true;
+        _qr.Image?.Dispose(); _qr.Image = null; // PIN в QR больше не действует
         if (_host.Context.Devices.List().Count > _devicesAtStart)
         {
             _pin.Text = "✓";

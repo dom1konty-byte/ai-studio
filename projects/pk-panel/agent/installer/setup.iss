@@ -3,7 +3,7 @@
 ;   dotnet publish ..\src\Agent.Win -c Release -r win-x64 --self-contained -o ..\publish
 ;   (без single-file и самораспаковки: нативные библиотеки лежат рядом с exe в Program Files, а не в %TEMP% пользователя)
 ;   iscc /DAppVersion=1.0.0 setup.iss
-; Если рядом с setup.iss лежит PawnIO_setup.exe, он будет вложен и поставлен тихо (нужен для температуры CPU).
+; Если рядом с setup.iss лежит PawnIO_setup.exe, он будет вложен и поставлен (-install -silent, при ошибке с окном; нужен для температуры CPU).
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -136,9 +136,13 @@ begin
   if not FileExists(Setup) then
     Setup := ExtractFilePath(ExpandConstant('{srcexe}')) + 'PawnIO_setup.exe';
   if not FileExists(Setup) then Exit;
-  { Установщик PawnIO на NSIS: тихий режим /S. Сверить с README PawnIO при смене версии. }
-  if not RunHidden(Setup, '/S', Code) or (Code <> 0) then
-    Log('PawnIO не установлен, код ' + IntToStr(Code));
+  { Тихая установка; не 0 - повторяем с окном PawnIO. Ошибки установку агента не валят. }
+  if not Exec(Setup, '-install -silent', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  begin
+    Log('PawnIO: тихая установка не удалась, код ' + IntToStr(Code) + '; повтор с окном');
+    if not Exec(Setup, '-install', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      Log('PawnIO не установлен, код ' + IntToStr(Code));
+  end;
 end;
 
 procedure CreateTask;
