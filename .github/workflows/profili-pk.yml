@@ -15,6 +15,8 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write   # тестовый релиз profili-pk-test
     defaults:
       run:
         working-directory: projects/profili-pk
@@ -66,26 +68,16 @@ jobs:
           name: ProfiliPK-setup
           path: projects/profili-pk/installer/output/ProfiliPK-setup.exe
           retention-days: 30
-      - name: Telegram — программа собрана
-        if: ${{ success() && github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && vars.TELEGRAM_BUILDS != 'off' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
-          GH_TOKEN: ${{ github.token }}
+      - name: Тестовый релиз profili-pk-test (прямая ссылка)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
         shell: bash
-        run: |
-          python ../../scripts/telegram_notify.py --silent --text "✅ <b>Профили ПК</b>: программа для Windows собрана.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">скачать</a> (внизу, Artifacts)"
-      - name: Telegram — сборка упала
-        if: ${{ failure() && github.event_name != 'pull_request' }}
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TZ: ${{ vars.TELEGRAM_TZ }}
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
-          python ../../scripts/telegram_notify.py --text "❌ <b>Профили ПК</b>: сборка Windows упала на шаге: ${{ steps.analyze.outcome == 'failure' && 'flutter analyze' || steps.test.outcome == 'failure' && 'flutter test' || steps.build.outcome == 'failure' && 'сборка .exe' || steps.installer.outcome == 'failure' && 'установщик' || 'другой шаг' }}. Студия чинит сама.\n<a href=\"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\">подробности</a>"
+          repo="${{ github.repository }}"
+          gh release create profili-pk-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Профили ПК — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload profili-pk-test installer/output/ProfiliPK-setup.exe --repo "$repo" --clobber
+          echo "Установщик: ${{ github.server_url }}/$repo/releases/download/profili-pk-test/ProfiliPK-setup.exe" | tee -a "$GITHUB_STEP_SUMMARY"
 
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)
