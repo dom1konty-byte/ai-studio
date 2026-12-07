@@ -98,7 +98,7 @@ public sealed class RateGate
 /// </summary>
 public sealed class ConnectionGate
 {
-    public const int MaxTotal = 8, MaxPerIp = 4, MaxUnauthTotal = 3, MaxUnauthPerIp = 2;
+    public const int MaxTotal = 12, MaxPerIp = 4, MaxUnauthTotal = 8, MaxUnauthPerIp = 2;
 
     private sealed record Entry(string Ip, bool Authenticated);
 

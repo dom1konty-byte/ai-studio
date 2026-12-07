@@ -9,7 +9,7 @@ namespace PkPanel.Agent.Win;
 /// Запуск `gh api &lt;endpoint&gt;` без оболочки, аргументы отдельными элементами. Только эндпоинты из белого списка (GhEndpoints.IsAllowed), только чтение.
 /// Агент работает с правами администратора, поэтому gh берётся ТОЛЬКО по фиксированному пути
 /// %ProgramFiles%\GitHub CLI\gh.exe (и %ProgramW6432%): PATH не просматривается. Перед запуском проверяется подпись Authenticode
-/// (WinVerifyTrust) и что издатель содержит «GitHub». Окружение процесса чистое: только то, что нужно gh.
+/// (WinVerifyTrust) и что организация издателя точно «GitHub, Inc.». Окружение процесса чистое: только то, что нужно gh.
 /// Вход gh хранится в Windows Credential Manager и в %APPDATA% пользователя: агент работает от того же пользователя
 /// (задача планировщика при входе), поэтому USERPROFILE/APPDATA/LOCALAPPDATA передаются и вход виден.
 /// </summary>
@@ -123,7 +123,7 @@ internal sealed class GhCli : IGhClient
 
             if (!WinTrust.IsSigned(path)) { _log.Warn("gh: подпись файла недействительна или её нет, gh не запущен"); continue; }
             var subject = WinTrust.SignerSubject(path);
-            if (subject is null || !subject.Contains("GitHub", StringComparison.OrdinalIgnoreCase))
+            if (subject is null || !System.Text.RegularExpressions.Regex.IsMatch(subject, @"(^|,\s*)O=""?GitHub, Inc\.""?(\s*,|$)"))
             {
                 _log.Warn("gh: издатель подписи не GitHub, gh не запущен");
                 continue;

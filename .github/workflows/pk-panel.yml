@@ -20,6 +20,9 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     defaults:
       run:
         working-directory: projects/pk-panel
@@ -154,6 +157,9 @@ jobs:
   changes:
     # Агент (C#) собираем только когда менялся agent/** (или по кнопке)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       agent: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent == 'true' }}
     steps:

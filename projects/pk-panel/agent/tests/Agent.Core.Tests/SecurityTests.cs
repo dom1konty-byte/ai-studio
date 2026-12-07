@@ -101,13 +101,14 @@ public class ConnectionGateTests
     public void UnauthenticatedHaveOwnLimit()
     {
         var g = new ConnectionGate();
-        var ids = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToList();
-        Assert.True(g.TryEnter(ids[0], "1.1.1.1"));
-        Assert.True(g.TryEnter(ids[1], "1.1.1.1"));
-        Assert.False(g.TryEnter(Guid.NewGuid(), "1.1.1.1"));   // 2 неавторизованных с IP
-        Assert.True(g.TryEnter(ids[2], "2.2.2.2"));
-        Assert.False(g.TryEnter(Guid.NewGuid(), "3.3.3.3"));   // 3 неавторизованных всего
-        g.MarkAuthenticated(ids[0]);
+        var first = Guid.NewGuid();
+        Assert.True(g.TryEnter(first, "1.1.1.1"));
+        Assert.True(g.TryEnter(Guid.NewGuid(), "1.1.1.1"));
+        Assert.False(g.TryEnter(Guid.NewGuid(), "1.1.1.1"));   // MaxUnauthPerIp неавторизованных с IP
+        for (var i = 2; i < ConnectionGate.MaxUnauthTotal; i++)
+            Assert.True(g.TryEnter(Guid.NewGuid(), $"2.2.2.{i}"));
+        Assert.False(g.TryEnter(Guid.NewGuid(), "3.3.3.3"));   // MaxUnauthTotal неавторизованных всего
+        g.MarkAuthenticated(first);
         Assert.True(g.TryEnter(Guid.NewGuid(), "3.3.3.3"));    // освободилось место
     }
 
@@ -290,47 +291,7 @@ public class DeviceKeyProtectionTests
     }
 }
 
-public class DataMigrationTests
-{
-    [Fact]
-    public void MovesKnownFilesAndKeepsNewerOnes()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "mig-" + Guid.NewGuid());
-        var oldD = Path.Combine(root, "old"); var newD = Path.Combine(root, "new");
-        Directory.CreateDirectory(oldD); Directory.CreateDirectory(newD);
-        try
-        {
-            File.WriteAllText(Path.Combine(oldD, "tiles.json"), "old-tiles");
-            File.WriteAllText(Path.Combine(oldD, "settings.json"), "old-settings");
-            File.WriteAllText(Path.Combine(oldD, "evil.exe"), "x");
-            File.WriteAllText(Path.Combine(newD, "settings.json"), "new-settings");
-            var n = DataMigration.Migrate(oldD, newD, new ListLog());
-            Assert.Equal(1, n);
-            Assert.Equal("old-tiles", File.ReadAllText(Path.Combine(newD, "tiles.json")));
-            Assert.Equal("new-settings", File.ReadAllText(Path.Combine(newD, "settings.json")));
-            Assert.False(File.Exists(Path.Combine(newD, "evil.exe"))); // чужие файлы не переносим
-        }
-        finally { Directory.Delete(root, true); }
-    }
 
-    [Fact]
-    public void SymlinkedOldDirIsSkipped()
-    {
-        if (OperatingSystem.IsWindows()) return; // симлинки на Windows требуют прав
-        var root = Path.Combine(Path.GetTempPath(), "mig-" + Guid.NewGuid());
-        var real = Path.Combine(root, "real"); var link = Path.Combine(root, "link"); var newD = Path.Combine(root, "new");
-        Directory.CreateDirectory(real); Directory.CreateDirectory(newD);
-        try
-        {
-            File.WriteAllText(Path.Combine(real, "tiles.json"), "x");
-            Directory.CreateSymbolicLink(link, real);
-            Assert.Equal(0, DataMigration.Migrate(link, newD, new ListLog()));
-            Assert.True(File.Exists(Path.Combine(real, "tiles.json")));
-            Assert.False(File.Exists(Path.Combine(newD, "tiles.json")));
-        }
-        finally { Directory.Delete(root, true); }
-    }
-}
 
 public class UpdateStateTests
 {

@@ -61,8 +61,8 @@ var
   Root, Dir: String;
 begin
   Result := '';
-  Root := AddBackslash(Lowercase(ExpandConstant('{autopf}')));
-  Dir := AddBackslash(Lowercase(ExpandConstant('{app}')));
+  Root := AddBackslash(Lowercase(ExpandFileName(ExpandConstant('{autopf}'))));
+  Dir := AddBackslash(Lowercase(ExpandFileName(ExpandConstant('{app}'))));
   if Pos(Root, Dir) <> 1 then
     Result := 'Агент можно установить только в Program Files (' + ExpandConstant('{autopf}') + '). Папка: ' + ExpandConstant('{app}');
 end;

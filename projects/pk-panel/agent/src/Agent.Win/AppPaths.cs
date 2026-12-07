@@ -13,10 +13,6 @@ internal static class AppPaths
     public static readonly string Dir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PkPanel");
 
-    /// <summary>Старое место данных (до версии с защищённой папкой). Только для переноса.</summary>
-    public static readonly string LegacyDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PkPanel");
-
     public static string Tiles => Path.Combine(Dir, "tiles.json");
     public static string Devices => Path.Combine(Dir, "devices.json");
     public static string Settings => Path.Combine(Dir, "settings.json");

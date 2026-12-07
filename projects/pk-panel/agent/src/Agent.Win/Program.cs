@@ -37,7 +37,6 @@ internal static class Program
                 MessageBox.Show("Папка данных агента небезопасна или недоступна:\n" + e.Message, "ПК-панель", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
-            DataMigration.Migrate(AppPaths.LegacyDir, AppPaths.Dir, log);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (_, e) => { FileLog.Crash("ui-thread", e.Exception); log.Warn("Сбой интерфейса: " + e.Exception.Message); };
             AppDomain.CurrentDomain.UnhandledException += (_, e) => FileLog.Crash("domain", e.ExceptionObject as Exception);
