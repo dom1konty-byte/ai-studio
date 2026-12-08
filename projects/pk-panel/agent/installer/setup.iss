@@ -35,6 +35,7 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=ПК-панель (агент)
 UninstallDisplayIcon={app}\{#AppExe}
+SetupIconFile=..\src\Agent.Win\app.ico
 CloseApplications=no
 RestartApplications=no
 

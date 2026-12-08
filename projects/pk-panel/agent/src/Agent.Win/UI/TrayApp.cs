@@ -1,4 +1,3 @@
-using System.Drawing.Drawing2D;
 using PkPanel.Agent.Core;
 
 namespace PkPanel.Agent.Win.UI;
@@ -185,28 +184,9 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>Значок рисуется кодом, файлов иконки не нужно.</summary>
     private static Icon MakeIcon()
     {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using var bg = new SolidBrush(Color.FromArgb(0x1C, 0x1E, 0x20));
-            using var path = new GraphicsPath();
-            path.AddArc(0, 0, 10, 10, 180, 90); path.AddArc(21, 0, 10, 10, 270, 90);
-            path.AddArc(21, 21, 10, 10, 0, 90); path.AddArc(0, 21, 10, 10, 90, 90);
-            path.CloseFigure();
-            g.FillPath(bg, path);
-            var colors = new[] { Color.FromArgb(0x6F, 0xA8, 0xDC), Color.FromArgb(0xE0, 0xBF, 0x5F), Color.FromArgb(0x7F, 0xC8, 0xA6), Color.FromArgb(0xD9, 0x93, 0x7A) };
-            for (var i = 0; i < 4; i++)
-            {
-                using var b = new SolidBrush(colors[i]);
-                g.FillRectangle(b, 5 + (i % 2) * 11, 5 + (i / 2) * 11, 9, 9);
-            }
-        }
-        var h = bmp.GetHicon();
-        using var tmp = Icon.FromHandle(h);
-        var icon = (Icon)tmp.Clone();
-        Native.NativeMethodsIcon.DestroyIcon(h);
-        return icon;
+        // Иконка из ресурсов (tool/make_icons.py), размер — как у значков в трее.
+        using var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("PkPanel.app.ico")
+            ?? throw new InvalidOperationException("нет ресурса app.ico");
+        return new Icon(stream, SystemInformation.SmallIconSize);
     }
 }
