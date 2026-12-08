@@ -12,6 +12,9 @@ enum PairFailure {
 
   /// Канал закрыт без ответа агента.
   noReply,
+
+  /// Сертификат ПК не совпал с отпечатком из QR (PIN не отправлялся).
+  certMismatch,
 }
 
 class PairException implements Exception {
@@ -31,11 +34,16 @@ Future<PairedPc> pairWithPc({
   required TransportFactory factory,
   String? agentId,
   String? name,
+
+  /// Если задан (путь через QR) — сертификат должен совпасть, иначе PIN не отправляется.
+  String? expectedSha256,
   Duration timeout = const Duration(seconds: 10),
 }) async {
   PanelTransport t;
   try {
-    t = await factory(host, port);
+    t = await factory(host, port, pinnedSha256: expectedSha256);
+  } on CertMismatchException {
+    throw const PairException(PairFailure.certMismatch);
   } catch (_) {
     throw const PairException(PairFailure.network);
   }
@@ -43,6 +51,10 @@ Future<PairedPc> pairWithPc({
   if (fp == null) {
     await t.close();
     throw const PairException(PairFailure.network, 'нет сертификата');
+  }
+  if (expectedSha256 != null && fp != expectedSha256) {
+    unawaited(t.close().catchError((Object _) {}));
+    throw const PairException(PairFailure.certMismatch);
   }
   final done = Completer<PairedPc>();
   var hello = name;

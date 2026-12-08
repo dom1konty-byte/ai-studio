@@ -24,12 +24,16 @@ public static partial class AgentUpdates
     };
 
     [GeneratedRegex(@"^pk-panel-agent-v(\d{1,4})\.(\d{1,4})\.(\d{1,4})\z")] private static partial Regex TagRx();
+    /// <summary>Общий релиз сборки: pk-panel-v&lt;N&gt; (APK + установщик агента) → версия агента 1.0.N.</summary>
+    [GeneratedRegex(@"^pk-panel-v(\d{1,6})\z")] private static partial Regex CombinedTagRx();
     [GeneratedRegex(@"^[0-9a-fA-F]{64}\b")] private static partial Regex ShaRx();
 
-    /// <summary>Тег строго вида pk-panel-agent-v1.2.3. Иначе null.</summary>
+    /// <summary>Тег строго вида pk-panel-v12 (общий релиз → 1.0.12) или старый pk-panel-agent-v1.2.3. Иначе null.</summary>
     public static Version? ParseTag(string? tag)
     {
         if (tag is null) return null;
+        var c = CombinedTagRx().Match(tag);
+        if (c.Success) return new Version(1, 0, int.Parse(c.Groups[1].Value));
         var m = TagRx().Match(tag);
         return m.Success ? new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)) : null;
     }
