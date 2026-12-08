@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Результат проверок GitHub Actions для ветки: ждёт окончания, печатает итог, ссылки и артефакты (APK).
+"""Результат проверок GitHub Actions для ветки: ждёт окончания, печатает итог, ссылки, артефакты и прямые ссылки на файлы (релиз <slug>-test).
   python3 scripts/ci_status.py                    # текущая ветка, ждать до 25 мин
   python3 scripts/ci_status.py --branch <slug> --no-wait
 Код выхода: 0 — всё зелёное, 1 — упало, 2 — нет проверок/не дождались, 3 — нет gh."""
@@ -79,4 +79,8 @@ for r in runs:
         print(f"     лог: gh run view {r['id']} --log-failed  (или по ссылке)")
     for art in api(f"repos/{repo}/actions/runs/{r['id']}/artifacts")["artifacts"]:
         print(f"     файл: {art['name']} — {r['html_url']}#artifacts")
+    if r["path"].endswith(f"/{r['name']}.yml"):  # прямые ссылки: тестовый релиз <slug>-test
+        code, out, _ = sh("gh", "api", f"repos/{repo}/releases/tags/{r['name']}-test")
+        for asset in (json.loads(out).get("assets", []) if code == 0 and out else []):
+            print(f"     прямая ссылка: {asset['browser_download_url']}")
 sys.exit(0 if ok else 1)
