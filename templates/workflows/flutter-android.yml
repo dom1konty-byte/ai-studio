@@ -129,7 +129,7 @@ jobs:
                 --title "{{NAME}} $BUILD_NUMBER" --notes "Сборка $BUILD_NUMBER. Файл .sha256 нужен для обновления из приложения."
             fi
             # храним 3 последних, старые удаляем вместе с тегом
-            gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^{{SLUG}}-app-v[0-9]+$' | sort -V -r | tail -n +4 | while read -r old; do
+            gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^{{SLUG}}-app-v[0-9]+$' | sort -V -r | tail -n +2 | while read -r old; do
               gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
             done || true
           fi
