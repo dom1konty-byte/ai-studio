@@ -25,7 +25,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # релизы pk-panel-app-v<N> и pk-panel-test
+      contents: read
       actions: read
     defaults:
       run:
@@ -34,7 +34,7 @@ jobs:
       # versionCode растёт сам с каждым запуском (Google Play требует новый номер на каждую загрузку)
       BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}   # если в Play уже есть номер больше — задать переменную репозитория
       RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      # prerelease-каналы (pk-panel-app-v<N>, pk-panel-test): только push в ветку проекта —
+      # общий релиз pk-panel-v<N> (job release): только push в ветку проекта —
       # ключ подписи APK лежит в кеше этой ветки; из main ключ был бы другим и обновление не встало бы.
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/pk-panel' }}
       GH_TOKEN: ${{ github.token }}
@@ -112,29 +112,6 @@ jobs:
           name: pk-panel-apk
           path: projects/pk-panel/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
-      - name: Релизы pk-panel-app-v<N> и pk-panel-test
-        if: ${{ env.PUBLISH == 'true' || (github.event_name == 'workflow_dispatch' && inputs.test_links) }}
-        run: |
-          repo="${{ github.repository }}"
-          mkdir -p build/rel
-          cp build/app/outputs/flutter-apk/app-release.apk build/rel/PK-panel.apk
-          sha256sum build/rel/PK-panel.apk | cut -d' ' -f1 | tr 'A-F' 'a-f' > build/rel/PK-panel.apk.sha256
-          if [ "$PUBLISH" = "true" ]; then
-            tag="pk-panel-app-v$BUILD_NUMBER"
-            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-              gh release upload "$tag" build/rel/PK-panel.apk build/rel/PK-panel.apk.sha256 --repo "$repo" --clobber
-            else
-              gh release create "$tag" build/rel/PK-panel.apk build/rel/PK-panel.apk.sha256 --repo "$repo" --prerelease --target "${{ github.sha }}" \
-                --title "ПК-панель (приложение) $BUILD_NUMBER" --notes "Сборка $BUILD_NUMBER. Файл PK-panel.apk.sha256 нужен для обновления из приложения."
-            fi
-            # храним 3 последних, старые удаляем вместе с тегом
-            gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^pk-panel-app-v[0-9]+$' | sort -V -r | tail -n +4 | while read -r old; do
-              gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
-            done || true
-          fi
-          # постоянные ссылки на свежие файлы
-          gh release create pk-panel-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "ПК-панель — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
-          gh release upload pk-panel-test build/rel/PK-panel.apk --repo "$repo" --clobber
       - name: AAB (по кнопке или при выпуске из main)
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
         run: flutter build appbundle --release --build-number=$BUILD_NUMBER
@@ -187,19 +164,19 @@ jobs:
               - 'projects/pk-panel/agent/**'
 
   agent:
-    # Агент ПК-панели: тесты, publish (win-x64, без самораспаковки), установщик Inno Setup, релиз pk-panel-agent-v<версия>
+    # Агент ПК-панели: тесты, publish (win-x64, без самораспаковки), установщик Inno Setup, файл для общего релиза pk-panel-v<N> (job release)
     needs: [changes]
-    if: ${{ needs.changes.outputs.agent == 'true' }}
+    # на каждый push в pk-panel собираем и агент: в общем релизе всегда оба файла
+    if: ${{ needs.changes.outputs.agent == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/pk-panel') }}
     runs-on: windows-latest
     permissions:
-      contents: write   # создание релиза
+      contents: read
     defaults:
       run:
         shell: bash
         working-directory: projects/pk-panel/agent
     env:
-      # prerelease pk-panel-agent-v<версия> на push в pk-panel и main (тестовый канал автообновления)
-      PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/pk-panel') }}
+      BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}   # тот же номер, что у APK: версия агента 1.0.<N>
       GH_TOKEN: ${{ github.token }}
       # SHA-256 (hex) проверенного PawnIO_setup.exe. Пусто = не вкладывать (кроме vars.PAWNIO_SHA256).
       # Заполнить после первого прогона: взять sha256 из строки "PAWNIO:" в логе и проверить подписанта.
@@ -212,9 +189,8 @@ jobs:
       - name: Версия 1.0.<номер запуска>
         id: ver
         run: |
-          v="1.0.${{ github.run_number }}"   # в Agent.Win.csproj остаётся 1.0.0 для локальной сборки
+          v="1.0.$(( ${{ github.run_number }} + BUILD_OFFSET ))"   # = номер сборки APK; в Agent.Win.csproj остаётся 1.0.0 для локальной сборки
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "tag=pk-panel-agent-v$v" >> "$GITHUB_OUTPUT"
       - id: test
         name: dotnet test
         run: dotnet test PkPanelAgent.sln -c Release
@@ -268,29 +244,66 @@ jobs:
             projects/pk-panel/agent/installer/Output/*.exe
             projects/pk-panel/agent/installer/Output/*.sha256
           retention-days: 30
-      - name: Тестовый релиз pk-panel-test (на push и по кнопке)
-        if: ${{ env.PUBLISH == 'true' || (github.event_name == 'workflow_dispatch' && inputs.test_links) }}
+
+  release:
+    # ОДИН релиз на сборку: pk-panel-v<N> «ПК-панель N» — PK-panel.apk (телефон) + PkPanelAgent-Setup.exe (компьютер) и их .sha256
+    needs: [android, agent]
+    if: ${{ needs.android.result == 'success' && needs.agent.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/pk-panel') || (github.event_name == 'workflow_dispatch' && inputs.test_links)) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/pk-panel' }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: pk-panel-apk
+          path: art/apk
+      - uses: actions/download-artifact@v5
+        with:
+          name: pk-panel-agent-setup
+          path: art/agent
+      - name: Файлы релиза
         run: |
-          gh release create pk-panel-test --repo "${{ github.repository }}" --prerelease --target "${{ github.sha }}" --title "ПК-панель — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
-          cp "installer/Output/${{ steps.iscc.outputs.file }}" installer/PkPanel-Setup.exe
-          gh release upload pk-panel-test installer/PkPanel-Setup.exe --repo "${{ github.repository }}" --clobber
-      - name: Релиз (prerelease) pk-panel-agent-v<версия>
+          mkdir -p rel
+          cp art/apk/app-release.apk rel/PK-panel.apk
+          setup=$(ls art/agent/*.exe | head -n1)
+          [ -n "$setup" ] || { echo "::error::нет установщика агента"; exit 1; }
+          cp "$setup" rel/PkPanelAgent-Setup.exe
+          for f in PK-panel.apk PkPanelAgent-Setup.exe; do
+            sha256sum "rel/$f" | cut -d' ' -f1 | tr 'A-F' 'a-f' > "rel/$f.sha256"
+          done
+          ls -la rel
+      - name: Релиз pk-panel-v<N>
         if: ${{ env.PUBLISH == 'true' }}
         run: |
           repo="${{ github.repository }}"
-          tag="${{ steps.ver.outputs.tag }}"
-          cd installer/Output
+          n=$(( ${{ github.run_number }} + BUILD_OFFSET ))
+          tag="pk-panel-v$n"
+          files="rel/PK-panel.apk rel/PK-panel.apk.sha256 rel/PkPanelAgent-Setup.exe rel/PkPanelAgent-Setup.exe.sha256"
           if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-            gh release upload "$tag" *.exe *.sha256 --repo "$repo" --clobber
+            gh release upload "$tag" $files --repo "$repo" --clobber
           else
-            gh release create "$tag" *.exe *.sha256 --repo "$repo" --prerelease --target "${{ github.sha }}" \
-              --title "Агент ПК-панели ${{ steps.ver.outputs.version }}" \
-              --notes "Установщик агента ПК-панели ${{ steps.ver.outputs.version }}. Рядом лежит .sha256 для автообновления."
+            gh release create "$tag" $files --repo "$repo" --prerelease --target "${{ github.sha }}" \
+              --title "ПК-панель $n" --notes "APK — на телефон, Setup.exe — на компьютер. Файлы .sha256 нужны для автообновления."
           fi
-          # храним 3 последних релиза агента, старые удаляем вместе с тегом
-          gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | tr -d '\r' | grep -E '^pk-panel-agent-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V -r | tail -n +4 | while read -r old; do
+          # проверка: в релизе оба файла и их .sha256
+          have=$(gh release view "$tag" --repo "$repo" --json assets --jq '[.assets[].name] | sort | join(",")')
+          echo "В релизе $tag: $have"
+          [ "$have" = "PK-panel.apk,PK-panel.apk.sha256,PkPanelAgent-Setup.exe,PkPanelAgent-Setup.exe.sha256" ] || { echo "::error::в релизе не все файлы: $have"; exit 1; }
+          # храним 3 последних общих релиза, старые удаляем вместе с тегом
+          gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^pk-panel-v[0-9]+$' | sort -V -r | tail -n +4 | while read -r old; do
             gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
           done || true
+      - name: Постоянные ссылки pk-panel-test
+        run: |
+          repo="${{ github.repository }}"
+          gh release create pk-panel-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "ПК-панель — тестовая сборка" --notes "APK — на телефон, Setup.exe — на компьютер. Всегда свежие файлы." || true
+          cp rel/PkPanelAgent-Setup.exe rel/PkPanel-Setup.exe   # старое имя ссылки для совместимости
+          gh release upload pk-panel-test rel/PK-panel.apk rel/PkPanelAgent-Setup.exe rel/PkPanel-Setup.exe --repo "$repo" --clobber
+
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)
     needs: [android]
