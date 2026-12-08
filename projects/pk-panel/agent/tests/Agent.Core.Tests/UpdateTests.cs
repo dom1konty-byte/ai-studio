@@ -20,6 +20,8 @@ public class UpdateTests
     [InlineData("pk-panel-agent-v1.2", null)] [InlineData("v1.2.3", null)] [InlineData("pk-panel-agent-v1.2.3-beta", null)]
     [InlineData("pk-panel-agent-v1.2.3\n", null)] [InlineData("xpk-panel-agent-v1.2.3", null)] [InlineData("", null)] [InlineData(null, null)]
     [InlineData("pk-panel-agent-v99999.0.0", null)]
+    [InlineData("pk-panel-v80", "1.0.80")] [InlineData("pk-panel-v", null)] [InlineData("pk-panel-v1.2", null)]
+    [InlineData("pk-panel-app-v80", null)] [InlineData("pk-panel-v80\n", null)] [InlineData("pk-panel-test", null)]
     public void TagParsing(string? tag, string? expected) => Assert.Equal(expected, AgentUpdates.ParseTag(tag)?.ToString());
 
     [Fact]
@@ -119,4 +121,14 @@ public class UpdateTests
     [InlineData("\n\nabcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 *setup.exe", "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")]
     [InlineData("abc", null)] [InlineData("", null)] [InlineData("zzzzzz0123456789abcdef0123456789abcdef0123456789abcdef0123456789", null)]
     public void Sha256File(string text, string? expected) => Assert.Equal(expected, AgentUpdates.ParseSha256(text));
+
+    [Fact]
+    public void CombinedReleaseIsPickedOverOldAgentRelease()
+    {
+        const string repo = "dom1konty-byte/ai-studio";
+        var json = List(Rel("pk-panel-agent-v1.0.77"), Rel("pk-panel-v80", setup: "PkPanelAgent-Setup.exe"));
+        var offer = AgentUpdates.PickLatest(json, new Version(1, 0, 77), repo);
+        Assert.NotNull(offer);
+        Assert.Equal(new Version(1, 0, 80), offer!.Version);
+    }
 }

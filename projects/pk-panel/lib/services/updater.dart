@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
-/// Обновление приложения без переустановки: релизы GitHub `pk-panel-app-v<N>`.
+/// Обновление приложения без переустановки: релизы GitHub `pk-panel-v<N>` (общий: APK + агент) и старые `pk-panel-app-v<N>`.
 
 const releasesUrl =
     'https://api.github.com/repos/dom1konty-byte/ai-studio/releases?per_page=100';
@@ -24,9 +24,9 @@ const allowedHosts = {
 bool isAllowedUrl(Uri u) =>
     u.scheme == 'https' && allowedHosts.contains(u.host.toLowerCase());
 
-final _tagRe = RegExp(r'^pk-panel-app-v(\d+)$');
+final _tagRe = RegExp(r'^pk-panel(?:-app)?-v(\d+)$');
 
-/// Номер сборки из тега `pk-panel-app-v12`; другие теги — null.
+/// Номер сборки из тега `pk-panel-v12` или `pk-panel-app-v12`; другие теги — null.
 int? buildFromTag(String tag) {
   final m = _tagRe.firstMatch(tag);
   return m == null ? null : int.tryParse(m.group(1)!);

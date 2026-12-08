@@ -48,6 +48,9 @@ void main() {
       expect(buildFromTag('pk-panel-app-v'), isNull);
       expect(buildFromTag('pk-panel-app-v1.2'), isNull);
       expect(buildFromTag('pk-panel-agent-v9'), isNull);
+      expect(buildFromTag('pk-panel-v80'), 80);
+      expect(buildFromTag('pk-panel-v'), isNull);
+      expect(buildFromTag('pk-panel-test'), isNull);
       expect(buildFromTag('xpk-panel-app-v3'), isNull);
     });
 
