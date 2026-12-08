@@ -10,6 +10,8 @@ import '../../state/session.dart';
 import '../format.dart';
 import '../routes.dart';
 import '../widgets/cover_art.dart';
+import '../../platform/platform.dart';
+import '../../state/import.dart';
 import '../../update/update_state.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/update_bar.dart';
@@ -44,7 +46,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(sessionSyncProvider);
-      ref.read(updateProvider.notifier).checkOnStart();
+      if (!isIos) ref.read(updateProvider.notifier).checkOnStart();
     });
   }
 
@@ -120,6 +122,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     final repo = library.repository;
     if (repo.isEmpty) {
+      if (isIos) {
+        return EmptyState(
+          message: 'Добавь музыку кнопкой ниже или перетащи файлы в „Файлы → На iPhone → Волна“',
+          actionLabel: 'Добавить музыку',
+          onAction: () => addMusic(context, ref),
+        );
+      }
       return EmptyState(
         message: 'Нет треков',
         actionLabel: 'Сканировать заново',
@@ -356,8 +365,8 @@ class _FoldersList extends StatelessWidget {
         return RowTile(
           leading: const CoverPlaceholder(size: 40, icon: Symbols.folder_sharp),
           title: f.name,
-          subtitle: '${f.path} · ${tracksCount(f.tracks.length)}',
-          onTap: () => openCollection(context, title: f.name, subtitle: f.path, tracks: f.tracks, albumId: null),
+          subtitle: '${f.shortPath} · ${tracksCount(f.tracks.length)}',
+          onTap: () => openCollection(context, title: f.name, subtitle: f.shortPath, tracks: f.tracks, albumId: null),
         );
       },
     );

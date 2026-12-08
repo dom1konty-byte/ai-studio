@@ -31,6 +31,16 @@ class Folder {
     final i = path.lastIndexOf('/');
     return i < 0 || i == path.length - 1 ? path : path.substring(i + 1);
   }
+
+  /// Путь без служебного начала: `/storage/emulated/0/Music` → `Music`,
+  /// iOS `…/Documents/Music` → `Волна/Music`.
+  String get shortPath {
+    const android = '/storage/emulated/0/';
+    if (path.startsWith(android)) return path.substring(android.length);
+    final i = path.indexOf('/Documents');
+    if (i >= 0) return 'Волна${path.substring(i + '/Documents'.length)}';
+    return path;
+  }
 }
 
 /// Результат поиска по библиотеке.

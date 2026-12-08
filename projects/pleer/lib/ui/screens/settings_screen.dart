@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../data/crash_log.dart';
+import '../../platform/platform.dart';
+import '../../state/import.dart';
 import '../../state/library.dart';
 import '../../state/settings.dart';
 import '../../update/update_state.dart';
@@ -51,6 +53,24 @@ class SettingsScreen extends ConsumerWidget {
                         value: colorCovers,
                         onChanged: ref.read(colorCoversProvider.notifier).set,
                       ),
+                      if (isIos)
+                        InkWell(
+                          splashFactory: NoSplash.splashFactory,
+                          highlightColor: WolnaColors.surface,
+                          onTap: () => addMusic(context, ref),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 64),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                              child: Row(
+                                children: [
+                                  Expanded(child: Text('Добавить музыку', style: rowTitleStyle)),
+                                  const Icon(Symbols.add_sharp, size: 22, weight: 200, color: WolnaColors.textDim),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       InkWell(
                         splashFactory: NoSplash.splashFactory,
                         highlightColor: WolnaColors.surface,
@@ -71,6 +91,7 @@ class SettingsScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
+                      if (!isIos)
                       InkWell(
                         splashFactory: NoSplash.splashFactory,
                         highlightColor: WolnaColors.surface,

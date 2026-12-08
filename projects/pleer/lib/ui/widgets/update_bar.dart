@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../platform/platform.dart';
 import '../../update/update_state.dart';
 import 'blink.dart';
 import '../routes.dart';
@@ -12,6 +13,7 @@ class UpdateBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (isIos) return const SizedBox.shrink();
     final s = ref.watch(updateProvider);
     ref.listen(updateProvider.select((u) => u.message), (_, msg) {
       if (msg == null) return;

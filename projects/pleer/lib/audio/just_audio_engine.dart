@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:just_audio/just_audio.dart';
 
@@ -33,7 +34,7 @@ class JustAudioEngine implements PlayerEngine {
 
   @override
   Future<void> load(Track track, {Duration position = Duration.zero}) async {
-    await _player.setAudioSource(AudioSource.uri(Uri.parse(track.uri)), initialPosition: position);
+    await _player.setAudioSource(AudioSource.uri(Platform.isIOS ? Uri.file(track.path) : Uri.parse(track.uri)), initialPosition: position);
   }
 
   // Future от just_audio play() завершается только при паузе/конце трека, поэтому не ждём его.

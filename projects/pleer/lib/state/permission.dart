@@ -32,10 +32,11 @@ class DevicePermissionService implements PermissionService {
       };
 
   @override
-  Future<AccessStatus> status() async => _map(await (await _musicPermission()).status);
+  Future<AccessStatus> status() async => Platform.isIOS ? AccessStatus.granted : _map(await (await _musicPermission()).status);
 
   @override
   Future<AccessStatus> request() async {
+    if (Platform.isIOS) return AccessStatus.granted;
     final audio = await (await _musicPermission()).request();
     if (audio.isGranted && (_sdk ?? 33) >= 33) {
       // Уведомление (Android 13+) нужно для управления из шторки. Отказ не мешает играть.
@@ -46,6 +47,7 @@ class DevicePermissionService implements PermissionService {
 
   @override
   Future<void> openSettings() async {
+    if (Platform.isIOS) return;
     await openAppSettings();
   }
 }

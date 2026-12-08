@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/widgets.dart';
@@ -10,6 +11,8 @@ import 'audio/audio_handler.dart';
 import 'audio/just_audio_engine.dart';
 import 'audio/session.dart';
 import 'data/crash_log.dart';
+import 'data/documents_scanner.dart';
+import 'data/scanner.dart';
 import 'data/media_store_scanner.dart';
 import 'state/library.dart' show scannerProvider;
 import 'state/player.dart';
@@ -23,7 +26,7 @@ Future<void> _start() async {
   WidgetsFlutterBinding.ensureInitialized();
   crashLog.install();
   final prefs = await SharedPreferences.getInstance();
-  final scanner = MediaStoreScanner();
+  final TrackScanner scanner = Platform.isIOS ? DocumentsScanner() : MediaStoreScanner();
   final handler = await AudioService.init(
     builder: () => WolnaAudioHandler(JustAudioEngine(), artwork: scanner.artwork),
     config: const AudioServiceConfig(
