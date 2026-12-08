@@ -57,17 +57,19 @@ class DocumentsScanner implements TrackScanner {
     for (final f in files) {
       final rel = p.relative(f.path, from: root.path);
       final tags = await _tags.read(f);
-      final title = tags?.title?.trim();
-      final artist = _clean(tags?.artist, unknownArtist);
+      // Нет тегов, но имя файла «Исполнитель - Название» — берём оттуда.
+      final fromName = splitFileName(p.basenameWithoutExtension(f.path));
+      final tagTitle = tags?.title?.trim();
+      final title = (tagTitle == null || tagTitle.isEmpty) ? fromName.$2 : tagTitle;
+      final tagArtist = tags?.artist?.trim();
+      final artist = _clean((tagArtist == null || tagArtist.isEmpty || tagArtist == '<unknown>') ? fromName.$1 : tagArtist, unknownArtist);
       final album = _clean(tags?.album, unknownAlbum);
       final albumId = stableHash('$artist\n$album');
       _albumFiles.putIfAbsent(albumId, () => f.path);
       tracks.add(
         Track(
           id: stableHash(rel),
-          title: (title == null || title.isEmpty)
-              ? p.basenameWithoutExtension(f.path)
-              : title,
+          title: title,
           artist: artist,
           album: album,
           albumId: albumId,
@@ -95,4 +97,11 @@ class DocumentsScanner implements TrackScanner {
     final s = v?.trim();
     return (s == null || s.isEmpty) ? fallback : s;
   }
+}
+
+/// «BTS - Sea» → (BTS, Sea); без « - » → (null, имя целиком).
+(String?, String) splitFileName(String name) {
+  final m = RegExp(r'^(.+?)\s+[-–—]\s+(.+)$').firstMatch(name.trim());
+  if (m == null) return (null, name.trim());
+  return (m.group(1)!.trim(), m.group(2)!.trim());
 }

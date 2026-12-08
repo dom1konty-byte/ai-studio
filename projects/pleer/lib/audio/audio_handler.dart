@@ -376,6 +376,17 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
 
   // ---------- внутреннее ----------
 
+  /// В тегах не было длины (часто на iPhone) — берём её у проигрывателя после открытия.
+  void _fixDuration(int index, Track track) {
+    final d = _engine.duration;
+    if (track.durationMs > 0 || d == null || d <= Duration.zero) return;
+    final fixed = track.withDuration(d.inMilliseconds);
+    _tracks[index] = fixed;
+    final oi = _original.indexWhere((t) => t.id == track.id);
+    if (oi >= 0) _original[oi] = fixed;
+    mediaItem.add(_toMediaItem(fixed));
+  }
+
   Future<bool> _load(int index, {required bool play, Duration position = Duration.zero, bool restoring = false}) async {
     final token = ++_loadToken;
     _index = index;
@@ -391,6 +402,7 @@ class WolnaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
       if (token != _loadToken) return false;
       _pendingPosition = null;
       _consecutiveFailures = 0;
+      _fixDuration(index, track);
       if (play) await _engine.play();
       _broadcast();
       return true;

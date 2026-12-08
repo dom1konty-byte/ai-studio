@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pleer/audio/audio_handler.dart';
+import 'package:pleer/models/track.dart';
 
 import 'fakes/fakes.dart';
 
@@ -249,5 +250,14 @@ void main() {
     expect(handler.queue.value.length, 101);
     expect(handler.queue.value[handler.playbackState.value.queueIndex!].id, '251');
     expect(handler.currentIndex, 250);
+  });
+
+  test('длины нет в тегах — берётся у проигрывателя', () async {
+    final t = Track(id: 9, title: 'Sea', artist: 'BTS', album: 'A', albumId: 1, path: '/x/9.mp3', durationMs: 0);
+    engine.duration = const Duration(minutes: 3, seconds: 41);
+    await handler.playTracks([t], index: 0);
+    await pumpEvents();
+    expect(handler.mediaItem.value?.duration, const Duration(minutes: 3, seconds: 41));
+    expect(handler.currentTrack?.durationMs, 221000);
   });
 }

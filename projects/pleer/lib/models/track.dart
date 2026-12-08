@@ -10,6 +10,10 @@ class Track {
     required this.durationMs,
   });
 
+  /// Та же запись с длиной, узнанной проигрывателем (в тегах её не было).
+  Track withDuration(int ms) =>
+      Track(id: id, title: title, artist: artist, album: album, albumId: albumId, path: path, durationMs: ms);
+
   final int id;
   final String title;
   final String artist;

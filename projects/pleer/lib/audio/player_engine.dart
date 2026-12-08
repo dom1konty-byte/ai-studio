@@ -11,6 +11,9 @@ abstract class PlayerEngine {
   Stream<Duration> get positionStream;
   Duration get position;
 
+  /// Длина открытого трека (null — неизвестна).
+  Duration? get duration;
+
   /// Открывает трек (не запуская воспроизведение). Бросает исключение, если файл не открылся.
   Future<void> load(Track track, {Duration position = Duration.zero});
   Future<void> play();

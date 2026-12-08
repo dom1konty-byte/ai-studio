@@ -59,6 +59,9 @@ class FakePlayerEngine implements PlayerEngine {
   Duration position = Duration.zero;
 
   @override
+  Duration? duration;
+
+  @override
   Stream<bool> get playingStream => _playing.stream;
   @override
   Stream<EngineStatus> get statusStream => _status.stream;

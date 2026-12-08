@@ -33,6 +33,9 @@ class JustAudioEngine implements PlayerEngine {
   Duration get position => _player.position;
 
   @override
+  Duration? get duration => _player.duration;
+
+  @override
   Future<void> load(Track track, {Duration position = Duration.zero}) async {
     await _player.setAudioSource(AudioSource.uri(Platform.isIOS ? Uri.file(track.path) : Uri.parse(track.uri)), initialPosition: position);
   }

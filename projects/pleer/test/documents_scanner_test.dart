@@ -128,4 +128,10 @@ void main() {
     ).listSync().map((e) => e.uri.pathSegments.last).toList()..sort();
     expect(names, ['song (2).mp3', 'song.mp3']);
   });
+
+  test('имя файла «Исполнитель - Название»', () {
+    expect(splitFileName('BTS - Sea'), ('BTS', 'Sea'));
+    expect(splitFileName('AC-DC'), (null, 'AC-DC'));
+    expect(splitFileName('Кино — Группа крови'), ('Кино', 'Группа крови'));
+  });
 }

@@ -113,7 +113,7 @@ class _SeekBody extends ConsumerWidget {
     return ValueListenableBuilder<double?>(
       valueListenable: drag,
       builder: (context, d, _) {
-        final frac = d ?? (pos.inMilliseconds / totalMs).clamp(0.0, 1.0);
+        final frac = d ?? (total <= Duration.zero ? 0.0 : (pos.inMilliseconds / totalMs).clamp(0.0, 1.0));
         if (part == _Part.dots) {
           final inc = pos + const Duration(seconds: 10);
           final dec = pos - const Duration(seconds: 10);
