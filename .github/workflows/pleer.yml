@@ -216,7 +216,7 @@ jobs:
       - id: build
         name: Сборка .ipa (без подписи)
         run: |
-          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+          flutter build ios --release --no-codesign --build-number=$(( ${{ github.run_number }} + ${{ vars.BUILD_OFFSET || 0 }} ))
           mkdir -p build/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
           (cd build/ipa && zip -qr "../pleer.ipa" Payload)
@@ -235,6 +235,50 @@ jobs:
           gh release create pleer-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Волна — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
           gh release upload pleer-test build/pleer.ipa --repo "$repo" --clobber
           echo "iPhone: ${{ github.server_url }}/$repo/releases/download/pleer-test/pleer.ipa" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Обновление через AltStore — .ipa в pleer-app-v<N> и источник altstore.json
+        # Приложение на iPhone находит pleer-app-v<N>/pleer.ipa и открывает altstore://install?url=…;
+        # AltStore, подписанный на источник pleer-test/altstore.json, сам показывает новые версии.
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/pleer' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="${{ github.repository }}"
+          N=$(( ${{ github.run_number }} + ${{ vars.BUILD_OFFSET || 0 }} ))
+          tag="pleer-app-v$N"
+          # релиз создаёт задача android (вместе с APK) — ждём его, чтобы не создавать одновременно
+          for i in $(seq 1 40); do gh release view "$tag" --repo "$repo" >/dev/null 2>&1 && break; sleep 30; done
+          gh release view "$tag" --repo "$repo" >/dev/null 2>&1 || gh release create "$tag" --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Волна $N" --notes "Сборка $N."
+          gh release upload "$tag" build/pleer.ipa --repo "$repo" --clobber
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          SIZE=$(stat -f%z build/pleer.ipa)
+          python3 - "$repo" "$tag" "$VERSION" "$N" "$SIZE" <<'PY'
+          import json, sys, datetime
+          repo, tag, version, build, size = sys.argv[1:]
+          base = f"https://github.com/{repo}"
+          src = {
+            "name": "Волна (ai-studio)",
+            "identifier": "com.aistudio.pleer.source",
+            "apps": [{
+              "name": "Волна",
+              "bundleIdentifier": "com.aistudio.pleer",
+              "developerName": "ai-studio",
+              "localizedDescription": "Музыкальный плеер для своих файлов.",
+              "iconURL": f"https://raw.githubusercontent.com/{repo}/pleer/projects/pleer/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png",
+              "versions": [{
+                "version": version,
+                "buildVersion": build,
+                "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "downloadURL": f"{base}/releases/download/{tag}/pleer.ipa",
+                "size": int(size),
+                "minOSVersion": "15.0",
+              }],
+            }],
+            "news": [],
+          }
+          json.dump(src, open("build/altstore.json", "w"), ensure_ascii=False, indent=2)
+          PY
+          gh release upload pleer-test build/altstore.json --repo "$repo" --clobber
+          echo "AltStore: ${{ github.server_url }}/$repo/releases/download/pleer-test/altstore.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
   board:
     # после сборки — обновить табло студии (ссылка на свежий файл)
