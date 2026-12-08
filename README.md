@@ -80,6 +80,9 @@ GitHub (приложение или сайт) → репозиторий → **I
 | `/release <проект>` | сборка APK/AAB или сайта, с одобрением перед публикацией |
 | `/econ` | сколько токенов ушло за сессию |
 
+## Файл сборки прямо в чат
+В сессии проекта скажи «пришли APK» (или IPA, exe) — студия скачает свежий файл из релиза и приложит его в чат, скачаешь прямо из переписки. Команда: `/file <проект> apk`.
+
 ## Где скачать APK с телефона
 GitHub → репозиторий → **Actions** → workflow с именем проекта → последний зелёный запуск → внизу **Artifacts** → `<проект>-apk`. Скачается zip, внутри `app-release.apk`.
 
@@ -111,7 +114,7 @@ GitHub → репозиторий → **Actions** → workflow с именем �
 .claude/commands/   /new-project, /status, /release, /econ
 templates/          шаблоны: flutter-app, web-landing, telegram-bot, windows-app, workflows/
 projects/           все проекты; список — projects/README.md
-scripts/            new_project.py, status.py, dashboard.py, lessons.py, econ.py, check_studio.py, ci_status.py, merge_pr.py, android_signing.py
+scripts/            new_project.py, status.py, dashboard.py, lessons.py, get_build.py, econ.py, check_studio.py, ci_status.py, merge_pr.py, android_signing.py
 .github/workflows/  сборка каждого проекта отдельно, проверка студии и шаблонов, табло
 .claude/hooks/      проверки после правок
 ```

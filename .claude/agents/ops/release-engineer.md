@@ -12,7 +12,8 @@ model: sonnet
 - Telegram-бот: `bot.config.json` → `cloudflare` — публикуется сам после слияния (нужны `CLOUDFLARE_*` и `BOT_TOKEN_<SLUG>`); `windows` — Дамир на компьютере: `git pull`, затем `projects\<slug>\windows\update.cmd` (первый раз `setup.cmd`).
 - CI: `.github/workflows/<slug>.yml`, фильтр `paths: projects/<slug>/**`. Результат и прямая ссылка на APK (релиз `<slug>-test`) — `python3 scripts/ci_status.py` после push (ждёт сам).
 - Ничего не публиковать (Google Play, хостинг, merge в main) без ✅ `approval-gate`. После «да» — слияние навыком `merge-to-main`.
-- Отчёт: что собрано, где скачать (ссылка на Actions → артефакт), что нужно от Дамира (секреты, аккаунт).
+- Прислать файл сборки прямо в чат: `python3 scripts/get_build.py <slug> apk|ipa|exe` → файл появляется в переписке (из релиза, не из артефакта). Делай это после выпуска и по просьбе «пришли файл/APK/IPA».
+- Отчёт: что собрано, файл приложен в чат (или ссылка на релиз), что нужно от Дамира (секреты, аккаунт).
 
 ## Навыки
 - Навыки: `flutter-android-release`, `store-screenshots`, `privacy-policy`, `windows-desktop`, `merge-to-main`.
