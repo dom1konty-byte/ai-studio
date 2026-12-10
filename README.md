@@ -58,7 +58,7 @@ Cloudflare Pages (бесплатно, адрес `<проект>.pages.dev`, с�
 - **круглосуточно в Cloudflare** — бесплатно, публикуется сам после «да» на Выпуске (секреты `CLOUDFLARE_*` и `BOT_TOKEN_<ИМЯ>`).
 
 ## iPhone (только для себя)
-Для каждого приложения и игры GitHub собирает `.ipa` автоматически вместе с APK — ничего включать не надо. Файл приходит в Telegram и лежит в сборке.
+Для каждого приложения и игры GitHub собирает `.ipa` автоматически вместе с APK — ничего включать не надо. Файл лежит в релизе; прислать его в чат — командой `/file <проект> ipa`.
 
 Приложение можно собрать и для айфона — без App Store, для себя. Директор включает iOS в проекте, GitHub собирает `.ipa` и кладёт по прямой ссылке (релиз `<проект>-test`). Ставится на айфон бесплатно через AltStore с компьютера (подпись продлевается сама раз в неделю). Шаги — `.claude/skills/flutter-ios-personal/SKILL.md`.
 
@@ -111,7 +111,7 @@ GitHub → репозиторий → **Actions** → workflow с именем �
 ```
 .claude/agents/     директор + отделы (product, design, mobile, web, desktop, qa, ops)
 .claude/skills/     навыки
-.claude/commands/   /new-project, /status, /release, /econ
+.claude/commands/   /new-project, /status, /release, /econ, /file
 templates/          шаблоны: flutter-app, web-landing, telegram-bot, windows-app, workflows/
 projects/           все проекты; список — projects/README.md
 scripts/            new_project.py, status.py, dashboard.py, lessons.py, get_build.py, econ.py, check_studio.py, ci_status.py, merge_pr.py, android_signing.py
