@@ -55,7 +55,7 @@ jobs:
       - name: Создать android/, если его нет
         run: |
           if [ ! -d android ]; then
-            flutter create --platforms=android --org com.aistudio --project-name damir_trade .
+            flutter create --platforms=android --org com.damirstudio --project-name damir_trade .
           fi
       - id: pubget
         run: flutter pub get
@@ -166,7 +166,7 @@ jobs:
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.aistudio.damir_trade
+          packageName: com.damirstudio.disciplo
           releaseFiles: projects/damir-trade/build/app/outputs/bundle/release/app-release.aab
           track: internal
           status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
@@ -209,7 +209,7 @@ jobs:
       - name: Создать ios/, если его нет
         run: |
           if [ ! -d ios ]; then
-            flutter create --platforms=ios --org com.aistudio --project-name damir_trade .
+            flutter create --platforms=ios --org com.damirstudio --project-name damir_trade .
           fi
       - id: pubget
         run: flutter pub get
