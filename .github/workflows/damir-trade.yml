@@ -107,7 +107,7 @@ jobs:
           path: ~/.android/debug.keystore
           key: damir-trade-debug-keystore-v1
       - id: apk
-        run: flutter build apk --release --build-number=$BUILD_NUMBER
+        run: flutter build apk --release --build-number=$BUILD_NUMBER --build-name=1.0.$BUILD_NUMBER
       - uses: actions/upload-artifact@v7
         with:
           name: damir-trade-apk
@@ -139,7 +139,7 @@ jobs:
           echo "APK: ${{ github.server_url }}/$repo/releases/download/damir-trade-test/damir-trade.apk" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: AAB (по кнопке или при выпуске из main)
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
-        run: flutter build appbundle --release --build-number=$BUILD_NUMBER
+        run: flutter build appbundle --release --build-number=$BUILD_NUMBER --build-name=1.0.$BUILD_NUMBER
       - if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
         uses: actions/upload-artifact@v7
         with:
@@ -195,12 +195,18 @@ jobs:
     if: ${{ needs.ios-check.outputs.build_ios == 'true' }}
     runs-on: macos-latest
     permissions:
-      contents: write   # .ipa в тестовый релиз damir-trade-test
+      contents: write   # .ipa в релизы damir-trade-ios-v<N> и damir-trade-test, altstore.json
     defaults:
       run:
         working-directory: projects/damir-trade
+    env:
+      BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}   # тот же номер, что в android job
+      # damir-trade-ios-v<N> (самообновление через AltStore): только push в ветку проекта, как app-v
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/damir-trade' }}
     steps:
       - uses: actions/checkout@v7
+      - name: Номер сборки
+        run: echo "BUILD_NUMBER=$(( ${{ github.run_number }} + BUILD_OFFSET ))" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.50.1
@@ -216,7 +222,7 @@ jobs:
       - id: build
         name: Сборка .ipa (без подписи)
         run: |
-          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+          flutter build ios --release --no-codesign --build-number=$BUILD_NUMBER --build-name=1.0.$BUILD_NUMBER
           mkdir -p build/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
           (cd build/ipa && zip -qr "../damir-trade.ipa" Payload)
@@ -226,14 +232,65 @@ jobs:
           name: damir-trade-ipa
           path: projects/damir-trade/build/damir-trade.ipa
           retention-days: 30
-      - name: .ipa в тестовый релиз damir-trade-test (прямая ссылка)
+      - name: .ipa в релизы damir-trade-ios-v<N> и damir-trade-test, источник AltStore
         if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="${{ github.repository }}"
+          ipa=build/damir-trade.ipa
+          if [ "$PUBLISH" = "true" ]; then
+            tag="damir-trade-ios-v$BUILD_NUMBER"
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release upload "$tag" "$ipa" --repo "$repo" --clobber
+            else
+              gh release create "$tag" "$ipa" --repo "$repo" --prerelease --target "${{ github.sha }}" \
+                --title "Damir Trade iPhone $BUILD_NUMBER" --notes "Сборка $BUILD_NUMBER для iPhone (AltStore)."
+            fi
+            # оставляем только последний, старые удаляем вместе с тегом
+            gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^damir-trade-ios-v[0-9]+$' | sort -V -r | tail -n +2 | while read -r old; do
+              gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
+            done || true
+          fi
           gh release create damir-trade-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Damir Trade — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
-          gh release upload damir-trade-test build/damir-trade.ipa --repo "$repo" --clobber
+          gh release upload damir-trade-test "$ipa" --repo "$repo" --clobber
+          # источник AltStore (стабильная ссылка: .../releases/download/damir-trade-test/altstore.json)
+          if [ "$PUBLISH" = "true" ]; then
+            export REPO="$repo" TAG="damir-trade-ios-v$BUILD_NUMBER" SIZE="$(wc -c < "$ipa" | tr -d ' ')" \
+              NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)" ICON_REF="damir-trade"
+            python3 - <<'PY'
+          import json, os
+          n = os.environ["BUILD_NUMBER"]
+          repo = os.environ["REPO"]
+          src = {
+              "name": "Disciplo",
+              "identifier": "com.damirstudio.disciplo.source",
+              "subtitle": "Обновления Disciplo",
+              "apps": [{
+                  "name": "Disciplo",
+                  "bundleIdentifier": "com.damirstudio.disciplo",
+                  "developerName": "Damir",
+                  "subtitle": "Чек-лист входа, лот и дневник сделок",
+                  "localizedDescription": "Disciplo: чек-лист входа, калькулятор лота и дневник сделок.",
+                  "iconURL": f"https://raw.githubusercontent.com/{repo}/{os.environ['ICON_REF']}/projects/damir-trade/assets/icon/icon.png",
+                  "tintColor": "7C5CFF",
+                  "versions": [{
+                      "version": f"1.0.{n}",
+                      "buildVersion": n,
+                      "date": os.environ["NOW"],
+                      "localizedDescription": f"Сборка {n}",
+                      "downloadURL": f"https://github.com/{repo}/releases/download/{os.environ['TAG']}/damir-trade.ipa",
+                      "size": int(os.environ["SIZE"]),
+                      "minOSVersion": "15.0",
+                  }],
+              }],
+              "news": [],
+          }
+          json.dump(src, open("build/altstore.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+          PY
+            gh release upload damir-trade-test build/altstore.json --repo "$repo" --clobber
+            echo "AltStore: ${{ github.server_url }}/$repo/releases/download/damir-trade-test/altstore.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           echo "iPhone: ${{ github.server_url }}/$repo/releases/download/damir-trade-test/damir-trade.ipa" | tee -a "$GITHUB_STEP_SUMMARY"
 
   board:

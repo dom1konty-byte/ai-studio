@@ -10,6 +10,7 @@ import 'ui/journal/trade_form_screen.dart';
 import 'ui/stats/stats_screen.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/settings_action.dart';
+import 'ui/widgets/update_sheet.dart';
 import 'ui/widgets/v3.dart';
 
 class DisciploApp extends StatelessWidget {
@@ -48,6 +49,23 @@ class _HomeShellState extends State<HomeShell>
     duration: const Duration(milliseconds: 220),
     value: 1,
   );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdates());
+  }
+
+  /// Тихая проверка при запуске: ошибок сети на экране нет.
+  Future<void> _checkUpdates() async {
+    final u = widget.deps.updates;
+    if (u == null) return;
+    final found = await u.check(silent: true);
+    if (!found || !mounted) return;
+    if (u.promptedBuild == u.info!.build) return;
+    u.promptedBuild = u.info!.build;
+    await showUpdateSheet(context, u);
+  }
 
   @override
   void dispose() {

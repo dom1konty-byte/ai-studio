@@ -4,6 +4,7 @@ import '../data/export_service.dart';
 import '../data/prefs.dart';
 import '../data/repos.dart';
 import '../data/screenshot_store.dart';
+import '../services/updater.dart';
 import 'calculator_controller.dart';
 import 'checklist_controller.dart';
 import 'instruments_controller.dart';
@@ -16,6 +17,7 @@ class AppDeps {
     required this.prefs,
     required this.screens,
     ExportService? export,
+    this.updates,
   }) : export = export ?? ExportService(),
        settings = SettingsRepo(db),
        tradeRepo = TradeRepo(db) {
@@ -29,6 +31,9 @@ class AppDeps {
   final CalcPrefs? prefs;
   final ScreenshotStore screens;
   final ExportService export;
+
+  /// Автообновление; в тестах и на платформах без него — null.
+  final UpdateController? updates;
   final SettingsRepo settings;
   final TradeRepo tradeRepo;
   late final InstrumentsController instruments;
