@@ -1,0 +1,249 @@
+# Сборка Android-приложения «Damir Trade». Создано /new-project.
+name: "damir-trade"
+
+on:
+  push:
+    paths: ["projects/damir-trade/**", ".github/workflows/damir-trade.yml"]
+  pull_request:
+    paths: ["projects/damir-trade/**", ".github/workflows/damir-trade.yml"]
+  workflow_dispatch:
+    inputs:
+      aab:
+        description: "Собрать AAB для Google Play"
+        type: boolean
+        default: false
+      test_links:
+        description: "Выложить APK в тестовый релиз damir-trade-test (прямая ссылка для проверки)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: damir-trade-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # выпуск из main не прерываем
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # релизы damir-trade-app-v<N> и damir-trade-test (прямые ссылки на APK)
+      actions: read
+    defaults:
+      run:
+        working-directory: projects/damir-trade
+    env:
+      # versionCode растёт сам с каждым запуском (Google Play требует новый номер на каждую загрузку)
+      BUILD_OFFSET: ${{ vars.BUILD_OFFSET || 0 }}   # если в Play уже есть номер больше — задать переменную репозитория
+      RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # релизы damir-trade-app-v<N> (самообновление) и damir-trade-test: только push в ветку проекта —
+      # постоянный ключ подписи лежит в кеше этой ветки; из main ключ был бы другим и обновление не встало бы.
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/damir-trade' }}
+      GH_TOKEN: ${{ github.token }}
+      HAS_KEY_SECRETS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Номер сборки (versionCode)
+        run: echo "BUILD_NUMBER=$(( ${{ github.run_number }} + BUILD_OFFSET ))" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1   # закреплено; обновлять осознанно
+          channel: stable
+          cache: true
+      - name: Создать android/, если его нет
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.aistudio --project-name damir_trade .
+          fi
+      - id: pubget
+        run: flutter pub get
+      - id: analyze
+        run: flutter analyze
+      - id: test
+        run: flutter test
+      - name: Подключить подпись в Gradle
+        run: python3 ../../scripts/android_signing.py android/app/build.gradle.kts
+      - name: Ключ подписи из GitHub Secrets (если задан)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+            printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+            echo "Подпись: ключ из секретов (годится для Google Play)"
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Секретов ключа нет — APK подписан постоянным отладочным ключом из кеша: ставится поверх старой версии, но не для Google Play."
+          fi
+      # Постоянный ключ без секретов (APK без стора): все сборки подписаны одним ключом → новая версия ставится поверх старой.
+      # Кеш ветки damir-trade виден только ей, поэтому ключ создаётся и сохраняется на push в damir-trade.
+      - name: Постоянный отладочный ключ из кеша
+        id: dbgks
+        if: ${{ env.HAS_KEY_SECRETS != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: damir-trade-debug-keystore-v1
+      - name: Создать ключ, если кеша нет
+        id: dbgks_new
+        if: ${{ env.HAS_KEY_SECRETS != 'true' && steps.dbgks.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "created=true" >> "$GITHUB_OUTPUT"
+      - name: Сохранить ключ в кеш ветки
+        if: ${{ steps.dbgks_new.outputs.created == 'true' && env.PUBLISH == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: damir-trade-debug-keystore-v1
+      - id: apk
+        run: flutter build apk --release --build-number=$BUILD_NUMBER
+      - uses: actions/upload-artifact@v7
+        with:
+          name: damir-trade-apk
+          path: projects/damir-trade/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+      - name: Релизы damir-trade-app-v<N> (самообновление) и damir-trade-test (прямая ссылка)
+        if: ${{ env.PUBLISH == 'true' || (github.event_name == 'workflow_dispatch' && inputs.test_links) }}
+        run: |
+          repo="${{ github.repository }}"
+          mkdir -p build/rel
+          cp build/app/outputs/flutter-apk/app-release.apk build/rel/damir-trade.apk
+          sha256sum build/rel/damir-trade.apk | cut -d' ' -f1 > build/rel/damir-trade.apk.sha256
+          if [ "$PUBLISH" = "true" ]; then
+            tag="damir-trade-app-v$BUILD_NUMBER"
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release upload "$tag" build/rel/damir-trade.apk build/rel/damir-trade.apk.sha256 --repo "$repo" --clobber
+            else
+              gh release create "$tag" build/rel/damir-trade.apk build/rel/damir-trade.apk.sha256 --repo "$repo" --prerelease --target "${{ github.sha }}" \
+                --title "Damir Trade $BUILD_NUMBER" --notes "Сборка $BUILD_NUMBER. Файл .sha256 нужен для обновления из приложения."
+            fi
+            # храним 3 последних, старые удаляем вместе с тегом
+            gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' | grep -E '^damir-trade-app-v[0-9]+$' | sort -V -r | tail -n +2 | while read -r old; do
+              gh release delete "$old" --repo "$repo" --cleanup-tag --yes || true
+            done || true
+          fi
+          # постоянная ссылка на свежий файл
+          gh release create damir-trade-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Damir Trade — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload damir-trade-test build/rel/damir-trade.apk --repo "$repo" --clobber
+          echo "APK: ${{ github.server_url }}/$repo/releases/download/damir-trade-test/damir-trade.apk" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: AAB (по кнопке или при выпуске из main)
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
+        run: flutter build appbundle --release --build-number=$BUILD_NUMBER
+      - if: ${{ (github.event_name == 'workflow_dispatch' && inputs.aab) || env.RELEASE == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: damir-trade-aab
+          path: projects/damir-trade/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+      # Автовыпуск: push в main = после «да» Дамира на Выпуске → Google Play, внутреннее тестирование.
+      - name: Можно ли загружать в Google Play
+        id: play
+        if: ${{ env.RELEASE == 'true' }}
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then
+            echo "::notice::Нет секрета PLAY_SERVICE_ACCOUNT_JSON — в Google Play не загружаю (AAB лежит в артефактах)."
+          elif [ "$SIGNED" != "true" ]; then
+            echo "::warning::Нет ключа подписи ANDROID_* — Google Play не примет отладочную подпись, не загружаю."
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Загрузка в Google Play (internal testing)
+        if: ${{ steps.play.outputs.ok == 'true' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.aistudio.damir_trade
+          releaseFiles: projects/damir-trade/build/app/outputs/bundle/release/app-release.aab
+          track: internal
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          releaseName: "${{ github.run_number }}"
+
+  ios-check:
+    # iOS (IPA) собираем для каждого приложения автоматически, вместе с APK. Отключить для проекта:
+    # положить пустой файл projects/<slug>/.no-ios (например, если пакеты только под Android/Windows).
+    # Репозиторий публичный → Mac-минуты бесплатны. На PR не строим (только на push).
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    outputs:
+      build_ios: ${{ steps.check.outputs.build_ios }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: projects/damir-trade/.no-ios
+      - id: check
+        run: |
+          if [ ! -f projects/damir-trade/.no-ios ]; then echo "build_ios=true" >> "$GITHUB_OUTPUT"; fi
+
+  ios:
+    # Сборка для iPhone (.ipa, без подписи). Строится автоматически для каждого приложения/игры.
+    # На айфон ставится через AltStore / Sideloadly (навык flutter-ios-personal). Отключить — файл .no-ios.
+    needs: [ios-check]
+    if: ${{ needs.ios-check.outputs.build_ios == 'true' }}
+    runs-on: macos-latest
+    permissions:
+      contents: write   # .ipa в тестовый релиз damir-trade-test
+    defaults:
+      run:
+        working-directory: projects/damir-trade
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: Создать ios/, если его нет
+        run: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios --org com.aistudio --project-name damir_trade .
+          fi
+      - id: pubget
+        run: flutter pub get
+      - id: build
+        name: Сборка .ipa (без подписи)
+        run: |
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          (cd build/ipa && zip -qr "../damir-trade.ipa" Payload)
+          ls -la build/damir-trade.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: damir-trade-ipa
+          path: projects/damir-trade/build/damir-trade.ipa
+          retention-days: 30
+      - name: .ipa в тестовый релиз damir-trade-test (прямая ссылка)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="${{ github.repository }}"
+          gh release create damir-trade-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Damir Trade — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload damir-trade-test build/damir-trade.ipa --repo "$repo" --clobber
+          echo "iPhone: ${{ github.server_url }}/$repo/releases/download/damir-trade-test/damir-trade.ipa" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  board:
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [android, ios]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
