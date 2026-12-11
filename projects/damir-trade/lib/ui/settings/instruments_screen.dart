@@ -1,3 +1,4 @@
+import 'package:damir_trade/ui/keyboard.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite/sqflite.dart';
@@ -186,6 +187,7 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: TextField(
+        onTapOutside: hideKeyboard,
         controller: c,
         enabled: enabled,
         keyboardType: text

@@ -1,3 +1,4 @@
+import 'package:damir_trade/ui/keyboard.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -317,6 +318,7 @@ class _NumField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final field = TextField(
+      onTapOutside: hideKeyboard,
       controller: controller,
       onChanged: onChanged,
       keyboardType: _numKeyboard,

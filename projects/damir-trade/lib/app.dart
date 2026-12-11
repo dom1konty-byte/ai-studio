@@ -19,6 +19,11 @@ class DisciploApp extends StatelessWidget {
       theme: buildTheme(),
       themeMode: ThemeMode.dark,
       darkTheme: buildTheme(),
+      builder: (context, child) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: child,
+      ),
       home: HomeShell(deps: deps),
     );
   }

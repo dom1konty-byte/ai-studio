@@ -1,3 +1,4 @@
+import 'package:damir_trade/ui/keyboard.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -435,6 +436,7 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
                     ? 'Введите RR, например 5 или -1'
                     : _rrError,
                 child: TextField(
+                  onTapOutside: hideKeyboard,
                   controller: _rr,
                   onChanged: (_) => _touch(),
                   keyboardType: const TextInputType.numberWithOptions(
@@ -544,6 +546,7 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
               _Section(
                 'Заметка',
                 child: TextField(
+                  onTapOutside: hideKeyboard,
                   controller: _note,
                   onChanged: (_) => _touch(),
                   minLines: 3,
@@ -641,6 +644,7 @@ class _NumInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextField(
+    onTapOutside: hideKeyboard,
     controller: controller,
     onChanged: (_) => onChanged(),
     keyboardType: const TextInputType.numberWithOptions(decimal: true),

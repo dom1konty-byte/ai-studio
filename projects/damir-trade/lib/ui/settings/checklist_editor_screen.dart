@@ -1,3 +1,4 @@
+import 'package:damir_trade/ui/keyboard.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../logic/checklist.dart';
@@ -167,6 +168,7 @@ class _ItemDialogState extends State<_ItemDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
+              onTapOutside: hideKeyboard,
               controller: _text,
               autofocus: true,
               maxLines: null,
@@ -175,6 +177,7 @@ class _ItemDialogState extends State<_ItemDialog> {
             ),
             const SizedBox(height: 12),
             TextField(
+              onTapOutside: hideKeyboard,
               controller: _group,
               decoration: const InputDecoration(labelText: 'Группа'),
               onChanged: (_) => setState(() {}),
