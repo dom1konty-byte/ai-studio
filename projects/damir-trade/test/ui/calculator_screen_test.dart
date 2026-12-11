@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,5 +76,46 @@ void main() {
       '0.00',
     );
     expect(find.textContaining('Лот меньше минимального 0.01'), findsOneWidget);
+  });
+
+  testWidgets('калькулятор: «Копировать всё» кладёт строку в буфер', (
+    tester,
+  ) async {
+    String? clip;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clip = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    phoneSize(tester, h: 3200);
+    final deps = (await tester.runAsync(makeDeps))!;
+    await pumpApp(tester, CalculatorScreen(deps: deps));
+    await tester.pumpAndSettle();
+    await enter(tester, r'Баланс, $', '10000');
+    await enter(tester, 'Цена входа', '2650');
+    await enter(tester, 'Stop Loss', '2645');
+
+    await tester.tap(find.text('Копировать всё'));
+    await tester.pump();
+    expect(clip, 'XAUUSD Buy 0.20 | Вход 2650.00 | SL 2645.00 | TP1 2675.00');
+    expect(
+      find.text('Скопировано: лот 0.20, SL 2645.00, TP1 2675.00'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('copy_SL')));
+    await tester.pump();
+    expect(clip, '2645.00');
+    expect(find.text('SL 2645.00 скопирован'), findsOneWidget);
   });
 }

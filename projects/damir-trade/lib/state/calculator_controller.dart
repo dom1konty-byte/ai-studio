@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/prefs.dart';
 import '../logic/instrument.dart';
 import '../logic/lot_calculator.dart';
+import '../logic/order_text.dart';
 import 'instruments_controller.dart';
 
 /// Число из поля: пробелы убираем, запятая = точка. Пусто/мусор -> null.
@@ -206,6 +207,31 @@ class CalculatorController extends ChangeNotifier {
     if (r == null || r.hasError || t == null || e == null) return null;
     if (isBuy ? t <= e : t >= e) return null;
     return (t - e).abs() / r.stopPrice;
+  }
+
+  /// Параметры для копирования в MT5; null, если корректного результата нет.
+  ({String text, String summary})? get orderCopy {
+    final i = instrument;
+    final r = result;
+    final e = parseNum(entry);
+    if (i == null || r == null || r.hasError || r.lot <= 0 || e == null) {
+      return null;
+    }
+    final lot = r.lot.toStringAsFixed(decimalsOf(i.lotStep));
+    final d = i.priceDigits;
+    return (
+      text: orderText(
+        symbol: i.symbol,
+        isBuy: isBuy,
+        lot: lot,
+        entry: e,
+        sl: r.slPrice,
+        tp1: r.tp1,
+        tp2: tp2Rr == null ? null : tp2Value,
+        digits: d,
+      ),
+      summary: orderSummary(lot: lot, sl: r.slPrice, tp1: r.tp1, digits: d),
+    );
   }
 
   void setTp2(String v) {

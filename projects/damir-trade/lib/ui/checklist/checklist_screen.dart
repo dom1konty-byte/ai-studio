@@ -31,8 +31,23 @@ class ChecklistScreen extends StatelessWidget {
     ctl.resetChecks();
   }
 
-  void _enter() {
+  Future<void> _enter(BuildContext context) async {
     HapticFeedback.mediumImpact();
+    final order = deps.calculator.orderCopy;
+    final messenger = ScaffoldMessenger.of(context);
+    if (order != null) {
+      await Clipboard.setData(ClipboardData(text: order.text));
+      HapticFeedback.selectionClick();
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            order?.summary ?? 'Заполни вход и стоп — затем копируй',
+          ),
+        ),
+      );
     deps.checklist.resetChecks();
     onGoCalculator();
   }
@@ -86,7 +101,7 @@ class ChecklistScreen extends StatelessWidget {
                 ),
                 _BottomPanel(
                   state: st,
-                  onEnter: _enter,
+                  onEnter: () => _enter(context),
                   onReset: () => _reset(context),
                   onCalc: onGoCalculator,
                 ),

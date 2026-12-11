@@ -343,6 +343,25 @@ class _NumField extends StatelessWidget {
   }
 }
 
+Future<void> _copy(BuildContext context, String text, String message) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  HapticFeedback.selectionClick();
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+class _CopyIcon extends StatelessWidget {
+  const _CopyIcon();
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 48,
+    height: 48,
+    child: Icon(Icons.copy, size: 24, color: context.dc.textSecondary),
+  );
+}
+
 class _Result extends StatelessWidget {
   const _Result({
     required this.ins,
@@ -383,10 +402,9 @@ class _Result extends StatelessWidget {
         : ' (${(r.actualRiskUsd / parseNum(ctl.balance)! * 100).toStringAsFixed(3)}%)';
     final d = ins.priceDigits;
 
-    Widget row(String k, String v, {Color? color}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    Widget row(String k, String v, {Color? color, String? copy}) {
+      final line = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(k, style: TextStyle(color: c.textSecondary)),
           const SizedBox(width: 12),
@@ -397,15 +415,44 @@ class _Result extends StatelessWidget {
               style: DisciploText.number(size: 16, color: color),
             ),
           ),
+          if (copy != null) const _CopyIcon(),
         ],
-      ),
-    );
+      );
+      if (copy == null) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: line,
+        );
+      }
+      return InkWell(
+        key: Key('copy_$k'),
+        onTap: () => _copy(context, copy, '$k $copy скопирован'),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: line,
+        ),
+      );
+    }
+
+    final tp2 = ctl.tp2Rr == null ? null : ctl.tp2Value!.toStringAsFixed(d);
+    final order = ctl.orderCopy;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Caption('Лот'),
-        Text(lotText, key: const Key('lot_value'), style: lotStyle),
+        InkWell(
+          key: const Key('copy_Лот'),
+          onTap: r.lot <= 0
+              ? null
+              : () => _copy(context, lotText, 'Лот $lotText скопирован'),
+          child: Row(
+            children: [
+              Text(lotText, key: const Key('lot_value'), style: lotStyle),
+              if (r.lot > 0) ...[const SizedBox(width: 4), const _CopyIcon()],
+            ],
+          ),
+        ),
         if (r.riskWarning != null) ...[
           const SizedBox(height: 8),
           StripeBlock(
@@ -428,15 +475,29 @@ class _Result extends StatelessWidget {
           'Стоп',
           '${r.stopPoints.toStringAsFixed(decimalsOf(ins.pointSize) > 0 ? 1 : 0)} п.',
         ),
-        row('SL', r.slPrice.toStringAsFixed(d)),
+        row(
+          'SL',
+          r.slPrice.toStringAsFixed(d),
+          copy: r.slPrice.toStringAsFixed(d),
+        ),
         row(
           '1 п. на 1 лот',
           '${r.pointValueUsd.toStringAsFixed(2)} \$ (сверь с MT5)',
         ),
         if (ctl.tp2Rr != null)
-          row('TP2', _tp2Text(ctl, ins).substring(4), color: sideColor),
+          row(
+            'TP2',
+            _tp2Text(ctl, ins).substring(4),
+            color: sideColor,
+            copy: tp2,
+          ),
         if (r.warning == null) ...[
-          row('TP1', '${r.tp1.toStringAsFixed(d)} (RR 1:5)', color: sideColor),
+          row(
+            'TP1',
+            '${r.tp1.toStringAsFixed(d)} (RR 1:5)',
+            color: sideColor,
+            copy: r.tp1.toStringAsFixed(d),
+          ),
           const SizedBox(height: 8),
           StripeBlock(
             color: c.accent,
@@ -449,16 +510,10 @@ class _Result extends StatelessWidget {
           children: [
             Expanded(
               child: OutlinedButton(
-                onPressed: r.lot <= 0
+                onPressed: order == null
                     ? null
-                    : () async {
-                        await Clipboard.setData(ClipboardData(text: lotText));
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Лот скопирован')),
-                        );
-                      },
-                child: const Text('Копировать лот'),
+                    : () => _copy(context, order.text, order.summary),
+                child: const Text('Копировать всё'),
               ),
             ),
             const SizedBox(width: 12),
