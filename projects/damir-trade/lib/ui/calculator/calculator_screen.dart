@@ -9,7 +9,6 @@ import '../../state/calculator_controller.dart';
 import '../journal/trade_form_screen.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/settings_action.dart';
 
 final _numFormatter = FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\s]'));
 const _numKeyboard = TextInputType.numberWithOptions(decimal: true);
@@ -68,14 +67,29 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Калькулятор'),
-        actions: [SettingsAction(deps: widget.deps)],
-      ),
+      backgroundColor: Colors.transparent,
       body: Narrow(
         child: ListenableBuilder(
           listenable: Listenable.merge([ctl, widget.deps.instruments]),
           builder: (context, _) => _body(context),
+        ),
+      ),
+    );
+  }
+
+  void _openJournal(Instrument ins, LotResult res) {
+    ctl.commitRate();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TradeFormScreen(
+          deps: widget.deps,
+          prefill: TradePrefill(
+            symbol: ins.symbol,
+            isBuy: ctl.isBuy,
+            lot: res.lot,
+            riskUsd: res.actualRiskUsd,
+            note: ctl.tp2Rr == null ? null : _tp2Text(ctl, ins),
+          ),
         ),
       ),
     );
@@ -101,186 +115,176 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         ? null
         : CalculatorController.fieldOfError(err);
     String? errFor(CalcField f) => errField == f ? err : null;
-    final sideColor = ctl.isBuy ? c.buy : c.sell;
+    final canJournal = res != null && !res.hasError && res.lot > 0;
+    final order = ctl.orderCopy;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    final rateError =
+        errFor(CalcField.rate) ??
+        (res == null &&
+                ctl.rate.isNotEmpty &&
+                !(parseNum(ctl.rate) != null && parseNum(ctl.rate)! > 0)
+            ? 'Курс должен быть больше 0'
+            : null);
+
+    return Column(
       children: [
-        _Label('Инструмент'),
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: _pickInstrument,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 56),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: c.surface1,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: c.line),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    ins.symbol,
-                    style: DisciploText.number(
-                      size: 18,
-                      weight: FontWeight.w500,
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            children: [
+              LineRow(
+                minHeight: 48,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        key: const Key('pick_instrument'),
+                        onTap: _pickInstrument,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  ins.symbol,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: DisciploText.number(
+                                    size: 20,
+                                    weight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.expand_more,
+                                size: 20,
+                                color: c.textSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    TextToggle<bool>(
+                      options: const [(true, 'Buy'), (false, 'Sell')],
+                      selected: ctl.isBuy,
+                      onChanged: ctl.setBuy,
+                      fontSize: 14,
+                    ),
+                  ],
                 ),
-                Icon(Icons.expand_more, color: c.textSecondary),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _NumField(
-                label: r'Баланс, $',
+              ),
+              _Field(
+                fieldKey: const Key('f_balance'),
+                label: const Text('Баланс'),
+                suffix: r'$',
                 controller: _balance,
                 onChanged: ctl.setBalance,
                 error: errFor(CalcField.balance),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _NumField(
-                label: ctl.riskMode == RiskMode.percent
-                    ? 'Риск, %'
-                    : r'Риск, $',
+              _Field(
+                fieldKey: const Key('f_risk'),
+                label: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('Риск'),
+                    const SizedBox(width: 6),
+                    TextToggle<RiskMode>(
+                      options: const [
+                        (RiskMode.percent, '%'),
+                        (RiskMode.amount, r'$'),
+                      ],
+                      selected: ctl.riskMode,
+                      onChanged: ctl.setRiskMode,
+                    ),
+                  ],
+                ),
+                suffix: ctl.riskMode == RiskMode.percent ? '%' : r'$',
                 controller: _risk,
                 onChanged: ctl.setRisk,
                 error: errFor(CalcField.risk),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SegmentedButton<RiskMode>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: RiskMode.percent, label: Text('% от баланса')),
-            ButtonSegment(value: RiskMode.amount, label: Text(r'$ сумма')),
-          ],
-          selected: {ctl.riskMode},
-          onSelectionChanged: (s) => ctl.setRiskMode(s.first),
-        ),
-        const SizedBox(height: 16),
-        SegmentedButton<bool>(
-          showSelectedIcon: false,
-          style: ButtonStyle(
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (s) => s.contains(WidgetState.selected)
-                  ? sideColor
-                  : c.textSecondary,
-            ),
-          ),
-          segments: [
-            ButtonSegment(
-              value: true,
-              label: Text('Buy', style: TextStyle(color: c.buy)),
-            ),
-            ButtonSegment(
-              value: false,
-              label: Text('Sell', style: TextStyle(color: c.sell)),
-            ),
-          ],
-          selected: {ctl.isBuy},
-          onSelectionChanged: (s) => ctl.setBuy(s.first),
-        ),
-        const SizedBox(height: 16),
-        _NumField(
-          label: 'Цена входа',
-          controller: _entry,
-          onChanged: ctl.setEntry,
-          error: errFor(CalcField.entry),
-        ),
-        const SizedBox(height: 16),
-        SegmentedButton<StopMode>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: StopMode.price, label: Text('Стоп: цена')),
-            ButtonSegment(value: StopMode.points, label: Text('Стоп: пункты')),
-          ],
-          selected: {ctl.stopMode},
-          onSelectionChanged: (s) => ctl.setStopMode(s.first),
-        ),
-        const SizedBox(height: 8),
-        if (ctl.stopMode == StopMode.price)
-          _NumField(
-            label: 'Stop Loss',
-            controller: _sl,
-            onChanged: ctl.setSl,
-            error: errFor(CalcField.stop),
-            helper: pointLabel(ins),
-          )
-        else
-          _NumField(
-            label: 'Стоп, пунктов',
-            controller: _points,
-            onChanged: ctl.setPoints,
-            error: errFor(CalcField.stop),
-            helper: pointLabel(ins),
-          ),
-        if (ctl.needsRate) ...[
-          const SizedBox(height: 16),
-          _NumField(
-            label: ins.rateMode == RateMode.multiply
-                ? 'Курс ${ins.quoteCurrency}→USD'
-                : 'Курс USD→${ins.quoteCurrency}',
-            controller: _rate,
-            onChanged: ctl.setRate,
-            onBlur: ctl.commitRate,
-            error:
-                errFor(CalcField.rate) ??
-                (res == null &&
-                        ctl.rate.isNotEmpty &&
-                        !(parseNum(ctl.rate) != null && parseNum(ctl.rate)! > 0)
-                    ? 'Курс должен быть больше 0'
-                    : null),
-            helper: ctl.rateFromMemory
-                ? 'Последний курс — проверь'
-                : ctl.rateFromEntry
-                ? 'Берётся из цены входа, можно править. Вручную, без интернета'
-                : 'Вручную, без интернета',
-          ),
-        ],
-        const SizedBox(height: 16),
-        _NumField(
-          label: 'TP2 по структуре (необязательно)',
-          controller: _tp2,
-          onChanged: ctl.setTp2,
-        ),
-        const SizedBox(height: 24),
-        Divider(color: c.line),
-        const SizedBox(height: 16),
-        _Result(
-          ins: ins,
-          res: res,
-          ctl: ctl,
-          onJournal: res == null || res.hasError || res.lot <= 0
-              ? null
-              : () {
-                  ctl.commitRate();
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => TradeFormScreen(
-                        deps: widget.deps,
-                        prefill: TradePrefill(
-                          symbol: ins.symbol,
-                          isBuy: ctl.isBuy,
-                          lot: res.lot,
-                          riskUsd: res.actualRiskUsd,
-                          note: ctl.tp2Rr == null ? null : _tp2Text(ctl, ins),
-                        ),
-                      ),
+              _Field(
+                fieldKey: const Key('f_entry'),
+                label: const Text('Вход'),
+                controller: _entry,
+                onChanged: ctl.setEntry,
+                error: errFor(CalcField.entry),
+              ),
+              _Field(
+                fieldKey: const Key('f_stop'),
+                label: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('Стоп'),
+                    const SizedBox(width: 6),
+                    TextToggle<StopMode>(
+                      options: const [
+                        (StopMode.price, 'цена'),
+                        (StopMode.points, 'пункты'),
+                      ],
+                      selected: ctl.stopMode,
+                      onChanged: ctl.setStopMode,
                     ),
-                  );
-                },
+                  ],
+                ),
+                controller: ctl.stopMode == StopMode.price ? _sl : _points,
+                onChanged: ctl.stopMode == StopMode.price
+                    ? ctl.setSl
+                    : ctl.setPoints,
+                error: errFor(CalcField.stop),
+                helper: pointLabel(ins),
+              ),
+              if (ctl.needsRate)
+                _Field(
+                  fieldKey: const Key('f_rate'),
+                  label: Text(
+                    ins.rateMode == RateMode.multiply
+                        ? 'Курс ${ins.quoteCurrency}→USD'
+                        : 'Курс USD→${ins.quoteCurrency}',
+                  ),
+                  controller: _rate,
+                  onChanged: ctl.setRate,
+                  onBlur: ctl.commitRate,
+                  error: rateError,
+                  helper: ctl.rateFromMemory
+                      ? 'Последний курс — проверь'
+                      : ctl.rateFromEntry
+                      ? 'Берётся из цены входа, можно править. Вручную, без интернета'
+                      : 'Вручную, без интернета',
+                ),
+              _Field(
+                fieldKey: const Key('f_tp2'),
+                label: const Text('TP2 по структуре'),
+                hint: 'необязательно',
+                controller: _tp2,
+                onChanged: ctl.setTp2,
+              ),
+              const SizedBox(height: 16),
+              _Result(ins: ins, res: res, ctl: ctl),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: canJournal ? () => _openJournal(ins, res) : null,
+                  child: const Text('В дневник'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: order == null
+                      ? null
+                      : () => _copy(context, order.text, order.summary),
+                  child: const Text('Копировать'),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -291,54 +295,103 @@ String _tp2Text(CalculatorController ctl, Instrument ins) =>
     'TP2 ${ctl.tp2Value!.toStringAsFixed(ins.priceDigits)} '
     '(RR 1:${ctl.tp2Rr!.toStringAsFixed(1)})';
 
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-  final String text;
-  @override
-  Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.only(bottom: 4), child: Caption(text));
-}
-
-class _NumField extends StatelessWidget {
-  const _NumField({
+/// Поле «тикета»: подпись слева, значение справа, строка на тонкой линии.
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.fieldKey,
     required this.label,
     required this.controller,
     required this.onChanged,
     this.error,
     this.helper,
+    this.hint,
+    this.suffix,
     this.onBlur,
   });
-  final VoidCallback? onBlur;
-  final String label;
+  final Key fieldKey;
+  final Widget label;
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
+  final VoidCallback? onBlur;
   final String? error;
   final String? helper;
+  final String? hint;
+  final String? suffix;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.dc;
     final field = TextField(
+      key: fieldKey,
       onTapOutside: hideKeyboard,
       controller: controller,
       onChanged: onChanged,
       keyboardType: _numKeyboard,
       inputFormatters: [_numFormatter],
-      style: DisciploText.number(size: 18),
-      cursorColor: context.dc.accent,
+      textAlign: TextAlign.end,
+      style: DisciploText.number(size: 16),
+      cursorColor: c.accent,
       decoration: InputDecoration(
-        labelText: label,
-        errorText: error,
-        errorMaxLines: 3,
-        helperText: helper,
-        helperMaxLines: 3,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        errorBorder: InputBorder.none,
+        focusedErrorBorder: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+        hintText: hint,
+        hintStyle: TextStyle(color: c.textSecondary, fontSize: 13),
+        suffixText: suffix == null ? null : ' $suffix',
+        suffixStyle: DisciploText.number(size: 16, color: c.textSecondary),
       ),
     );
-    if (onBlur == null) return field;
-    return Focus(
-      onFocusChange: (f) {
-        if (!f) onBlur!();
-      },
-      child: field,
+    final input = onBlur == null
+        ? field
+        : Focus(
+            onFocusChange: (f) {
+              if (!f) onBlur!();
+            },
+            child: field,
+          );
+    final note = error ?? helper;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: error == null ? c.line : c.forbidden),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(fontSize: 13, color: c.textSecondary),
+                    child: label,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(flex: 4, child: input),
+              ],
+            ),
+          ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                note,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 16 / 12,
+                  color: error == null ? c.textSecondary : c.forbidden,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -352,34 +405,17 @@ Future<void> _copy(BuildContext context, String text, String message) async {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-class _CopyIcon extends StatelessWidget {
-  const _CopyIcon();
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 48,
-    height: 48,
-    child: Icon(Icons.copy, size: 24, color: context.dc.textSecondary),
-  );
-}
-
 class _Result extends StatelessWidget {
-  const _Result({
-    required this.ins,
-    required this.res,
-    required this.ctl,
-    required this.onJournal,
-  });
+  const _Result({required this.ins, required this.res, required this.ctl});
   final Instrument ins;
   final LotResult? res;
   final CalculatorController ctl;
-  final VoidCallback? onJournal;
 
   @override
   Widget build(BuildContext context) {
     final c = context.dc;
     final r = res;
-    final sideColor = ctl.isBuy ? c.buy : c.sell;
-    final lotStyle = DisciploText.number(size: 48, weight: FontWeight.w500);
+    final lotStyle = DisciploText.number(size: 52, weight: FontWeight.w500);
 
     if (r == null || r.hasError) {
       return Column(
@@ -401,41 +437,106 @@ class _Result extends StatelessWidget {
         ? ''
         : ' (${(r.actualRiskUsd / parseNum(ctl.balance)! * 100).toStringAsFixed(3)}%)';
     final d = ins.priceDigits;
+    final tp2 = ctl.tp2Rr == null ? null : ctl.tp2Value!.toStringAsFixed(d);
+    final lotDec = decimalsOf(ins.lotStep);
 
-    Widget row(String k, String v, {Color? color, String? copy}) {
+    /// Строка «метка · цена ... сумма $»; нажатие копирует цену.
+    Widget priceRow(
+      String k,
+      String price, {
+      String? note,
+      String? sum,
+      Key? sumKey,
+      Color? sumColor,
+    }) {
       final line = Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(k, style: TextStyle(color: c.textSecondary)),
-          const SizedBox(width: 12),
-          Expanded(
+          SizedBox(
+            width: 44,
             child: Text(
-              v,
-              textAlign: TextAlign.end,
-              style: DisciploText.number(size: 16, color: color),
+              k,
+              style: TextStyle(fontSize: 13, color: c.textSecondary),
             ),
           ),
-          if (copy != null) const _CopyIcon(),
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                Text(price, style: DisciploText.number(size: 15)),
+                if (note != null)
+                  Text(
+                    note,
+                    style: TextStyle(fontSize: 12, color: c.textSecondary),
+                  ),
+              ],
+            ),
+          ),
+          if (sum != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              sum,
+              key: sumKey,
+              textAlign: TextAlign.end,
+              style: DisciploText.number(size: 15, color: sumColor),
+            ),
+          ],
         ],
       );
-      if (copy == null) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: line,
-        );
-      }
       return InkWell(
         key: Key('copy_$k'),
-        onTap: () => _copy(context, copy, '$k $copy скопирован'),
+        onTap: () => _copy(context, price, '$k $price скопирован'),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
+          constraints: const BoxConstraints(minHeight: 40),
           child: line,
         ),
       );
     }
 
-    final tp2 = ctl.tp2Rr == null ? null : ctl.tp2Value!.toStringAsFixed(d);
-    final order = ctl.orderCopy;
+    Widget sumRow(String k, String v, Color color, Key key) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              k,
+              style: TextStyle(fontSize: 13, color: c.textSecondary),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            v,
+            key: key,
+            textAlign: TextAlign.end,
+            style: DisciploText.number(size: 15, color: color),
+          ),
+        ],
+      ),
+    );
+
+    Widget infoRow(String k, String v) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(k, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              v,
+              textAlign: TextAlign.end,
+              style: DisciploText.number(size: 12, color: c.textSecondary),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final loss = r.lossAtSl;
+    final tp1Full = r.profitAtTp1Full;
+    final tp2Full = r.profitAtTp2Full;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -446,12 +547,7 @@ class _Result extends StatelessWidget {
           onTap: r.lot <= 0
               ? null
               : () => _copy(context, lotText, 'Лот $lotText скопирован'),
-          child: Row(
-            children: [
-              Text(lotText, key: const Key('lot_value'), style: lotStyle),
-              if (r.lot > 0) ...[const SizedBox(width: 4), const _CopyIcon()],
-            ],
-          ),
+          child: Text(lotText, key: const Key('lot_value'), style: lotStyle),
         ),
         if (r.riskWarning != null) ...[
           const SizedBox(height: 8),
@@ -464,67 +560,87 @@ class _Result extends StatelessWidget {
         if (r.warning != null) ...[
           const SizedBox(height: 8),
           StripeBlock(
-            color: c.accent,
+            color: DisciploColors.text,
             icon: Icons.warning_amber,
             child: Text(r.warning!),
           ),
         ],
         const SizedBox(height: 8),
-        row('Факт. риск', '${r.actualRiskUsd.toStringAsFixed(2)} \$$pct'),
-        row(
+        Divider(color: c.line),
+        priceRow(
+          'SL',
+          r.slPrice.toStringAsFixed(d),
+          sum: loss == null ? null : _usd(-loss),
+          sumKey: const Key('usd_sl'),
+          sumColor: c.forbidden,
+        ),
+        if (r.warning == null)
+          priceRow(
+            'TP1',
+            r.tp1.toStringAsFixed(d),
+            note: 'RR 1:5',
+            sum: tp1Full == null ? null : _usd(tp1Full),
+            sumKey: const Key('usd_tp1_full'),
+            sumColor: c.allowed,
+          ),
+        if (tp2 != null)
+          priceRow(
+            'TP2',
+            tp2,
+            note: 'RR 1:${ctl.tp2Rr!.toStringAsFixed(1)}',
+            sum: tp2Full == null ? null : _usd(tp2Full),
+            sumKey: const Key('usd_tp2_full'),
+            sumColor: c.allowed,
+          ),
+        if (r.lot > 0) ...[
+          Divider(color: c.line),
+          const SizedBox(height: 8),
+          const Caption('По плану (50% на TP1 + БУ)'),
+          const SizedBox(height: 4),
+          if (!r.canSplit)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                'Лот ${r.lot.toStringAsFixed(lotDec)} \u2014 50% закрыть нельзя',
+                key: const Key('usd_no_split'),
+                style: const TextStyle(color: DisciploColors.text),
+              ),
+            )
+          else ...[
+            sumRow(
+              '50% на TP1 · ${r.planHalfLot.toStringAsFixed(lotDec)} лот',
+              _usd(r.planTp1Half!),
+              c.allowed,
+              const Key('usd_plan_half'),
+            ),
+            sumRow(
+              'Остаток в БУ: итог',
+              _usd(r.planTotalBe!),
+              c.allowed,
+              const Key('usd_plan_be'),
+            ),
+            if (r.planTotalTp2 != null)
+              sumRow(
+                'Остаток до TP2: итог',
+                _usd(r.planTotalTp2!),
+                c.allowed,
+                const Key('usd_plan_tp2'),
+              ),
+          ],
+        ],
+        if (r.warning == null) ...[
+          const SizedBox(height: 8),
+          Caption('На TP1 закрыть 50% и стоп в БУ'),
+        ],
+        const SizedBox(height: 12),
+        infoRow('Факт. риск', '${r.actualRiskUsd.toStringAsFixed(2)} \$$pct'),
+        infoRow(
           'Стоп',
           '${r.stopPoints.toStringAsFixed(decimalsOf(ins.pointSize) > 0 ? 1 : 0)} п.',
         ),
-        row(
-          'SL',
-          r.slPrice.toStringAsFixed(d),
-          copy: r.slPrice.toStringAsFixed(d),
-        ),
-        row(
+        infoRow(
           '1 п. на 1 лот',
           '${r.pointValueUsd.toStringAsFixed(2)} \$ (сверь с MT5)',
-        ),
-        if (ctl.tp2Rr != null)
-          row(
-            'TP2',
-            _tp2Text(ctl, ins).substring(4),
-            color: sideColor,
-            copy: tp2,
-          ),
-        if (r.warning == null) ...[
-          row(
-            'TP1',
-            '${r.tp1.toStringAsFixed(d)} (RR 1:5)',
-            color: sideColor,
-            copy: r.tp1.toStringAsFixed(d),
-          ),
-          const SizedBox(height: 8),
-          StripeBlock(
-            color: c.accent,
-            icon: Icons.info_outline,
-            child: const Text('На TP1 закрыть 50% и стоп в БУ'),
-          ),
-        ],
-        if (r.lot > 0) _MoneyBlock(res: r, lotStep: ins.lotStep),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: order == null
-                    ? null
-                    : () => _copy(context, order.text, order.summary),
-                child: const Text('Копировать всё'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton(
-                onPressed: onJournal,
-                child: const Text('В дневник'),
-              ),
-            ),
-          ],
         ),
       ],
     );
@@ -532,103 +648,9 @@ class _Result extends StatelessWidget {
 }
 
 String _usd(double v, {bool sign = true}) {
-  final t = v.abs().toStringAsFixed(2);
+  final two = v.abs().toStringAsFixed(2);
+  // целые суммы без копеек: «+500 \$», остальные с копейками
+  final t = two.endsWith('.00') ? two.substring(0, two.length - 3) : two;
   if (!sign) return '$t \$';
   return '${v < 0 ? '\u2212' : '+'}$t \$';
-}
-
-/// Сколько $ получу и сколько потеряю.
-class _MoneyBlock extends StatelessWidget {
-  const _MoneyBlock({required this.res, required this.lotStep});
-  final LotResult res;
-  final double lotStep;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.dc;
-    final r = res;
-    final lotDec = decimalsOf(lotStep);
-
-    Widget line(String k, String v, Color color, {Key? key}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(k, style: TextStyle(color: c.textSecondary)),
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              v,
-              key: key,
-              textAlign: TextAlign.end,
-              style: DisciploText.number(size: 16, color: color),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    final loss = r.lossAtSl;
-    final tp1 = r.profitAtTp1Full;
-    final tp2 = r.profitAtTp2Full;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 16),
-        Divider(color: c.line),
-        const SizedBox(height: 8),
-        if (loss != null)
-          line('Стоп (SL)', _usd(-loss), c.forbidden, key: const Key('usd_sl')),
-        if (tp1 != null)
-          line(
-            'TP1 весь лот',
-            _usd(tp1),
-            c.allowed,
-            key: const Key('usd_tp1_full'),
-          ),
-        if (tp2 != null)
-          line(
-            'TP2 весь лот',
-            _usd(tp2),
-            c.allowed,
-            key: const Key('usd_tp2_full'),
-          ),
-        const SizedBox(height: 12),
-        const Caption('По плану (50% на TP1 + БУ)'),
-        const SizedBox(height: 4),
-        if (!r.canSplit)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              'Лот ${r.lot.toStringAsFixed(lotDec)} \u2014 50% закрыть нельзя',
-              key: const Key('usd_no_split'),
-              style: TextStyle(color: c.accent),
-            ),
-          )
-        else ...[
-          line(
-            '50% на TP1',
-            '${_usd(r.planTp1Half!)} (${r.planHalfLot.toStringAsFixed(lotDec)} лот)',
-            c.allowed,
-            key: const Key('usd_plan_half'),
-          ),
-          line(
-            'Остаток в БУ: итог',
-            _usd(r.planTotalBe!),
-            c.allowed,
-            key: const Key('usd_plan_be'),
-          ),
-          if (r.planTotalTp2 != null)
-            line(
-              'Остаток до TP2: итог',
-              _usd(r.planTotalTp2!),
-              c.allowed,
-              key: const Key('usd_plan_tp2'),
-            ),
-        ],
-      ],
-    );
-  }
 }

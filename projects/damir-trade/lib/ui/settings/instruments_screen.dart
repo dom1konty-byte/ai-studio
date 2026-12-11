@@ -203,7 +203,7 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
         textCapitalization: text
             ? TextCapitalization.characters
             : TextCapitalization.none,
-        style: DisciploText.number(size: 18),
+        style: DisciploText.number(size: 16),
         decoration: InputDecoration(
           labelText: label,
           errorText: _submitted ? error : null,
@@ -225,7 +225,7 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
       ),
       body: Narrow(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             _field(
               'Название (символ)',
@@ -259,15 +259,21 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
               padding: EdgeInsets.only(bottom: 6),
               child: Caption('Режим курса'),
             ),
-            SegmentedButton<RateMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: RateMode.none, label: Text('USD')),
-                ButtonSegment(value: RateMode.multiply, label: Text('XXXUSD')),
-                ButtonSegment(value: RateMode.divide, label: Text('USDXXX')),
-              ],
-              selected: {_mode},
-              onSelectionChanged: (s) => setState(() => _mode = s.first),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Transform.translate(
+                offset: const Offset(-5, 0),
+                child: TextToggle<RateMode>(
+                  options: const [
+                    (RateMode.none, 'USD'),
+                    (RateMode.multiply, 'XXXUSD'),
+                    (RateMode.divide, 'USDXXX'),
+                  ],
+                  selected: _mode,
+                  onChanged: (v) => setState(() => _mode = v),
+                  fontSize: 15,
+                ),
+              ),
             ),
             const Padding(
               padding: EdgeInsets.only(top: 4, bottom: 16),

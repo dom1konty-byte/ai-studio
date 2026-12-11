@@ -6,7 +6,6 @@ import '../../state/app_deps.dart';
 import '../settings/checklist_editor_screen.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/settings_action.dart';
 
 class ChecklistScreen extends StatelessWidget {
   const ChecklistScreen({
@@ -56,10 +55,7 @@ class ChecklistScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final ctl = deps.checklist;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Чек-лист'),
-        actions: [SettingsAction(deps: deps)],
-      ),
+      backgroundColor: Colors.transparent,
       body: Narrow(
         child: ListenableBuilder(
           listenable: ctl,
@@ -71,27 +67,39 @@ class ChecklistScreen extends StatelessWidget {
             final groups = groupChecklist(ctl.items);
             return Column(
               children: [
-                _Progress(done: ctl.checkedCount, total: ctl.activeCount),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _Progress(
+                    done: ctl.checkedCount,
+                    total: ctl.activeCount,
+                  ),
+                ),
                 Expanded(
                   child: ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                     children: [
                       for (final e in groups.entries) ...[
                         GroupHeader(
                           e.key.isEmpty ? 'Без группы' : e.key,
                           trailing:
-                              '${ctl.checkedIn(e.value)} / ${e.value.length}',
+                              '${ctl.checkedIn(e.value)}/${e.value.length}',
                         ),
                         for (final it in e.value)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 56),
+                          Container(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(color: context.dc.line),
+                              ),
+                            ),
                             child: CheckboxListTile(
                               value: ctl.isChecked(it),
                               onChanged: (v) => ctl.toggle(it, v ?? false),
                               controlAffinity: ListTileControlAffinity.leading,
                               title: Text(it.text),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
+                              dense: true,
+                              minVerticalPadding: 0,
+                              contentPadding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
                             ),
                           ),
                       ],
@@ -121,21 +129,27 @@ class _Progress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: Text(
-            '$done / $total',
-            style: DisciploText.number(size: 18, weight: FontWeight.w500),
+    final c = context.dc;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(1),
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                value: total == 0 ? 0 : done / total,
+              ),
+            ),
           ),
-        ),
-        LinearProgressIndicator(
-          minHeight: 4,
-          value: total == 0 ? 0 : done / total,
-        ),
-      ],
+          const SizedBox(width: 12),
+          Text(
+            '$done / $total',
+            style: DisciploText.number(size: 12, color: c.textSecondary),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -157,7 +171,7 @@ class _Empty extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            FilledButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ChecklistEditorScreen(deps: deps),
@@ -190,77 +204,78 @@ class _BottomPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.dc;
     final can = state.canEnter;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface1,
-        border: Border(top: BorderSide(color: c.line)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (state.missing.isNotEmpty) ...[
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 112),
-                  child: SingleChildScrollView(
-                    child: StripeBlock(
-                      color: c.forbidden,
-                      child: Text(
-                        'Не входить. Нарушены пункты: '
-                        '${state.missing.map((e) => e.text).join(' • ')}',
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (state.missing.isNotEmpty) ...[
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 96),
+                child: SingleChildScrollView(
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      'Не входить. Нарушены пункты: '
+                      '${state.missing.map((e) => e.text).join(' • ')}',
+                      style: TextStyle(
+                        color: c.forbidden,
+                        fontSize: 13,
+                        height: 1.4,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-              ],
-              Semantics(
-                button: true,
-                label: can
-                    ? 'Вход разрешён. Нажмите, чтобы открыть калькулятор'
-                    : 'Вход запрещён. Отметьте все пункты',
-                excludeSemantics: true,
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 64,
-                  child: FilledButton.icon(
-                    onPressed: can ? onEnter : null,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.allowed,
-                      foregroundColor: DisciploColors.background,
-                      disabledBackgroundColor: c.surface2,
-                      disabledForegroundColor: c.textSecondary,
-                      textStyle: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    icon: Icon(can ? Icons.lock_open : Icons.lock),
-                    label: Text(can ? 'Вход разрешён' : 'Вход запрещён'),
-                  ),
-                ),
               ),
-              if (!can)
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: Caption('Отметьте все пункты'),
-                ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  TextButton(onPressed: onReset, child: const Text('Сбросить')),
-                  const Spacer(),
-                  Flexible(
-                    child: TextButton(
-                      onPressed: onCalc,
-                      child: const Text('Рассчитать лот →'),
-                    ),
-                  ),
-                ],
-              ),
+              const SizedBox(height: 8),
             ],
-          ),
+            Semantics(
+              button: true,
+              label: can
+                  ? 'Вход разрешён. Нажмите, чтобы открыть калькулятор'
+                  : 'Вход запрещён. Отметьте все пункты',
+              excludeSemantics: true,
+              child: SizedBox(
+                width: double.infinity,
+                height: 56,
+                child: FilledButton.icon(
+                  onPressed: can ? onEnter : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.accent,
+                    foregroundColor: DisciploColors.background,
+                    disabledBackgroundColor: Colors.transparent,
+                    disabledForegroundColor: c.textSecondary,
+                    side: can ? null : BorderSide(color: c.surface2),
+                    textStyle: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600, fontSize: 16),
+                  ),
+                  icon: Icon(can ? Icons.lock_open : Icons.lock, size: 20),
+                  label: Text(can ? 'Вход разрешён' : 'Вход запрещён'),
+                ),
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton(
+                  onPressed: onReset,
+                  style: TextButton.styleFrom(foregroundColor: c.textSecondary),
+                  child: const Text('Сбросить'),
+                ),
+                Flexible(
+                  child: TextButton(
+                    onPressed: onCalc,
+                    style: TextButton.styleFrom(
+                      foregroundColor: c.textSecondary,
+                    ),
+                    child: const Text('Рассчитать лот →'),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

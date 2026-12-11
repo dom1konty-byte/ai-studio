@@ -51,14 +51,16 @@ void main() {
     await pumpApp(tester, JournalScreen(deps: deps));
     await tester.pumpAndSettle();
     expect(find.text('XAUUSD'), findsNothing); // символ в Text.rich
-    expect(find.textContaining('по плану', findRichText: true), findsWidgets);
+    expect(find.textContaining('нарушено', findRichText: true), findsOneWidget);
     expect(
       find.textContaining('нарушено: 2', findRichText: true),
       findsOneWidget,
     );
+    expect(find.text('Сделка'), findsOneWidget); // белая кнопка внизу, не FAB
+    expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('+5.0'), findsNWidgets(2));
 
-    final chip = find.widgetWithText(FilterChip, 'Нарушения');
+    final chip = find.text('Нарушения');
     await tester.ensureVisible(chip);
     await tester.pumpAndSettle();
     await tester.tap(chip);
@@ -86,8 +88,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Нужно минимум 2 сделки'), findsNothing);
     expect(find.text('3'), findsWidgets);
-    for (var k = 1; k < 5; k++) {
-      await tester.tap(find.byType(Tab).at(k));
+    for (final name in ['Месяц', 'Инструмент', 'Зона', 'Сессия', 'Неделя']) {
+      await tester.tap(find.text(name));
       await tester.pumpAndSettle();
     }
   });

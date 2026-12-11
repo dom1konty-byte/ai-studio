@@ -7,7 +7,7 @@ import 'package:damir_trade/ui/calculator/calculator_screen.dart';
 import '../helpers.dart';
 
 Future<void> enter(WidgetTester t, String label, String text) async {
-  final f = find.widgetWithText(TextField, label);
+  final f = find.byKey(Key(label));
   await t.ensureVisible(f);
   await t.enterText(f, text);
   await t.pump();
@@ -26,9 +26,9 @@ void main() {
         expect(find.text('XAUUSD'), findsOneWidget);
         expect(find.text('Заполните вход и стоп'), findsOneWidget);
 
-        await enter(tester, r'Баланс, $', '10000');
-        await enter(tester, 'Цена входа', '2650');
-        await enter(tester, 'Stop Loss', '2645');
+        await enter(tester, 'f_balance', '10000');
+        await enter(tester, 'f_entry', '2650');
+        await enter(tester, 'f_stop', '2645');
 
         expect(find.text('1 п. = 0.01 (как MT5)'), findsOneWidget);
         expect(find.byKey(const Key('lot_value')), findsOneWidget);
@@ -50,18 +50,19 @@ void main() {
     final deps = (await tester.runAsync(makeDeps))!;
     await pumpApp(tester, CalculatorScreen(deps: deps), textScale: 1.5);
     await tester.pumpAndSettle();
-    await enter(tester, r'Баланс, $', '10000');
-    await enter(tester, 'Цена входа', '2650');
-    await enter(tester, 'Stop Loss', '2645');
-    await enter(tester, 'TP2 по структуре (необязательно)', '2690');
+    await enter(tester, 'f_balance', '10000');
+    await enter(tester, 'f_entry', '2650');
+    await enter(tester, 'f_stop', '2645');
+    await enter(tester, 'f_tp2', '2690');
 
     String t(String k) => tester.widget<Text>(find.byKey(Key(k))).data!;
-    expect(t('usd_sl'), '\u2212100.00 \$');
-    expect(t('usd_tp1_full'), '+500.00 \$');
-    expect(t('usd_tp2_full'), '+800.00 \$');
-    expect(t('usd_plan_half'), '+250.00 \$ (0.10 лот)');
-    expect(t('usd_plan_be'), '+250.00 \$');
-    expect(t('usd_plan_tp2'), '+650.00 \$');
+    expect(t('usd_sl'), '\u2212100 \$');
+    expect(t('usd_tp1_full'), '+500 \$');
+    expect(t('usd_tp2_full'), '+800 \$');
+    expect(t('usd_plan_half'), '+250 \$');
+    expect(find.text('50% на TP1 · 0.10 лот'), findsOneWidget);
+    expect(t('usd_plan_be'), '+250 \$');
+    expect(t('usd_plan_tp2'), '+650 \$');
     expect(find.text('По плану (50% на TP1 + БУ)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -71,9 +72,9 @@ void main() {
     final deps = (await tester.runAsync(makeDeps))!;
     await pumpApp(tester, CalculatorScreen(deps: deps), textScale: 1.5);
     await tester.pumpAndSettle();
-    await enter(tester, r'Баланс, $', '500');
-    await enter(tester, 'Цена входа', '2650');
-    await enter(tester, 'Stop Loss', '2645');
+    await enter(tester, 'f_balance', '500');
+    await enter(tester, 'f_entry', '2650');
+    await enter(tester, 'f_stop', '2645');
     expect(find.text('Лот 0.01 \u2014 50% закрыть нельзя'), findsOneWidget);
     expect(find.byKey(const Key('usd_plan_half')), findsNothing);
     expect(tester.takeException(), isNull);
@@ -86,9 +87,9 @@ void main() {
     final deps = (await tester.runAsync(makeDeps))!;
     await pumpApp(tester, CalculatorScreen(deps: deps));
     await tester.pumpAndSettle();
-    await enter(tester, r'Баланс, $', '10000');
-    await enter(tester, 'Цена входа', '2650');
-    await enter(tester, 'Stop Loss', '2655');
+    await enter(tester, 'f_balance', '10000');
+    await enter(tester, 'f_entry', '2650');
+    await enter(tester, 'f_stop', '2655');
     expect(find.text('SL должен быть ниже входа'), findsOneWidget);
     expect(find.byKey(const Key('lot_value')), findsNothing);
   });
@@ -103,9 +104,9 @@ void main() {
     });
     await pumpApp(tester, CalculatorScreen(deps: deps));
     await tester.pumpAndSettle();
-    await enter(tester, r'Баланс, $', '500');
-    await enter(tester, 'Цена входа', '1.085');
-    await enter(tester, 'Stop Loss', '1.079');
+    await enter(tester, 'f_balance', '500');
+    await enter(tester, 'f_entry', '1.085');
+    await enter(tester, 'f_stop', '1.079');
     await tester.ensureVisible(find.byKey(const Key('lot_value')));
     expect(
       tester.widget<Text>(find.byKey(const Key('lot_value'))).data,
@@ -114,7 +115,7 @@ void main() {
     expect(find.textContaining('Лот меньше минимального 0.01'), findsOneWidget);
   });
 
-  testWidgets('калькулятор: «Копировать всё» кладёт строку в буфер', (
+  testWidgets('калькулятор: «Копировать» кладёт строку в буфер', (
     tester,
   ) async {
     String? clip;
@@ -137,11 +138,11 @@ void main() {
     final deps = (await tester.runAsync(makeDeps))!;
     await pumpApp(tester, CalculatorScreen(deps: deps));
     await tester.pumpAndSettle();
-    await enter(tester, r'Баланс, $', '10000');
-    await enter(tester, 'Цена входа', '2650');
-    await enter(tester, 'Stop Loss', '2645');
+    await enter(tester, 'f_balance', '10000');
+    await enter(tester, 'f_entry', '2650');
+    await enter(tester, 'f_stop', '2645');
 
-    await tester.tap(find.text('Копировать всё'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Копировать'));
     await tester.pump();
     expect(clip, 'XAUUSD Buy 0.20 | Вход 2650.00 | SL 2645.00 | TP1 2675.00');
     expect(

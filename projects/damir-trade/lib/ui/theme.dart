@@ -1,11 +1,12 @@
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Палитра Disciplo (docs/design.md).
+/// Палитра Disciplo «Чёрно-белый» (docs/design.md, Редизайн v2).
 class DisciploColors extends ThemeExtension<DisciploColors> {
   const DisciploColors({
     required this.surface1,
     required this.surface2,
+    required this.segment,
     required this.line,
     required this.textSecondary,
     required this.accent,
@@ -15,8 +16,14 @@ class DisciploColors extends ThemeExtension<DisciploColors> {
     required this.sell,
   });
 
+  /// Поверхность `#0E0E0E`.
   final Color surface1;
+
+  /// Выбранный сегмент `#262626`.
   final Color surface2;
+
+  /// Фон сегмент-переключателя `#111111`.
+  final Color segment;
   final Color line;
   final Color textSecondary;
   final Color accent;
@@ -26,41 +33,82 @@ class DisciploColors extends ThemeExtension<DisciploColors> {
   final Color sell;
 
   static const DisciploColors dark = DisciploColors(
-    surface1: Color(0xFF17191A),
-    surface2: Color(0xFF222527),
-    line: Color(0xFF2C2F31),
-    textSecondary: Color(0xFF9D9A91),
-    accent: Color(0xFFD8A24A),
-    allowed: Color(0xFF62C08A),
-    forbidden: Color(0xFFEA6A5E),
-    buy: Color(0xFF7FB3E8),
-    sell: Color(0xFFE39A5F),
+    surface1: Color(0xFF0E0E0E),
+    surface2: Color(0xFF262626),
+    segment: Color(0xFF111111),
+    line: Color(0xFF1F1F1F),
+    textSecondary: Color(0xFF7A7A7A),
+    accent: Color(0xFFFFFFFF),
+    allowed: Color(0xFF4ADE80),
+    forbidden: Color(0xFFF87171),
+    buy: Color(0xFFFFFFFF),
+    sell: Color(0xFFFFFFFF),
   );
 
-  static const Color background = Color(0xFF0F1011);
-  static const Color text = Color(0xFFECE8DE);
+  static const Color background = Color(0xFF000000);
+  static const Color text = Color(0xFFFFFFFF);
+
+  /// Радиус скругления везде.
+  static const double radius = 12;
 
   @override
-  DisciploColors copyWith() => this;
+  DisciploColors copyWith({
+    Color? surface1,
+    Color? surface2,
+    Color? segment,
+    Color? line,
+    Color? textSecondary,
+    Color? accent,
+    Color? allowed,
+    Color? forbidden,
+    Color? buy,
+    Color? sell,
+  }) => DisciploColors(
+    surface1: surface1 ?? this.surface1,
+    surface2: surface2 ?? this.surface2,
+    segment: segment ?? this.segment,
+    line: line ?? this.line,
+    textSecondary: textSecondary ?? this.textSecondary,
+    accent: accent ?? this.accent,
+    allowed: allowed ?? this.allowed,
+    forbidden: forbidden ?? this.forbidden,
+    buy: buy ?? this.buy,
+    sell: sell ?? this.sell,
+  );
 
   @override
-  DisciploColors lerp(ThemeExtension<DisciploColors>? other, double t) => this;
+  DisciploColors lerp(ThemeExtension<DisciploColors>? other, double t) {
+    if (other is! DisciploColors) return this;
+    Color l(Color a, Color b) => Color.lerp(a, b, t)!;
+    return DisciploColors(
+      surface1: l(surface1, other.surface1),
+      surface2: l(surface2, other.surface2),
+      segment: l(segment, other.segment),
+      line: l(line, other.line),
+      textSecondary: l(textSecondary, other.textSecondary),
+      accent: l(accent, other.accent),
+      allowed: l(allowed, other.allowed),
+      forbidden: l(forbidden, other.forbidden),
+      buy: l(buy, other.buy),
+      sell: l(sell, other.sell),
+    );
+  }
 }
 
 extension DisciploTheme on BuildContext {
   DisciploColors get dc => Theme.of(this).extension<DisciploColors>()!;
 }
 
-/// Стили чисел: IBM Plex Mono, tabular.
+/// Стили чисел: JetBrains Mono, tabular. В assets только веса 400 и 500.
 class DisciploText {
   static TextStyle number({
     double size = 18,
     FontWeight weight = FontWeight.w400,
     Color? color,
-  }) => GoogleFonts.ibmPlexMono(
+  }) => GoogleFonts.jetBrainsMono(
     fontSize: size,
     height: 1.3,
-    fontWeight: weight,
+    fontWeight: weight.value >= 500 ? FontWeight.w500 : FontWeight.w400,
     color: color,
     fontFeatures: const [FontFeature.tabularFigures()],
   );
@@ -76,17 +124,22 @@ String fmtRr(double v, [int d = 1]) {
 ThemeData buildTheme() {
   GoogleFonts.config.allowRuntimeFetching = false;
   const c = DisciploColors.dark;
+  const bg = DisciploColors.background;
+  const fg = DisciploColors.text;
   final scheme =
       ColorScheme.fromSeed(
         seedColor: c.accent,
         brightness: Brightness.dark,
       ).copyWith(
         primary: c.accent,
-        onPrimary: DisciploColors.background,
-        surface: DisciploColors.background,
-        onSurface: DisciploColors.text,
+        onPrimary: bg,
+        secondary: c.accent,
+        onSecondary: bg,
+        surface: bg,
+        onSurface: fg,
         onSurfaceVariant: c.textSecondary,
-        surfaceContainerLowest: DisciploColors.background,
+        surfaceTint: Colors.transparent,
+        surfaceContainerLowest: bg,
         surfaceContainerLow: c.surface1,
         surfaceContainer: c.surface1,
         surfaceContainerHigh: c.surface2,
@@ -94,15 +147,24 @@ ThemeData buildTheme() {
         outline: c.line,
         outlineVariant: c.line,
         error: c.forbidden,
-        onError: DisciploColors.background,
+        onError: bg,
       );
 
   final base = ThemeData(brightness: Brightness.dark, useMaterial3: true);
   // google_fonts строит TextTheme из flutter/material, у material_ui свой тип,
-  // поэтому шрифт применяем к каждому стилю отдельно.
-  TextStyle? f(TextStyle? s) => s == null
-      ? null
-      : GoogleFonts.ibmPlexSans(textStyle: s, color: DisciploColors.text);
+  // поэтому шрифт применяем к каждому стилю отдельно (только веса 400/500/600).
+  TextStyle? f(TextStyle? s) {
+    if (s == null) return null;
+    final w = s.fontWeight;
+    final weight = w == null || w.value <= 400
+        ? FontWeight.w400
+        : (w.value <= 500 ? FontWeight.w500 : FontWeight.w600);
+    return GoogleFonts.inter(
+      textStyle: s.copyWith(fontWeight: weight),
+      color: fg,
+    );
+  }
+
   final bt = base.textTheme;
   final textTheme = bt.copyWith(
     displayLarge: f(bt.displayLarge),
@@ -121,128 +183,123 @@ ThemeData buildTheme() {
     labelMedium: f(bt.labelMedium),
     labelSmall: f(bt.labelSmall),
   );
-  final radius = BorderRadius.circular(8);
-  OutlineInputBorder border(Color col, [double w = 1]) => OutlineInputBorder(
-    borderRadius: radius,
-    borderSide: BorderSide(color: col, width: w),
-  );
+  final radius = BorderRadius.circular(DisciploColors.radius);
+  UnderlineInputBorder underline(Color col, [double w = 1]) =>
+      UnderlineInputBorder(
+        borderSide: BorderSide(color: col, width: w),
+      );
+  final shape = RoundedRectangleBorder(borderRadius: radius);
 
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: scheme,
-    scaffoldBackgroundColor: DisciploColors.background,
-    canvasColor: DisciploColors.background,
+    scaffoldBackgroundColor: bg,
+    canvasColor: bg,
     textTheme: textTheme,
     extensions: const [DisciploColors.dark],
     dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),
-    appBarTheme: AppBarTheme(
-      backgroundColor: DisciploColors.background,
+    appBarTheme: AppBarThemeData(
+      backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleSpacing: 20,
+      actionsPadding: const EdgeInsets.only(right: 8),
+      iconTheme: IconThemeData(color: c.textSecondary),
+      actionsIconTheme: IconThemeData(color: c.textSecondary),
       titleTextStyle: textTheme.titleLarge?.copyWith(
-        fontSize: 22,
-        height: 28 / 22,
+        fontSize: 20,
+        height: 28 / 20,
         fontWeight: FontWeight.w600,
       ),
     ),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: DisciploColors.background,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      indicatorColor: c.accent.withValues(alpha: 0.16),
-      indicatorShape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(color: c.accent),
-      ),
-      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(
-          color: s.contains(WidgetState.selected) ? c.accent : c.textSecondary,
-        ),
-      ),
-      labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => textTheme.labelMedium?.copyWith(
-          fontSize: 12,
-          color: s.contains(WidgetState.selected) ? c.accent : c.textSecondary,
-        ),
-      ),
-    ),
     inputDecorationTheme: InputDecorationThemeData(
-      filled: true,
-      fillColor: c.surface1,
-      border: border(c.line),
-      enabledBorder: border(c.line),
-      focusedBorder: border(c.accent, 2),
-      errorBorder: border(c.forbidden),
-      focusedErrorBorder: border(c.forbidden, 2),
+      filled: false,
+      isDense: true,
+      border: underline(c.line),
+      enabledBorder: underline(c.line),
+      disabledBorder: underline(c.line),
+      focusedBorder: underline(c.accent, 1.5),
+      errorBorder: underline(c.forbidden),
+      focusedErrorBorder: underline(c.forbidden, 1.5),
       errorStyle: TextStyle(color: c.forbidden, fontSize: 12),
       helperStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+      hintStyle: TextStyle(color: c.textSecondary),
       labelStyle: TextStyle(color: c.textSecondary),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      floatingLabelStyle: TextStyle(color: c.textSecondary),
+      contentPadding: const EdgeInsets.symmetric(vertical: 12),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        textStyle: textTheme.labelLarge?.copyWith(fontSize: 16),
+        backgroundColor: c.accent,
+        foregroundColor: bg,
+        disabledBackgroundColor: c.surface2,
+        disabledForegroundColor: c.textSecondary,
+        shape: shape,
+        elevation: 0,
+        textStyle: textTheme.labelLarge?.copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 48),
-        foregroundColor: DisciploColors.text,
-        side: BorderSide(color: c.line),
-        shape: RoundedRectangleBorder(borderRadius: radius),
+        foregroundColor: fg,
+        disabledForegroundColor: c.textSecondary,
+        side: BorderSide(color: c.surface2),
+        shape: shape,
+        textStyle: textTheme.labelLarge?.copyWith(fontSize: 15),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
-        foregroundColor: c.accent,
-        shape: RoundedRectangleBorder(borderRadius: radius),
+        foregroundColor: fg,
+        shape: shape,
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: radius),
-        ),
+        shape: WidgetStatePropertyAll(shape),
         side: WidgetStatePropertyAll(BorderSide(color: c.line)),
         backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? c.surface2 : c.surface1,
+          (s) => s.contains(WidgetState.selected) ? c.surface2 : bg,
         ),
         foregroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected)
-              ? DisciploColors.text
-              : c.textSecondary,
+          (s) => s.contains(WidgetState.selected) ? fg : c.textSecondary,
         ),
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: c.surface1,
+      backgroundColor: bg,
       selectedColor: c.surface2,
-      side: BorderSide(color: c.line),
-      shape: RoundedRectangleBorder(borderRadius: radius),
-      labelStyle: textTheme.labelLarge?.copyWith(color: DisciploColors.text),
-      checkmarkColor: c.accent,
+      side: BorderSide(color: c.surface2),
+      shape: shape,
+      labelStyle: textTheme.labelLarge?.copyWith(color: fg),
+      checkmarkColor: fg,
     ),
     checkboxTheme: CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith(
-        (s) =>
-            s.contains(WidgetState.selected) ? c.allowed : Colors.transparent,
+        (s) => s.contains(WidgetState.selected) ? c.accent : Colors.transparent,
       ),
-      checkColor: const WidgetStatePropertyAll(DisciploColors.background),
-      side: BorderSide(color: c.textSecondary, width: 1.5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      checkColor: const WidgetStatePropertyAll(bg),
+      side: WidgetStateBorderSide.resolveWith(
+        (s) => BorderSide(
+          color: s.contains(WidgetState.selected) ? c.accent : c.textSecondary,
+          width: 1.5,
+        ),
+      ),
+      shape: const CircleBorder(),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected)
-            ? DisciploColors.background
-            : c.textSecondary,
+        (s) => s.contains(WidgetState.selected) ? bg : c.textSecondary,
       ),
       trackColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected) ? c.accent : c.surface2,
@@ -251,23 +308,23 @@ ThemeData buildTheme() {
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: c.accent,
-      linearTrackColor: c.surface2,
+      linearTrackColor: c.line,
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: c.accent,
-      foregroundColor: DisciploColors.background,
+      foregroundColor: bg,
       elevation: 0,
       focusElevation: 0,
       hoverElevation: 0,
       highlightElevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: radius),
+      shape: shape,
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: c.surface2,
       contentTextStyle: textTheme.bodyMedium,
       actionTextColor: c.accent,
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: radius),
+      shape: shape,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: c.surface1,
@@ -281,11 +338,13 @@ ThemeData buildTheme() {
       backgroundColor: c.surface1,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(DisciploColors.radius),
+        ),
       ),
     ),
     tabBarTheme: TabBarThemeData(
-      labelColor: c.accent,
+      labelColor: fg,
       unselectedLabelColor: c.textSecondary,
       indicatorColor: c.accent,
       dividerColor: c.line,
@@ -294,8 +353,9 @@ ThemeData buildTheme() {
     listTileTheme: ListTileThemeData(
       iconColor: c.textSecondary,
       minVerticalPadding: 8,
+      subtitleTextStyle: TextStyle(color: c.textSecondary, fontSize: 12),
     ),
-    splashColor: c.accent.withValues(alpha: 0.12),
-    highlightColor: c.surface2,
+    splashColor: Colors.white.withValues(alpha: 0.06),
+    highlightColor: Colors.white.withValues(alpha: 0.04),
   );
 }

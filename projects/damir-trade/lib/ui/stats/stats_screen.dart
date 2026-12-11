@@ -8,7 +8,6 @@ import '../../logic/trade.dart';
 import '../../state/app_deps.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/settings_action.dart';
 
 const _slices = ['Неделя', 'Месяц', 'Инструмент', 'Зона', 'Сессия'];
 const _months = [
@@ -44,26 +43,13 @@ class StatsScreen extends StatefulWidget {
   State<StatsScreen> createState() => _StatsScreenState();
 }
 
-class _StatsScreenState extends State<StatsScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(
-    length: _slices.length,
-    vsync: this,
-  )..addListener(() => setState(() {}));
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
-  }
+class _StatsScreenState extends State<StatsScreen> {
+  int _slice = 0;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Статистика'),
-        actions: [SettingsAction(deps: widget.deps)],
-      ),
+      backgroundColor: Colors.transparent,
       body: Narrow(
         child: ListenableBuilder(
           listenable: widget.deps.journal,
@@ -71,17 +57,23 @@ class _StatsScreenState extends State<StatsScreen>
             final trades = widget.deps.journal.trades;
             final s = computeStats(trades);
             return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
               children: [
-                _Numbers(s: s),
-                TabBar(
-                  controller: _tabs,
-                  isScrollable: true,
-                  tabs: [for (final t in _slices) Tab(text: t)],
+                Transform.translate(
+                  offset: const Offset(-5, 0),
+                  child: TextToggle<int>(
+                    options: [
+                      for (var k = 0; k < _slices.length; k++) (k, _slices[k]),
+                    ],
+                    selected: _slice,
+                    onChanged: (v) => setState(() => _slice = v),
+                  ),
                 ),
-                _Groups(slice: _tabs.index, trades: trades),
-                const SizedBox(height: 24),
+                _Numbers(s: s),
+                const SizedBox(height: 20),
                 _Charts(trades: trades),
-                const SizedBox(height: 24),
+                const SizedBox(height: 8),
+                _Groups(slice: _slice, trades: trades),
               ],
             );
           },
@@ -98,19 +90,11 @@ class _Numbers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.dc;
-    Widget cell(
-      String label,
-      String value, {
-      String? note,
-      bool right = false,
-    }) => Expanded(
+    Widget cell(String label, String value, {String? note}) => Expanded(
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: c.line),
-            left: right ? BorderSide(color: c.line) : BorderSide.none,
-          ),
+          border: Border(bottom: BorderSide(color: c.line)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -119,7 +103,7 @@ class _Numbers extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 value,
-                style: DisciploText.number(size: 32, weight: FontWeight.w500),
+                style: DisciploText.number(size: 30, weight: FontWeight.w500),
               ),
             ),
             Caption(label),
@@ -137,12 +121,7 @@ class _Numbers extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               cell('Сделок', s.total == 0 ? '—' : '${s.total}'),
-              cell(
-                'Винрейт',
-                pct(s.winrate),
-                note: 'BE не считается',
-                right: true,
-              ),
+              cell('Винрейт', pct(s.winrate), note: 'BE не считается'),
             ],
           ),
         ),
@@ -151,7 +130,7 @@ class _Numbers extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               cell('Средний RR', s.avgRr == null ? '—' : fmtRr(s.avgRr!, 2)),
-              cell('По плану', pct(s.planPct), right: true),
+              cell('По плану', pct(s.planPct)),
             ],
           ),
         ),
@@ -195,7 +174,10 @@ class _Groups extends StatelessWidget {
       keys.sort((a, b) => data[b]!.total.compareTo(data[a]!.total));
     }
     if (keys.isEmpty) {
-      return const Padding(padding: EdgeInsets.all(16), child: Text('—'));
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Text('—'),
+      );
     }
     final head = TextStyle(fontSize: 12, color: c.textSecondary);
     Widget cellText(
@@ -210,7 +192,7 @@ class _Groups extends StatelessWidget {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(0, 16, 0, 4),
           child: Row(
             children: [
               Expanded(child: Text('Группа', style: head)),
@@ -223,7 +205,7 @@ class _Groups extends StatelessWidget {
         for (final k in keys)
           Container(
             constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: c.line)),
             ),
@@ -263,23 +245,19 @@ class _Charts extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.dc;
     final ts = trades;
-    final title = Theme.of(context).textTheme.titleSmall
-        ?.copyWith(fontSize: 14, fontWeight: FontWeight.w600);
+    final title = TextStyle(fontSize: 12, color: c.textSecondary);
     if (ts.length < 2) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Накопленный RR по сделкам', style: title),
-            const SizedBox(height: 8),
-            const Caption('Нужно минимум 2 сделки'),
-            const SizedBox(height: 24),
-            Text('% по плану по неделям', style: title),
-            const SizedBox(height: 8),
-            const Caption('Нужно минимум 2 сделки'),
-          ],
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Накопленный RR по сделкам', style: title),
+          const SizedBox(height: 8),
+          const Caption('Нужно минимум 2 сделки'),
+          const SizedBox(height: 24),
+          Text('% по плану по неделям', style: title),
+          const SizedBox(height: 8),
+          const Caption('Нужно минимум 2 сделки'),
+        ],
       );
     }
     final cum = cumulativeRr(ts);
@@ -305,120 +283,117 @@ class _Charts extends StatelessWidget {
 
     const noTitles = AxisTitles(sideTitles: SideTitles(showTitles: false));
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Накопленный RR по сделкам', style: title),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 180,
-            child: LineChart(
-              LineChartData(
-                minY: minY - pad,
-                maxY: maxY + pad,
-                gridData: const FlGridData(show: false),
-                borderData: FlBorderData(show: false),
-                titlesData: FlTitlesData(
-                  topTitles: noTitles,
-                  rightTitles: noTitles,
-                  bottomTitles: noTitles,
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 40,
-                      getTitlesWidget: (v, meta) =>
-                          side(v, meta, v.toStringAsFixed(0)),
-                    ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Накопленный RR по сделкам', style: title),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 130,
+          child: LineChart(
+            LineChartData(
+              minY: minY - pad,
+              maxY: maxY + pad,
+              gridData: const FlGridData(show: false),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                topTitles: noTitles,
+                rightTitles: noTitles,
+                bottomTitles: noTitles,
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 40,
+                    getTitlesWidget: (v, meta) =>
+                        side(v, meta, v.toStringAsFixed(0)),
                   ),
                 ),
-                extraLinesData: ExtraLinesData(
-                  horizontalLines: [
-                    HorizontalLine(
-                      y: 0,
-                      color: c.textSecondary,
-                      strokeWidth: 1,
-                      dashArray: [4, 4],
-                    ),
-                  ],
-                ),
-                lineTouchData: const LineTouchData(enabled: false),
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: spots,
-                    isCurved: false,
-                    color: c.accent,
-                    barWidth: 2,
-                    belowBarData: BarAreaData(show: false),
-                    dotData: FlDotData(
-                      show: true,
-                      checkToShowDot: (spot, bar) => spot == bar.spots.last,
-                    ),
+              ),
+              extraLinesData: ExtraLinesData(
+                horizontalLines: [
+                  HorizontalLine(
+                    y: 0,
+                    color: c.line,
+                    strokeWidth: 1,
+                    dashArray: [4, 4],
                   ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text('% по плану по неделям', style: title),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 160,
-            child: BarChart(
-              BarChartData(
-                minY: 0,
-                maxY: 100,
-                gridData: const FlGridData(show: false),
-                borderData: FlBorderData(show: false),
-                barTouchData: BarTouchData(enabled: false),
-                titlesData: FlTitlesData(
-                  topTitles: noTitles,
-                  rightTitles: noTitles,
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 40,
-                      interval: 50,
-                      getTitlesWidget: (v, meta) =>
-                          side(v, meta, '${v.toStringAsFixed(0)}%'),
-                    ),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 24,
-                      getTitlesWidget: (v, meta) {
-                        final k = v.toInt();
-                        if (k < 0 || k >= shown.length) {
-                          return const SizedBox.shrink();
-                        }
-                        return side(v, meta, _weekLabel(shown[k]));
-                      },
-                    ),
+              lineTouchData: const LineTouchData(enabled: false),
+              lineBarsData: [
+                LineChartBarData(
+                  spots: spots,
+                  isCurved: false,
+                  color: c.accent,
+                  barWidth: 2,
+                  belowBarData: BarAreaData(show: false),
+                  dotData: FlDotData(
+                    show: true,
+                    checkToShowDot: (spot, bar) => spot == bar.spots.last,
                   ),
                 ),
-                barGroups: [
-                  for (var k = 0; k < shown.length; k++)
-                    BarChartGroupData(
-                      x: k,
-                      barRods: [
-                        BarChartRodData(
-                          toY: (weeks[shown[k]]!.planPct ?? 0) * 100,
-                          width: 16,
-                          borderRadius: BorderRadius.zero,
-                          color: shown[k] == currentWeek
-                              ? c.accent
-                              : c.textSecondary,
-                        ),
-                      ],
-                    ),
-                ],
-              ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 24),
+        Text('% по плану по неделям', style: title),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 120,
+          child: BarChart(
+            BarChartData(
+              minY: 0,
+              maxY: 100,
+              gridData: const FlGridData(show: false),
+              borderData: FlBorderData(show: false),
+              barTouchData: BarTouchData(enabled: false),
+              titlesData: FlTitlesData(
+                topTitles: noTitles,
+                rightTitles: noTitles,
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 40,
+                    interval: 50,
+                    getTitlesWidget: (v, meta) =>
+                        side(v, meta, '${v.toStringAsFixed(0)}%'),
+                  ),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 24,
+                    getTitlesWidget: (v, meta) {
+                      final k = v.toInt();
+                      if (k < 0 || k >= shown.length) {
+                        return const SizedBox.shrink();
+                      }
+                      return side(v, meta, _weekLabel(shown[k]));
+                    },
+                  ),
+                ),
+              ),
+              barGroups: [
+                for (var k = 0; k < shown.length; k++)
+                  BarChartGroupData(
+                    x: k,
+                    barRods: [
+                      BarChartRodData(
+                        toY: (weeks[shown[k]]!.planPct ?? 0) * 100,
+                        width: 16,
+                        borderRadius: BorderRadius.circular(3),
+                        color: shown[k] == currentWeek
+                            ? c.accent
+                            : c.textSecondary.withValues(alpha: 0.5),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

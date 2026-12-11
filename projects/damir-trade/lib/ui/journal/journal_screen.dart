@@ -6,7 +6,6 @@ import '../../state/app_deps.dart';
 import '../../state/journal_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/settings_action.dart';
 import 'trade_form_screen.dart';
 
 class JournalScreen extends StatelessWidget {
@@ -26,75 +25,91 @@ class JournalScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Дневник'),
-        actions: [SettingsAction(deps: deps)],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Сделка'),
-      ),
+      backgroundColor: Colors.transparent,
       body: Narrow(
-        child: ListenableBuilder(
-          listenable: ctl,
-          builder: (context, _) {
-            if (ctl.loading && ctl.trades.isEmpty) return const _Skeleton();
-            if (ctl.failed) {
-              return _Message(
-                title: 'Не удалось открыть дневник',
-                action: 'Повторить',
-                onAction: ctl.load,
-              );
-            }
-            if (ctl.trades.isEmpty) {
-              return _Message(
-                title: 'Сделок пока нет',
-                body: 'Закрыли сделку — запишите её и оцените исполнение',
-                action: 'Добавить сделку',
-                onAction: () => _openForm(context),
-              );
-            }
-            final list = ctl.filtered;
-            return Column(
-              children: [
-                _Filters(ctl: ctl),
-                Expanded(
-                  child: list.isEmpty
-                      ? _Message(
-                          title: 'Ничего не найдено',
-                          action: 'Сбросить фильтры',
-                          onAction: ctl.resetFilters,
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 88),
-                          itemCount: list.length,
-                          itemBuilder: (context, k) {
-                            final t = list[k];
-                            return Dismissible(
-                              key: ValueKey('trade_${t.id}'),
-                              direction: DismissDirection.endToStart,
-                              background: Container(
-                                color: context.dc.forbidden,
-                                alignment: Alignment.centerRight,
-                                padding: const EdgeInsets.only(right: 24),
-                                child: const Icon(
-                                  Icons.delete_outline,
-                                  color: DisciploColors.background,
+        child: Column(
+          children: [
+            Expanded(
+              child: ListenableBuilder(
+                listenable: ctl,
+                builder: (context, _) {
+                  if (ctl.loading && ctl.trades.isEmpty) {
+                    return const _Skeleton();
+                  }
+                  if (ctl.failed) {
+                    return _Message(
+                      title: 'Не удалось открыть дневник',
+                      action: 'Повторить',
+                      onAction: ctl.load,
+                    );
+                  }
+                  if (ctl.trades.isEmpty) {
+                    return _Message(
+                      title: 'Сделок пока нет',
+                      body: 'Закрыли сделку — запишите её и оцените исполнение',
+                      action: 'Добавить сделку',
+                      onAction: () => _openForm(context),
+                    );
+                  }
+                  final list = ctl.filtered;
+                  return Column(
+                    children: [
+                      _Filters(ctl: ctl),
+                      Expanded(
+                        child: list.isEmpty
+                            ? _Message(
+                                title: 'Ничего не найдено',
+                                action: 'Сбросить фильтры',
+                                onAction: ctl.resetFilters,
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  0,
+                                  20,
+                                  8,
                                 ),
+                                itemCount: list.length,
+                                itemBuilder: (context, k) {
+                                  final t = list[k];
+                                  return Dismissible(
+                                    key: ValueKey('trade_${t.id}'),
+                                    direction: DismissDirection.endToStart,
+                                    background: Container(
+                                      color: context.dc.forbidden,
+                                      alignment: Alignment.centerRight,
+                                      padding: const EdgeInsets.only(right: 24),
+                                      child: const Icon(
+                                        Icons.delete_outline,
+                                        color: DisciploColors.background,
+                                      ),
+                                    ),
+                                    onDismissed: (_) => _onDelete(context, t),
+                                    child: _TradeRow(
+                                      trade: t,
+                                      onTap: () => _openForm(context, trade: t),
+                                    ),
+                                  );
+                                },
                               ),
-                              onDismissed: (_) => _onDelete(context, t),
-                              child: _TradeRow(
-                                trade: t,
-                                onTap: () => _openForm(context, trade: t),
-                              ),
-                            );
-                          },
-                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => _openForm(context),
+                  icon: const Icon(Icons.add, size: 20),
+                  label: const Text('Сделка'),
                 ),
-              ],
-            );
-          },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -126,32 +141,37 @@ class _Filters extends StatelessWidget {
 
   static const _all = '';
 
+  Widget _flag(String label, bool on, VoidCallback onTap) => TextToggle<bool>(
+    options: [(true, label)],
+    selected: on,
+    minHeight: 38,
+    onChanged: (_) => onTap(),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 56,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        children: [
-          FilterChip(
-            label: Text(ctl.period == Period.all ? 'Период' : ctl.period.label),
-            selected: ctl.period != Period.all,
-            onSelected: (_) async {
-              final v = await pickOption<Period>(
-                context,
-                title: 'Период',
-                selected: ctl.period,
-                options: [for (final p in Period.values) (p, p.label)],
-              );
-              if (v != null) ctl.setPeriod(v);
-            },
-          ),
-          const SizedBox(width: 8),
-          FilterChip(
-            label: Text(ctl.symbol ?? 'Инструмент'),
-            selected: ctl.symbol != null,
-            onSelected: (_) async {
+    final c = context.dc;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(15, 0, 15, 4),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextToggle<Period>(
+              options: const [
+                (Period.week, 'Неделя'),
+                (Period.month, 'Месяц'),
+                (Period.all, 'Всё'),
+              ],
+              selected: ctl.period,
+              minHeight: 38,
+              onChanged: ctl.setPeriod,
+            ),
+            _flag('Нарушения', ctl.onlyViolations, () {
+              ctl.setOnlyViolations(!ctl.onlyViolations);
+            }),
+            _flag(ctl.symbol ?? 'Инструмент', ctl.symbol != null, () async {
               final v = await pickOption<String>(
                 context,
                 title: 'Инструмент',
@@ -159,34 +179,38 @@ class _Filters extends StatelessWidget {
                 options: [(_all, 'Все'), for (final s in ctl.symbols) (s, s)],
               );
               if (v != null) ctl.setSymbol(v == _all ? null : v);
-            },
-          ),
-          const SizedBox(width: 8),
-          FilterChip(
-            label: Text(ctl.result?.label ?? 'Результат'),
-            selected: ctl.result != null,
-            onSelected: (_) async {
-              final v = await pickOption<String>(
-                context,
-                title: 'Результат',
-                selected: ctl.result?.name ?? _all,
-                options: [
-                  (_all, 'Все'),
-                  for (final r in TradeResult.values) (r.name, r.label),
-                ],
-              );
-              if (v != null) {
-                ctl.setResult(v == _all ? null : TradeResult.parse(v));
-              }
-            },
-          ),
-          const SizedBox(width: 8),
-          FilterChip(
-            label: const Text('Нарушения'),
-            selected: ctl.onlyViolations,
-            onSelected: ctl.setOnlyViolations,
-          ),
-        ],
+            }),
+            _flag(
+              ctl.result?.label ?? 'Результат',
+              ctl.result != null,
+              () async {
+                final v = await pickOption<String>(
+                  context,
+                  title: 'Результат',
+                  selected: ctl.result?.name ?? _all,
+                  options: [
+                    (_all, 'Все'),
+                    for (final r in TradeResult.values) (r.name, r.label),
+                  ],
+                );
+                if (v != null) {
+                  ctl.setResult(v == _all ? null : TradeResult.parse(v));
+                }
+              },
+            ),
+            if (ctl.period != Period.all ||
+                ctl.symbol != null ||
+                ctl.result != null ||
+                ctl.onlyViolations)
+              IconButton(
+                tooltip: 'Сбросить фильтры',
+                iconSize: 18,
+                color: c.textSecondary,
+                icon: const Icon(Icons.close),
+                onPressed: ctl.resetFilters,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -204,7 +228,6 @@ class _TradeRow extends StatelessWidget {
     final c = context.dc;
     final t = trade;
     final l = toLocalUtc5(t.openedAt);
-    final sideColor = t.direction == Direction.buy ? c.buy : c.sell;
     final secondary = TextStyle(
       fontSize: 12,
       height: 16 / 12,
@@ -213,84 +236,75 @@ class _TradeRow extends StatelessWidget {
     final rrColor = t.rr > 0
         ? c.allowed
         : (t.rr < 0 ? c.forbidden : c.textSecondary);
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: c.line)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 52,
-              child: Text(
-                '${_two(l.day)}.${_two(l.month)}\n${_two(l.hour)}:${_two(l.minute)}',
-                style: DisciploText.number(size: 12, color: c.textSecondary),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: t.symbol,
-                          style: DisciploText.number(
-                            size: 16,
-                            weight: FontWeight.w500,
+    return Material(
+      color: DisciploColors.background,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: c.line)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: t.symbol,
+                            style: DisciploText.number(
+                              size: 15,
+                              weight: FontWeight.w500,
+                            ),
                           ),
-                        ),
-                        TextSpan(
-                          text: '  ${t.direction.label}',
-                          style: TextStyle(
-                            color: sideColor,
-                            fontWeight: FontWeight.w500,
+                          TextSpan(text: ' ${t.direction.label}'),
+                          TextSpan(
+                            text: ' · ${t.zone.label}',
+                            style: TextStyle(color: c.textSecondary),
                           ),
-                        ),
-                        TextSpan(text: '  ${t.zone.label}', style: secondary),
-                      ],
+                        ],
+                      ),
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${_two(l.day)}.${_two(l.month)} '
+                      '${_two(l.hour)}:${_two(l.minute)} · ${t.session.label}',
+                      style: secondary,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    fmtRr(t.rr),
+                    style: DisciploText.number(size: 15, color: rrColor),
                   ),
-                  const SizedBox(height: 2),
                   Text.rich(
                     TextSpan(
                       style: secondary,
                       children: [
-                        TextSpan(text: t.session.label),
-                        const TextSpan(text: '  ·  '),
-                        t.planFollowed
-                            ? const TextSpan(text: 'по плану')
-                            : TextSpan(
-                                text: 'нарушено: ${t.violations.length}',
-                                style: TextStyle(color: c.forbidden),
-                              ),
+                        TextSpan(text: t.result.label),
+                        if (!t.planFollowed)
+                          TextSpan(
+                            text: ' · нарушено: ${t.violations.length}',
+                            style: TextStyle(color: c.forbidden),
+                          ),
                       ],
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  t.result.label,
-                  style: const TextStyle(fontWeight: FontWeight.w500),
-                ),
-                Text(
-                  fmtRr(t.rr),
-                  style: DisciploText.number(size: 14, color: rrColor),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -332,7 +346,7 @@ class _Message extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            FilledButton(onPressed: onAction, child: Text(action)),
+            OutlinedButton(onPressed: onAction, child: Text(action)),
           ],
         ),
       ),
@@ -359,7 +373,7 @@ class _Skeleton extends StatelessWidget {
         for (var k = 0; k < 6; k++)
           Container(
             height: 64,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: c.line)),
             ),

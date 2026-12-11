@@ -342,7 +342,7 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
         ),
         body: Narrow(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             children: [
               _Section(
                 'Дата и время входа (UTC+5)',
@@ -367,20 +367,20 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
               ),
               _Section(
                 'Направление',
-                child: SegmentedButton<Direction>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: Direction.buy,
-                      label: Text('Buy', style: TextStyle(color: c.buy)),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Transform.translate(
+                    offset: const Offset(-5, 0),
+                    child: TextToggle<Direction>(
+                      options: const [
+                        (Direction.buy, 'Buy'),
+                        (Direction.sell, 'Sell'),
+                      ],
+                      selected: _direction,
+                      onChanged: (v) => _touch(() => _direction = v),
+                      fontSize: 15,
                     ),
-                    ButtonSegment(
-                      value: Direction.sell,
-                      label: Text('Sell', style: TextStyle(color: c.sell)),
-                    ),
-                  ],
-                  selected: {_direction},
-                  onSelectionChanged: (s) => _touch(() => _direction = s.first),
+                  ),
                 ),
               ),
               _Section(
@@ -446,7 +446,7 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\-−]')),
                   ],
-                  style: DisciploText.number(size: 18),
+                  style: DisciploText.number(size: 16),
                   decoration: InputDecoration(
                     hintText: '-1.0',
                     errorText:
@@ -610,28 +610,19 @@ class _TapField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.dc;
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
+    return LineRow(
       onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 56),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: c.surface1,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: c.line),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                text,
-                style: mono ? DisciploText.number(size: 18) : null,
-              ),
+      minHeight: 48,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: mono ? DisciploText.number(size: 16) : null,
             ),
-            Icon(icon, color: c.textSecondary),
-          ],
-        ),
+          ),
+          Icon(icon, color: c.textSecondary, size: 20),
+        ],
       ),
     );
   }
@@ -649,7 +640,7 @@ class _NumInput extends StatelessWidget {
     onChanged: (_) => onChanged(),
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\s]'))],
-    style: DisciploText.number(size: 18),
+    style: DisciploText.number(size: 16),
   );
 }
 
@@ -659,14 +650,17 @@ class _YesNo extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => SegmentedButton<bool>(
-    showSelectedIcon: false,
-    segments: const [
-      ButtonSegment(value: true, label: Text('Да')),
-      ButtonSegment(value: false, label: Text('Нет')),
-    ],
-    selected: {value},
-    onSelectionChanged: (s) => onChanged(s.first),
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: Transform.translate(
+      offset: const Offset(-5, 0),
+      child: TextToggle<bool>(
+        options: const [(true, 'Да'), (false, 'Нет')],
+        selected: value,
+        onChanged: onChanged,
+        fontSize: 15,
+      ),
+    ),
   );
 }
 
@@ -687,15 +681,14 @@ class _ScreenBox extends StatelessWidget {
     final c = context.dc;
     if (name == null) {
       return InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(DisciploColors.radius),
         onTap: onPick,
         child: AspectRatio(
           aspectRatio: 16 / 9,
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: c.line),
-              color: c.surface1,
+              borderRadius: BorderRadius.circular(DisciploColors.radius),
+              border: Border.all(color: c.surface2),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -716,7 +709,7 @@ class _ScreenBox extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(DisciploColors.radius),
           child: AspectRatio(
             aspectRatio: 16 / 9,
             child: ScreenshotView(path: deps.screens.pathFor(name!)),

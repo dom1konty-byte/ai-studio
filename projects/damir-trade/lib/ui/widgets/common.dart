@@ -17,7 +17,7 @@ class Narrow extends StatelessWidget {
   );
 }
 
-/// Заголовок группы: 14/20 w600, обычный регистр, справа необязательный trailing.
+/// Заголовок группы: маленький серый текст, справа счётчик моно.
 class GroupHeader extends StatelessWidget {
   const GroupHeader(this.title, {super.key, this.trailing});
   final String title;
@@ -26,27 +26,20 @@ class GroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.dc;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: c.line)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 2),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontSize: 14,
-                height: 20 / 14,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(fontSize: 12, color: c.textSecondary),
             ),
           ),
           if (trailing != null)
             Text(
               trailing!,
-              style: DisciploText.number(size: 14, color: c.textSecondary),
+              style: DisciploText.number(size: 12, color: c.textSecondary),
             ),
         ],
       ),
@@ -54,7 +47,7 @@ class GroupHeader extends StatelessWidget {
   }
 }
 
-/// Блок с левой цветной полосой 4dp (ошибка / предупреждение).
+/// Сообщение без рамки: значок и текст цветом (ошибка / предупреждение).
 class StripeBlock extends StatelessWidget {
   const StripeBlock({
     super.key,
@@ -68,24 +61,125 @@ class StripeBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
-        border: Border(left: BorderSide(color: color, width: 4)),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, color: color, size: 20),
-            const SizedBox(width: 8),
-          ],
-          Expanded(child: child),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (icon != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, color: color, size: 18),
+          ),
+          const SizedBox(width: 8),
         ],
-      ),
+        Expanded(
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: color, fontSize: 13, height: 1.4),
+            child: child,
+          ),
+        ),
+      ],
     );
+  }
+}
+
+/// Переключатель текстом: выбранный подчёркнут (% / $, Buy / Sell, цена / пункты).
+class TextToggle<T> extends StatelessWidget {
+  const TextToggle({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+    this.fontSize = 13,
+    this.selectedColor,
+    this.minHeight = 44,
+  });
+  final List<(T, String)> options;
+  final T selected;
+  final ValueChanged<T> onChanged;
+  final double fontSize;
+  final Color? selectedColor;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.dc;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final o in options)
+          Semantics(
+            button: true,
+            selected: o.$1 == selected,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(DisciploColors.radius),
+              onTap: () => onChanged(o.$1),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minHeight, minWidth: 32),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Container(
+                      padding: const EdgeInsets.only(bottom: 1),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            width: 2,
+                            color: o.$1 == selected
+                                ? c.accent
+                                : Colors.transparent,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        o.$2,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          color: o.$1 == selected
+                              ? (selectedColor ?? DisciploColors.text)
+                              : c.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Строка на тонкой линии: подпись слева, значение справа.
+class LineRow extends StatelessWidget {
+  const LineRow({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.minHeight = 48,
+    this.line = true,
+    this.padding = EdgeInsets.zero,
+  });
+  final Widget child;
+  final VoidCallback? onTap;
+  final double minHeight;
+  final bool line;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.dc;
+    final body = Container(
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: padding,
+      decoration: BoxDecoration(
+        border: line ? Border(bottom: BorderSide(color: c.line)) : null,
+      ),
+      child: child,
+    );
+    if (onTap == null) return body;
+    return InkWell(onTap: onTap, child: body);
   }
 }
 

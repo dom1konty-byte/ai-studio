@@ -20,44 +20,40 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Настройки')),
       body: Narrow(
         child: ListView(
-          children: [
-            ListTile(
-              minTileHeight: 56,
-              leading: const Icon(Icons.show_chart),
-              title: const Text('Инструменты'),
-              subtitle: const Text('Размер контракта, пункта, лота'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _push(context, InstrumentsScreen(deps: deps)),
-            ),
-            const Divider(),
-            ListTile(
-              minTileHeight: 56,
-              leading: const Icon(Icons.checklist),
-              title: const Text('Редактор чек-листа'),
-              subtitle: const Text('Пункты, порядок, группы'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _push(context, ChecklistEditorScreen(deps: deps)),
-            ),
-            const Divider(),
-            ListTile(
-              minTileHeight: 56,
-              leading: const Icon(Icons.schedule),
-              title: const Text('Границы сессий'),
-              subtitle: const Text('Азия, Лондон, Нью-Йорк'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _push(context, SessionsScreen(deps: deps)),
-            ),
-            const Divider(),
-            ListTile(
-              minTileHeight: 56,
-              leading: const Icon(Icons.ios_share),
-              title: const Text('Экспорт CSV'),
-              subtitle: const Text('Копия данных дневника'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _push(context, ExportScreen(deps: deps)),
-            ),
-            const Divider(),
-          ],
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          children: ListTile.divideTiles(
+            context: context,
+            tiles: [
+              ListTile(
+                minTileHeight: 56,
+                title: const Text('Инструменты'),
+                subtitle: const Text('Размер контракта, пункта, лота'),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: () => _push(context, InstrumentsScreen(deps: deps)),
+              ),
+              ListTile(
+                minTileHeight: 56,
+                title: const Text('Редактор чек-листа'),
+                subtitle: const Text('Пункты, порядок, группы'),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: () => _push(context, ChecklistEditorScreen(deps: deps)),
+              ),
+              ListTile(
+                minTileHeight: 56,
+                title: const Text('Границы сессий'),
+                subtitle: const Text('Азия, Лондон, Нью-Йорк'),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: () => _push(context, SessionsScreen(deps: deps)),
+              ),
+              ListTile(
+                minTileHeight: 56,
+                title: const Text('Экспорт CSV'),
+                subtitle: const Text('Копия данных дневника'),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: () => _push(context, ExportScreen(deps: deps)),
+              ),
+            ],
+          ).toList(),
         ),
       ),
     );
