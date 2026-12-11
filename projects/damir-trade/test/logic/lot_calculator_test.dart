@@ -261,4 +261,103 @@ void main() {
     expect(risk(1000, 150, RiskMode.percent).hasError, isTrue);
     expect(risk(1000, 999, RiskMode.amount).hasError, isFalse);
   });
+
+  group('суммы в \$', () {
+    LotResult xau({double? tp2, double balance = 10000}) => calculateLot(
+      LotInput(
+        instrument: p('XAUUSD'),
+        isBuy: true,
+        balance: balance,
+        riskValue: 1,
+        entry: 2650,
+        slPrice: 2645,
+        tp2: tp2,
+      ),
+    );
+
+    test('XAUUSD без TP2', () {
+      final r = xau();
+      expect(r.lossAtSl, closeTo(100, 1e-9));
+      expect(r.profitAtTp1Full, closeTo(500, 1e-9));
+      expect(r.profitAtTp2Full, isNull);
+      expect(r.planHalfLot, closeTo(0.10, 1e-12));
+      expect(r.planTp1Half, closeTo(250, 1e-9));
+      expect(r.planTotalBe, closeTo(250, 1e-9));
+      expect(r.planTotalTp2, isNull);
+      expect(r.canSplit, isTrue);
+    });
+
+    test('XAUUSD с TP2 2690', () {
+      final r = xau(tp2: 2690);
+      expect(r.profitAtTp2Full, closeTo(800, 1e-9));
+      expect(r.planTotalTp2, closeTo(650, 1e-9));
+    });
+
+    test('TP2 с неправильной стороны игнорируется', () {
+      final r = xau(tp2: 2600);
+      expect(r.profitAtTp2Full, isNull);
+      expect(r.planTotalTp2, isNull);
+    });
+
+    test('лот 0.01: 50% закрыть нельзя', () {
+      final r = xau(balance: 500, tp2: 2690);
+      expect(r.lot, closeTo(0.01, 1e-12));
+      expect(r.lossAtSl, closeTo(5, 1e-9));
+      expect(r.profitAtTp1Full, closeTo(25, 1e-9));
+      expect(r.profitAtTp2Full, closeTo(40, 1e-9));
+      expect(r.canSplit, isFalse);
+      expect(r.planTp1Half, isNull);
+      expect(r.planTotalBe, isNull);
+      expect(r.planTotalTp2, isNull);
+    });
+
+    test('GER40 с курсом 1.08', () {
+      final r = calculateLot(
+        LotInput(
+          instrument: p('GER40'),
+          isBuy: false,
+          balance: 10000,
+          riskValue: 1,
+          entry: 19000,
+          slPrice: 19040,
+          rate: 1.08,
+          tp2: 18900,
+        ),
+      );
+      expect(r.lot, closeTo(2.31, 1e-12));
+      expect(r.lossAtSl, closeTo(99.79, 1e-9));
+      expect(r.profitAtTp1Full, closeTo(498.96, 1e-9));
+      expect(r.profitAtTp2Full, closeTo(2.31 * 100 * 1.08, 1e-2));
+      expect(r.planHalfLot, closeTo(1.15, 1e-12));
+      expect(r.planTp1Half, closeTo(248.40, 1e-9));
+      // 1.15 на TP1 + 1.16 на TP2 (100 пунктов цены).
+      expect(r.planTotalTp2, closeTo(248.40 + 1.16 * 100 * 1.08, 1e-2));
+    });
+
+    test('USDJPY (курс = вход)', () {
+      final r = calculateLot(
+        LotInput(
+          instrument: p('USDJPY'),
+          isBuy: false,
+          balance: 10000,
+          riskValue: 1,
+          entry: 151.2,
+          slPrice: 151.7,
+          rate: 151.2,
+        ),
+      );
+      expect(r.lossAtSl, closeTo(99.21, 1e-9));
+      expect(r.profitAtTp1Full, closeTo(496.03, 1e-9));
+      expect(r.planHalfLot, closeTo(0.15, 1e-12));
+      expect(r.planTp1Half, closeTo(248.02, 1e-9));
+      expect(r.planTotalBe, closeTo(248.02, 1e-9));
+    });
+
+    test('лот меньше минимального — сумм нет', () {
+      final r = xau(balance: 100);
+      expect(r.lot, 0);
+      expect(r.lossAtSl, isNull);
+      expect(r.canSplit, isFalse);
+    });
+  });
 }

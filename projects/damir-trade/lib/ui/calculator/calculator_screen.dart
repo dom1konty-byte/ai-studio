@@ -505,6 +505,7 @@ class _Result extends StatelessWidget {
             child: const Text('На TP1 закрыть 50% и стоп в БУ'),
           ),
         ],
+        if (r.lot > 0) _MoneyBlock(res: r, lotStep: ins.lotStep),
         const SizedBox(height: 16),
         Row(
           children: [
@@ -525,6 +526,108 @@ class _Result extends StatelessWidget {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+String _usd(double v, {bool sign = true}) {
+  final t = v.abs().toStringAsFixed(2);
+  if (!sign) return '$t \$';
+  return '${v < 0 ? '\u2212' : '+'}$t \$';
+}
+
+/// Сколько $ получу и сколько потеряю.
+class _MoneyBlock extends StatelessWidget {
+  const _MoneyBlock({required this.res, required this.lotStep});
+  final LotResult res;
+  final double lotStep;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.dc;
+    final r = res;
+    final lotDec = decimalsOf(lotStep);
+
+    Widget line(String k, String v, Color color, {Key? key}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(k, style: TextStyle(color: c.textSecondary)),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              v,
+              key: key,
+              textAlign: TextAlign.end,
+              style: DisciploText.number(size: 16, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final loss = r.lossAtSl;
+    final tp1 = r.profitAtTp1Full;
+    final tp2 = r.profitAtTp2Full;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        Divider(color: c.line),
+        const SizedBox(height: 8),
+        if (loss != null)
+          line('Стоп (SL)', _usd(-loss), c.forbidden, key: const Key('usd_sl')),
+        if (tp1 != null)
+          line(
+            'TP1 весь лот',
+            _usd(tp1),
+            c.allowed,
+            key: const Key('usd_tp1_full'),
+          ),
+        if (tp2 != null)
+          line(
+            'TP2 весь лот',
+            _usd(tp2),
+            c.allowed,
+            key: const Key('usd_tp2_full'),
+          ),
+        const SizedBox(height: 12),
+        const Caption('По плану (50% на TP1 + БУ)'),
+        const SizedBox(height: 4),
+        if (!r.canSplit)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              'Лот ${r.lot.toStringAsFixed(lotDec)} \u2014 50% закрыть нельзя',
+              key: const Key('usd_no_split'),
+              style: TextStyle(color: c.accent),
+            ),
+          )
+        else ...[
+          line(
+            '50% на TP1',
+            '${_usd(r.planTp1Half!)} (${r.planHalfLot.toStringAsFixed(lotDec)} лот)',
+            c.allowed,
+            key: const Key('usd_plan_half'),
+          ),
+          line(
+            'Остаток в БУ: итог',
+            _usd(r.planTotalBe!),
+            c.allowed,
+            key: const Key('usd_plan_be'),
+          ),
+          if (r.planTotalTp2 != null)
+            line(
+              'Остаток до TP2: итог',
+              _usd(r.planTotalTp2!),
+              c.allowed,
+              key: const Key('usd_plan_tp2'),
+            ),
+        ],
       ],
     );
   }

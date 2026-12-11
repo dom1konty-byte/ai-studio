@@ -43,6 +43,42 @@ void main() {
     );
   }
 
+  testWidgets('калькулятор: суммы в \$ видны, без переполнения (360, x1.5)', (
+    tester,
+  ) async {
+    phoneSize(tester, h: 3200);
+    final deps = (await tester.runAsync(makeDeps))!;
+    await pumpApp(tester, CalculatorScreen(deps: deps), textScale: 1.5);
+    await tester.pumpAndSettle();
+    await enter(tester, r'Баланс, $', '10000');
+    await enter(tester, 'Цена входа', '2650');
+    await enter(tester, 'Stop Loss', '2645');
+    await enter(tester, 'TP2 по структуре (необязательно)', '2690');
+
+    String t(String k) => tester.widget<Text>(find.byKey(Key(k))).data!;
+    expect(t('usd_sl'), '\u2212100.00 \$');
+    expect(t('usd_tp1_full'), '+500.00 \$');
+    expect(t('usd_tp2_full'), '+800.00 \$');
+    expect(t('usd_plan_half'), '+250.00 \$ (0.10 лот)');
+    expect(t('usd_plan_be'), '+250.00 \$');
+    expect(t('usd_plan_tp2'), '+650.00 \$');
+    expect(find.text('По плану (50% на TP1 + БУ)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('калькулятор: лот 0.01 — 50% закрыть нельзя', (tester) async {
+    phoneSize(tester, h: 3200);
+    final deps = (await tester.runAsync(makeDeps))!;
+    await pumpApp(tester, CalculatorScreen(deps: deps), textScale: 1.5);
+    await tester.pumpAndSettle();
+    await enter(tester, r'Баланс, $', '500');
+    await enter(tester, 'Цена входа', '2650');
+    await enter(tester, 'Stop Loss', '2645');
+    expect(find.text('Лот 0.01 \u2014 50% закрыть нельзя'), findsOneWidget);
+    expect(find.byKey(const Key('usd_plan_half')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('калькулятор: SL выше входа для Buy — ошибка у поля, лота нет', (
     tester,
   ) async {

@@ -260,6 +260,7 @@ class CalculatorController extends ChangeNotifier {
         slPrice: parseNum(sl),
         stopPoints: parseNum(points),
         rate: needsRate ? parseNum(rate) : null,
+        tp2: tp2Value,
       ),
     );
   }

@@ -18,6 +18,7 @@ class LotInput {
     this.slPrice,
     this.stopPoints,
     this.rate,
+    this.tp2,
   });
 
   final Instrument instrument;
@@ -34,6 +35,9 @@ class LotInput {
 
   /// Курс к USD (для [RateMode.multiply] / [RateMode.divide]).
   final double? rate;
+
+  /// Цена TP2 (необязательно).
+  final double? tp2;
 }
 
 class LotResult {
@@ -48,7 +52,14 @@ class LotResult {
       lossPerLotUsd = 0,
       pointValueUsd = 0,
       warning = null,
-      riskWarning = null;
+      riskWarning = null,
+      lossAtSl = null,
+      profitAtTp1Full = null,
+      profitAtTp2Full = null,
+      planHalfLot = 0,
+      planTp1Half = null,
+      planTotalBe = null,
+      planTotalTp2 = null;
 
   const LotResult({
     required this.lot,
@@ -62,6 +73,13 @@ class LotResult {
     required this.pointValueUsd,
     this.warning,
     this.riskWarning,
+    this.lossAtSl,
+    this.profitAtTp1Full,
+    this.profitAtTp2Full,
+    this.planHalfLot = 0,
+    this.planTp1Half,
+    this.planTotalBe,
+    this.planTotalTp2,
   }) : error = null;
 
   final String? error;
@@ -82,6 +100,30 @@ class LotResult {
 
   /// Стоимость 1 пункта на 1 лот в USD (для сверки с брокером).
   final double pointValueUsd;
+
+  /// Убыток на SL от округлённого лота, $ (null — лота нет).
+  final double? lossAtSl;
+
+  /// Прибыль, если весь лот закрыт на TP1 (5 x риск), $.
+  final double? profitAtTp1Full;
+
+  /// Прибыль, если весь лот закрыт на TP2, $ (null — TP2 нет/не с той стороны).
+  final double? profitAtTp2Full;
+
+  /// Половина лота (округлена вниз до шага); 0 — закрыть 50% нельзя.
+  final double planHalfLot;
+
+  /// 50% лота на TP1, $ (null — половину выделить нельзя).
+  final double? planTp1Half;
+
+  /// Итог плана: 50% на TP1, остаток в БУ, $.
+  final double? planTotalBe;
+
+  /// Итог плана: 50% на TP1, остаток на TP2, $.
+  final double? planTotalTp2;
+
+  /// Можно ли закрыть часть лота на TP1.
+  bool get canSplit => planHalfLot > 0;
 
   bool get hasError => error != null;
 }
@@ -201,7 +243,40 @@ LotResult calculateLot(LotInput i) {
         'При ${ins.minLot} риск = ${_fmt(atMin)}\$$pct';
   }
 
+  // Деньги от округлённого лота (та же стоимость пункта, с курсом).
+  final perUnit = ins.contractSize * toUsd;
+  double? lossAt, tp1Full, tp2Full, half1, totalBe, totalTp2;
+  var halfLot = 0.0;
+  if (finalLot > 0) {
+    lossAt = roundTo(finalLot * lossPerLotUsd, 2);
+    tp1Full = roundTo(finalLot * 5 * lossPerLotUsd, 2);
+    final t2 = i.tp2;
+    final tp2Dist =
+        (t2 != null && t2 > 0 && (i.isBuy ? t2 > i.entry : t2 < i.entry))
+        ? (t2 - i.entry).abs()
+        : null;
+    if (tp2Dist != null) tp2Full = roundTo(finalLot * tp2Dist * perUnit, 2);
+    final hs = (finalLot / 2 / ins.lotStep + 1e-9).floor();
+    halfLot = roundTo(hs * ins.lotStep, decimalsOf(ins.lotStep));
+    if (halfLot > 0) {
+      final h = halfLot * 5 * lossPerLotUsd;
+      half1 = roundTo(h, 2);
+      totalBe = half1;
+      if (tp2Dist != null) {
+        final rest = roundTo(finalLot - halfLot, decimalsOf(ins.lotStep));
+        totalTp2 = roundTo(h + rest * tp2Dist * perUnit, 2);
+      }
+    }
+  }
+
   return LotResult(
+    lossAtSl: lossAt,
+    profitAtTp1Full: tp1Full,
+    profitAtTp2Full: tp2Full,
+    planHalfLot: halfLot,
+    planTp1Half: half1,
+    planTotalBe: totalBe,
+    planTotalTp2: totalTp2,
     lot: finalLot,
     actualRiskUsd: roundTo(actual, 2),
     riskUsd: riskUsd,
