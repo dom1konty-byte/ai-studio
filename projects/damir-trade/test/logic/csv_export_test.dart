@@ -4,6 +4,7 @@ import 'package:damir_trade/logic/trade.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  csvInjectionTests();
   test('escape', () {
     expect(csvEscape('abc'), 'abc');
     expect(csvEscape('a,b'), '"a,b"');
@@ -43,5 +44,36 @@ void main() {
 
   test('пустой список — только шапка', () {
     expect(buildTradesCsv([]).split('\r\n').length, 2);
+  });
+}
+
+void csvInjectionTests() {
+  group('CSV-инъекции', () {
+    test('csvSafeText ставит апостроф', () {
+      for (final s in ['=1+1', '+1', '-1', '@SUM(A1)', '\tx', '\rx']) {
+        expect(csvSafeText(s), "'$s");
+      }
+      expect(csvSafeText('обычный'), 'обычный');
+      expect(csvSafeText(''), '');
+    });
+
+    test('в CSV текст защищён, числа нет', () {
+      final csv = buildTradesCsv([
+        Trade(
+          openedAt: DateTime.utc(2026, 3, 10, 20, 30),
+          symbol: 'XAUUSD',
+          direction: Direction.buy,
+          zone: Zone.ob,
+          rr: -1,
+          result: TradeResult.sl,
+          lot: 0.2,
+          riskUsd: 100,
+          note: '=HYPERLINK("http://x")',
+        ),
+      ]);
+      expect(csv, contains("\"'=HYPERLINK"));
+      expect(csv, contains(',-1.0,'));
+      expect(csv, isNot(contains("'-1.0")));
+    });
   });
 }

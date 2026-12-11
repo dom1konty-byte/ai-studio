@@ -233,6 +233,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                 : 'Курс USD→${ins.quoteCurrency}',
             controller: _rate,
             onChanged: ctl.setRate,
+            onBlur: ctl.commitRate,
             error:
                 errFor(CalcField.rate) ??
                 (res == null &&
@@ -240,7 +241,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                         !(parseNum(ctl.rate) != null && parseNum(ctl.rate)! > 0)
                     ? 'Курс должен быть больше 0'
                     : null),
-            helper: ctl.rateFromEntry
+            helper: ctl.rateFromMemory
+                ? 'Последний курс — проверь'
+                : ctl.rateFromEntry
                 ? 'Берётся из цены входа, можно править. Вручную, без интернета'
                 : 'Вручную, без интернета',
           ),
@@ -260,24 +263,32 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
           ctl: ctl,
           onJournal: res == null || res.hasError || res.lot <= 0
               ? null
-              : () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => TradeFormScreen(
-                      deps: widget.deps,
-                      prefill: TradePrefill(
-                        symbol: ins.symbol,
-                        isBuy: ctl.isBuy,
-                        lot: res.lot,
-                        riskUsd: res.actualRiskUsd,
+              : () {
+                  ctl.commitRate();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TradeFormScreen(
+                        deps: widget.deps,
+                        prefill: TradePrefill(
+                          symbol: ins.symbol,
+                          isBuy: ctl.isBuy,
+                          lot: res.lot,
+                          riskUsd: res.actualRiskUsd,
+                          note: ctl.tp2Rr == null ? null : _tp2Text(ctl, ins),
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
         ),
       ],
     );
   }
 }
+
+String _tp2Text(CalculatorController ctl, Instrument ins) =>
+    'TP2 ${ctl.tp2Value!.toStringAsFixed(ins.priceDigits)} '
+    '(RR 1:${ctl.tp2Rr!.toStringAsFixed(1)})';
 
 class _Label extends StatelessWidget {
   const _Label(this.text);
@@ -294,7 +305,9 @@ class _NumField extends StatelessWidget {
     required this.onChanged,
     this.error,
     this.helper,
+    this.onBlur,
   });
+  final VoidCallback? onBlur;
   final String label;
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
@@ -303,7 +316,7 @@ class _NumField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    final field = TextField(
       controller: controller,
       onChanged: onChanged,
       keyboardType: _numKeyboard,
@@ -317,6 +330,13 @@ class _NumField extends StatelessWidget {
         helperText: helper,
         helperMaxLines: 3,
       ),
+    );
+    if (onBlur == null) return field;
+    return Focus(
+      onFocusChange: (f) {
+        if (!f) onBlur!();
+      },
+      child: field,
     );
   }
 }
@@ -384,6 +404,14 @@ class _Result extends StatelessWidget {
       children: [
         const Caption('Лот'),
         Text(lotText, key: const Key('lot_value'), style: lotStyle),
+        if (r.riskWarning != null) ...[
+          const SizedBox(height: 8),
+          StripeBlock(
+            color: c.forbidden,
+            icon: Icons.warning_amber,
+            child: Text(r.riskWarning!),
+          ),
+        ],
         if (r.warning != null) ...[
           const SizedBox(height: 8),
           StripeBlock(
@@ -403,6 +431,8 @@ class _Result extends StatelessWidget {
           '1 п. на 1 лот',
           '${r.pointValueUsd.toStringAsFixed(2)} \$ (сверь с MT5)',
         ),
+        if (ctl.tp2Rr != null)
+          row('TP2', _tp2Text(ctl, ins).substring(4), color: sideColor),
         if (r.warning == null) ...[
           row('TP1', '${r.tp1.toStringAsFixed(d)} (RR 1:5)', color: sideColor),
           const SizedBox(height: 8),

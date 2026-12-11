@@ -18,7 +18,9 @@ class TradePrefill {
     required this.isBuy,
     this.lot,
     this.riskUsd,
+    this.note,
   });
+  final String? note;
   final String symbol;
   final bool isBuy;
   final double? lot;
@@ -98,6 +100,7 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
         _direction = p.isBuy ? Direction.buy : Direction.sell;
         _lot.text = p.lot?.toString() ?? '';
         _risk.text = p.riskUsd?.toStringAsFixed(2) ?? '';
+        _note.text = p.note ?? '';
       } else {
         final v = widget.deps.instruments.visible;
         _symbol = v.isEmpty ? null : v.first.symbol;
@@ -225,10 +228,16 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
 
   double? get _rrValue => parseNum(_rr.text.replaceAll('−', '-'));
 
+  String? get _rrError => rrResultError(_result, _rrValue);
+
   Future<void> _save() async {
     if (_saving) return;
     final rr = _rrValue;
     if (_symbol == null || _zone == null || _result == null || rr == null) {
+      setState(() => _submitted = true);
+      return;
+    }
+    if (rrResultError(_result, rr) != null) {
       setState(() => _submitted = true);
       return;
     }
@@ -262,11 +271,18 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
         createdAt: base?.createdAt,
       );
       await widget.deps.journal.save(t);
-      for (final n in _replacedScreens) {
-        await widget.deps.screens.delete(n);
-      }
+      // Сделка сохранена: дальше любые сбои не должны вернуть на «Повторите»,
+      // иначе повторное сохранение создаст дубль.
       _dirty = false;
+      final old = _replacedScreens.where((n) => n != _screenshot).toList();
+      _replacedScreens.clear();
+      final screens = widget.deps.screens;
       if (mounted) Navigator.of(context).pop();
+      for (final n in old) {
+        try {
+          await screens.delete(n);
+        } catch (_) {}
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -404,8 +420,9 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
                         selected: _result == r,
                         onSelected: (_) => _touch(() {
                           _result = r;
-                          if (r == TradeResult.sl && _rr.text.trim().isEmpty) {
-                            _rr.text = '-1';
+                          final d = defaultRrFor(r);
+                          if (d != null && _rr.text.trim().isEmpty) {
+                            _rr.text = d.toString();
                           }
                         }),
                       ),
@@ -416,7 +433,7 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
                 'RR факт',
                 error: _submitted && _rrValue == null
                     ? 'Введите RR, например 5 или -1'
-                    : null,
+                    : _rrError,
                 child: TextField(
                   controller: _rr,
                   onChanged: (_) => _touch(),
@@ -430,7 +447,10 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
                   style: DisciploText.number(size: 18),
                   decoration: InputDecoration(
                     hintText: '-1.0',
-                    errorText: _submitted && _rrValue == null ? ' ' : null,
+                    errorText:
+                        (_submitted && _rrValue == null) || _rrError != null
+                        ? ' '
+                        : null,
                     errorStyle: const TextStyle(height: 0, fontSize: 0),
                   ),
                 ),

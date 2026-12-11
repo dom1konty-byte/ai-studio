@@ -47,7 +47,8 @@ class LotResult {
       tp1 = 0,
       lossPerLotUsd = 0,
       pointValueUsd = 0,
-      warning = null;
+      warning = null,
+      riskWarning = null;
 
   const LotResult({
     required this.lot,
@@ -60,10 +61,14 @@ class LotResult {
     required this.lossPerLotUsd,
     required this.pointValueUsd,
     this.warning,
+    this.riskWarning,
   }) : error = null;
 
   final String? error;
   final String? warning;
+
+  /// Предупреждение о слишком большом риске (> 5% баланса).
+  final String? riskWarning;
   final double lot;
   final double actualRiskUsd;
   final double riskUsd;
@@ -97,6 +102,9 @@ int decimalsOf(double step) {
   return d;
 }
 
+/// Доля баланса, выше которой показываем предупреждение.
+const double maxSafeRiskFraction = 0.05;
+
 String _fmt(double v, [int d = 2]) => v.toStringAsFixed(d);
 
 LotResult calculateLot(LotInput i) {
@@ -113,6 +121,13 @@ LotResult calculateLot(LotInput i) {
     riskUsd = i.riskValue;
   }
   if (!(riskUsd > 0)) return const LotResult.error('Риск должен быть больше 0');
+  if (i.balance > 0 && riskUsd >= i.balance) {
+    return const LotResult.error('Риск должен быть меньше баланса');
+  }
+  String? riskWarning;
+  if (i.balance > 0 && riskUsd > i.balance * maxSafeRiskFraction) {
+    riskWarning = 'Риск больше 5% — точно?';
+  }
   if (!(i.entry > 0)) return const LotResult.error('Укажи цену входа');
   if (!(ins.contractSize > 0) || !(ins.pointSize > 0) || !(ins.lotStep > 0)) {
     return const LotResult.error('Неверные параметры инструмента');
@@ -197,5 +212,6 @@ LotResult calculateLot(LotInput i) {
     lossPerLotUsd: roundTo(lossPerLotUsd, 6),
     pointValueUsd: roundTo(pointValueUsd, 6),
     warning: warning,
+    riskWarning: riskWarning,
   );
 }

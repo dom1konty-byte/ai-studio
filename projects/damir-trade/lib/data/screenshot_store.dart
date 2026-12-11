@@ -22,6 +22,21 @@ class ScreenshotStore {
     return name;
   }
 
+  /// Удаляет файлы, имён которых нет в [keep]. Возвращает число удалённых.
+  Future<int> deleteUnreferenced(Set<String> keep) async {
+    if (!await dir.exists()) return 0;
+    var n = 0;
+    await for (final e in dir.list(followLinks: false)) {
+      if (e is! File) continue;
+      if (keep.contains(p.basename(e.path))) continue;
+      try {
+        await e.delete();
+        n++;
+      } catch (_) {}
+    }
+    return n;
+  }
+
   Future<void> delete(String? name) async {
     if (name == null || name.isEmpty) return;
     final f = File(pathFor(name));

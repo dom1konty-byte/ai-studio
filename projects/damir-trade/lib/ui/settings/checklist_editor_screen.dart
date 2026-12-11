@@ -11,70 +11,15 @@ class ChecklistEditorScreen extends StatelessWidget {
 
   Future<void> _edit(BuildContext context, ChecklistItem? item) async {
     final ctl = deps.checklist;
-    final text = TextEditingController(text: item?.text ?? '');
-    final group = TextEditingController(text: item?.group ?? '');
-    final res = await showDialog<bool>(
+    final res = await showDialog<(String, String)>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: Text(item == null ? 'Новый пункт' : 'Правка пункта'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: text,
-                  autofocus: true,
-                  maxLines: null,
-                  decoration: const InputDecoration(labelText: 'Текст пункта'),
-                  onChanged: (_) => setS(() {}),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: group,
-                  decoration: const InputDecoration(labelText: 'Группа'),
-                  onChanged: (_) => setS(() {}),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final g in ctl.groups)
-                      ChoiceChip(
-                        label: Text(g),
-                        selected: group.text == g,
-                        onSelected: (_) => setS(() => group.text = g),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Отмена'),
-            ),
-            TextButton(
-              onPressed: text.text.trim().isEmpty
-                  ? null
-                  : () => Navigator.pop(ctx, true),
-              child: const Text('Сохранить'),
-            ),
-          ],
-        ),
-      ),
+      builder: (ctx) => _ItemDialog(item: item, groups: ctl.groups),
     );
-    final t = text.text.trim(), g = group.text.trim();
-    text.dispose();
-    group.dispose();
-    if (res != true) return;
+    if (res == null) return;
     if (item == null) {
-      await ctl.add(t, g);
+      await ctl.add(res.$1, res.$2);
     } else {
-      await ctl.edit(item, text: t, group: g);
+      await ctl.edit(item, text: res.$1, group: res.$2);
     }
   }
 
@@ -187,6 +132,84 @@ class ChecklistEditorScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Диалог правки пункта: контроллеры живут и умирают вместе с диалогом.
+class _ItemDialog extends StatefulWidget {
+  const _ItemDialog({required this.item, required this.groups});
+  final ChecklistItem? item;
+  final Iterable<String> groups;
+
+  @override
+  State<_ItemDialog> createState() => _ItemDialogState();
+}
+
+class _ItemDialogState extends State<_ItemDialog> {
+  late final _text = TextEditingController(text: widget.item?.text ?? '');
+  late final _group = TextEditingController(text: widget.item?.group ?? '');
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _group.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.item == null ? 'Новый пункт' : 'Правка пункта'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _text,
+              autofocus: true,
+              maxLines: null,
+              decoration: const InputDecoration(labelText: 'Текст пункта'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _group,
+              decoration: const InputDecoration(labelText: 'Группа'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final g in widget.groups)
+                  ChoiceChip(
+                    label: Text(g),
+                    selected: _group.text == g,
+                    onSelected: (_) => setState(() => _group.text = g),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Отмена'),
+        ),
+        TextButton(
+          onPressed: _text.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, (
+                  _text.text.trim(),
+                  _group.text.trim(),
+                )),
+          child: const Text('Сохранить'),
+        ),
+      ],
     );
   }
 }

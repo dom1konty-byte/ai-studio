@@ -23,4 +23,7 @@ Future<void> main() async {
   );
   await deps.loadAll();
   runApp(DisciploApp(deps: deps));
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    deps.cleanOrphanScreens();
+  });
 }

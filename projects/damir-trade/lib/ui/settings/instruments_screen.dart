@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -122,6 +123,10 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
     return (v == null || v <= 0) ? 'Введите число больше 0' : null;
   }
 
+  String? get _minLotError =>
+      _pos(_minLot) ??
+      minLotError(parseNum(_minLot.text), parseNum(_step.text));
+
   String? get _digitsError {
     final v = int.tryParse(_digits.text.trim());
     return (v == null || v < 0 || v > 8) ? 'Целое число от 0 до 8' : null;
@@ -135,7 +140,7 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
     if (_symbol.text.trim().isEmpty ||
         _pos(_contract) != null ||
         _pos(_point) != null ||
-        _pos(_minLot) != null ||
+        _minLotError != null ||
         _pos(_step) != null ||
         _digitsError != null ||
         _currency.text.trim().isEmpty) {
@@ -176,6 +181,7 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
     String? helper,
     bool text = false,
     bool enabled = true,
+    bool digitsOnly = false,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -185,6 +191,13 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
         keyboardType: text
             ? TextInputType.text
             : const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: text
+            ? null
+            : [
+                FilteringTextInputFormatter.allow(
+                  RegExp(digitsOnly ? r'[0-9]' : r'[0-9.,\s]'),
+                ),
+              ],
         textCapitalization: text
             ? TextCapitalization.characters
             : TextCapitalization.none,
@@ -260,9 +273,14 @@ class _InstrumentFormScreenState extends State<InstrumentFormScreen> {
                 'USD: котировка в долларах. XXXUSD: курс как EURUSD (умножить). USDXXX: курс как USDJPY (разделить).',
               ),
             ),
-            _field('Минимальный лот', _minLot, error: _pos(_minLot)),
+            _field('Минимальный лот', _minLot, error: _minLotError),
             _field('Шаг лота', _step, error: _pos(_step)),
-            _field('Знаков в цене', _digits, error: _digitsError),
+            _field(
+              'Знаков в цене',
+              _digits,
+              error: _digitsError,
+              digitsOnly: true,
+            ),
             if (i != null) ...[
               const SizedBox(height: 8),
               OutlinedButton(

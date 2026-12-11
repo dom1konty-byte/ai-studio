@@ -9,14 +9,26 @@ import 'instruments_controller.dart';
 double? parseNum(String s) {
   final t = s.replaceAll(RegExp(r'\s'), '').replaceAll(',', '.');
   if (t.isEmpty) return null;
-  return double.tryParse(t);
+  final v = double.tryParse(t);
+  return (v == null || !v.isFinite) ? null : v;
 }
 
 String fmtNum(double v, int digits) => v.toStringAsFixed(digits);
 
-/// Подпись «1 п. = 0.0001».
-String pointLabel(Instrument i) =>
-    '1 п. = ${fmtNum(i.pointSize, decimalsOf(i.pointSize))}';
+/// Подпись пункта: FX — пип, золото — как в MT5.
+String pointLabel(Instrument i) {
+  final v = fmtNum(i.pointSize, decimalsOf(i.pointSize));
+  final isJpy =
+      i.quoteCurrency == 'JPY' || i.symbol.toUpperCase().endsWith('JPY');
+  if (isJpy && (i.pointSize - 0.01).abs() < 1e-12) {
+    return '1 п. = 1 пип (0.01)';
+  }
+  if ((i.pointSize - 0.0001).abs() < 1e-12) return '1 п. = 1 пип (0.0001)';
+  if (i.symbol.toUpperCase().startsWith('XAU')) {
+    return '1 п. = $v (как MT5)';
+  }
+  return '1 п. = $v';
+}
 
 enum CalcField { balance, risk, entry, stop, rate, general }
 
@@ -50,6 +62,9 @@ class CalculatorController extends ChangeNotifier {
   bool rateManual = false;
   String tp2 = '';
 
+  /// Курс подставлен из памяти (не вводился в этой сессии).
+  bool rateFromMemory = false;
+
   @override
   void dispose() {
     _instruments.removeListener(_onInstruments);
@@ -81,13 +96,16 @@ class CalculatorController extends ChangeNotifier {
     final i = instrument;
     if (i == null || i.rateMode == RateMode.none) {
       rate = '';
+      rateFromMemory = false;
       return;
     }
     if (rateManual) return;
     if (i.rateMode == RateMode.divide) {
       rate = entry;
+      rateFromMemory = false;
     } else if (rate.isEmpty && i.lastRate != null) {
       rate = i.lastRate.toString();
+      rateFromMemory = true;
     }
   }
 
@@ -95,6 +113,7 @@ class CalculatorController extends ChangeNotifier {
     _symbol = i.symbol;
     _prefs?.saveSymbol(i.symbol);
     rateManual = false;
+    rateFromMemory = false;
     rate = '';
     _syncRate();
     notifyListeners();
@@ -147,13 +166,46 @@ class CalculatorController extends ChangeNotifier {
 
   void setRate(String v) {
     rate = v;
-    rateManual = true;
+    rateFromMemory = false;
     final i = instrument;
-    final r = parseNum(v);
-    if (i != null && i.rateMode == RateMode.multiply && r != null && r > 0) {
-      _instruments.saveRate(i, r);
+    if (i != null && i.rateMode == RateMode.divide && v.trim().isEmpty) {
+      // Очистили курс USDJPY — снова берём из цены входа.
+      rateManual = false;
+      _syncRate();
+    } else {
+      rateManual = true;
     }
     notifyListeners();
+  }
+
+  /// Сохраняет курс в БД (при потере фокуса и перед «В дневник»).
+  Future<void> commitRate() async {
+    final i = instrument;
+    final r = parseNum(rate);
+    if (i != null &&
+        i.rateMode == RateMode.multiply &&
+        rateManual &&
+        r != null &&
+        r > 0 &&
+        r != i.lastRate) {
+      await _instruments.saveRate(i, r);
+    }
+  }
+
+  /// Цена TP2 или null, если не введена/некорректна.
+  double? get tp2Value {
+    final v = parseNum(tp2);
+    return (v != null && v > 0) ? v : null;
+  }
+
+  /// RR до TP2 относительно стопа, null — TP2 нет или он не с той стороны.
+  double? get tp2Rr {
+    final r = result;
+    final t = tp2Value;
+    final e = parseNum(entry);
+    if (r == null || r.hasError || t == null || e == null) return null;
+    if (isBuy ? t <= e : t >= e) return null;
+    return (t - e).abs() / r.stopPrice;
   }
 
   void setTp2(String v) {

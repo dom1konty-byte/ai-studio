@@ -231,4 +231,34 @@ void main() {
     );
     expect(r.lot, 0.5);
   });
+
+  LotResult risk(double balance, double value, RiskMode m) => calculateLot(
+    LotInput(
+      instrument: p('XAUUSD'),
+      isBuy: true,
+      balance: balance,
+      riskMode: m,
+      riskValue: value,
+      entry: 2650,
+      slPrice: 2645,
+    ),
+  );
+
+  test('риск > 5% — предупреждение, 5% и меньше — нет', () {
+    expect(
+      risk(10000, 6, RiskMode.percent).riskWarning,
+      'Риск больше 5% — точно?',
+    );
+    expect(risk(10000, 600, RiskMode.amount).riskWarning, isNotNull);
+    expect(risk(10000, 5, RiskMode.percent).riskWarning, isNull);
+    expect(risk(10000, 1, RiskMode.percent).riskWarning, isNull);
+  });
+
+  test('риск >= баланса — ошибка', () {
+    final a = risk(1000, 1000, RiskMode.amount);
+    expect(a.error, startsWith('Риск'));
+    expect(risk(1000, 100, RiskMode.percent).hasError, isTrue);
+    expect(risk(1000, 150, RiskMode.percent).hasError, isTrue);
+    expect(risk(1000, 999, RiskMode.amount).hasError, isFalse);
+  });
 }

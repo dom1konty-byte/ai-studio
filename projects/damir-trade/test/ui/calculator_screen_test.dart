@@ -29,7 +29,7 @@ void main() {
         await enter(tester, 'Цена входа', '2650');
         await enter(tester, 'Stop Loss', '2645');
 
-        expect(find.text('1 п. = 0.01'), findsOneWidget);
+        expect(find.text('1 п. = 0.01 (как MT5)'), findsOneWidget);
         expect(find.byKey(const Key('lot_value')), findsOneWidget);
         expect(
           tester.widget<Text>(find.byKey(const Key('lot_value'))).data,

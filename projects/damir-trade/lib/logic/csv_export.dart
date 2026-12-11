@@ -13,6 +13,14 @@ String csvEscape(String v) {
   return v;
 }
 
+/// Защита от CSV-инъекции: текст, начинающийся с = + - @ таб или CR,
+/// Excel принимает за формулу — ставим впереди апостроф.
+String csvSafeText(String v) {
+  if (v.isEmpty) return v;
+  const bad = ['=', '+', '-', '@', '\t', '\r'];
+  return bad.contains(v[0]) ? "'$v" : v;
+}
+
 final List<String> csvHeader = [
   'Дата (UTC+5)',
   'Инструмент',
@@ -46,19 +54,19 @@ String buildTradesCsv(List<Trade> trades) {
     rows.add(
       [
         _date(t.openedAt),
-        t.symbol,
+        csvSafeText(t.symbol),
         t.direction.label,
         t.zone.label,
         t.choch ? 'да' : 'нет',
         _num(t.rr),
         t.result.label,
         t.planFollowed ? 'да' : 'нет',
-        t.violations.join('; '),
+        csvSafeText(t.violations.join('; ')),
         t.session.label,
         _num(t.lot),
         _num(t.riskUsd),
-        t.screenshot ?? '',
-        t.note,
+        csvSafeText(t.screenshot ?? ''),
+        csvSafeText(t.note),
       ].map(csvEscape).join(','),
     );
   }

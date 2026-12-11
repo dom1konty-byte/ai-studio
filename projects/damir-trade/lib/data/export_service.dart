@@ -21,8 +21,14 @@ class ExportService {
   }
 
   Future<void> share(File f) async {
-    await Share.shareXFiles([
-      XFile(f.path, mimeType: 'text/csv'),
-    ], subject: 'Disciplo: сделки');
+    try {
+      await Share.shareXFiles([
+        XFile(f.path, mimeType: 'text/csv'),
+      ], subject: 'Disciplo: сделки');
+    } finally {
+      try {
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
   }
 }

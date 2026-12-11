@@ -114,6 +114,13 @@ class Instrument {
   );
 }
 
+/// Ошибка пары «минимальный лот / шаг лота» или null.
+String? minLotError(double? minLot, double? lotStep) {
+  if (minLot == null || lotStep == null) return null;
+  if (minLot < lotStep - 1e-12) return 'Не меньше шага лота';
+  return null;
+}
+
 /// Пресеты. Для индексов параметры зависят от брокера: сверять с MT5.
 const List<Instrument> instrumentPresets = [
   Instrument(

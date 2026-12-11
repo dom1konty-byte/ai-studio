@@ -36,6 +36,18 @@ class AppDeps {
   late final JournalController journal;
   late final CalculatorController calculator;
 
+  /// Чистит файлы в screens/, на которые не ссылается ни одна сделка.
+  Future<void> cleanOrphanScreens() async {
+    try {
+      final trades = await tradeRepo.all();
+      final keep = {
+        for (final t in trades)
+          if (t.screenshot != null && t.screenshot!.isNotEmpty) t.screenshot!,
+      };
+      await screens.deleteUnreferenced(keep);
+    } catch (_) {}
+  }
+
   Future<void> loadAll() async {
     await instruments.load();
     await checklist.load();

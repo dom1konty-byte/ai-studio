@@ -40,6 +40,31 @@ enum TradeResult {
   );
 }
 
+/// RR по умолчанию для результата (если поле пустое).
+double? defaultRrFor(TradeResult r) => switch (r) {
+  TradeResult.sl => -1,
+  TradeResult.tp1 => 5,
+  TradeResult.be => 0,
+  _ => null,
+};
+
+/// Ошибка согласованности результата и RR или null.
+/// TP1/TP2 требуют RR > 0, SL — RR < 0, БУ — RR = 0, «частично» — любой.
+String? rrResultError(TradeResult? r, double? rr) {
+  if (r == null || rr == null) return null;
+  switch (r) {
+    case TradeResult.tp1:
+    case TradeResult.tp2:
+      return rr > 0 ? null : 'Для ${r.label} RR должен быть больше 0';
+    case TradeResult.sl:
+      return rr < 0 ? null : 'Для SL RR должен быть меньше 0';
+    case TradeResult.be:
+      return rr == 0 ? null : 'Для БУ RR должен быть 0';
+    case TradeResult.partial:
+      return null;
+  }
+}
+
 class Trade {
   const Trade({
     this.id,

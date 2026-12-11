@@ -96,8 +96,15 @@ class ChecklistRepo {
   }
 
   Future<List<ChecklistItem>> resetDefault() async {
-    await db.delete('checklist_items');
-    return replaceAll(defaultChecklist);
+    await db.transaction((txn) async {
+      await txn.delete('checklist_items');
+      for (var k = 0; k < defaultChecklist.length; k++) {
+        final m = defaultChecklist[k].copyWith(sortOrder: k).toMap()
+          ..remove('id');
+        await txn.insert('checklist_items', m);
+      }
+    });
+    return all();
   }
 }
 
