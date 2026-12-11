@@ -1,11 +1,15 @@
-import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../logic/checklist.dart';
 import '../../state/app_deps.dart';
 import '../settings/checklist_editor_screen.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
+import '../widgets/v3.dart';
+import 'checklist_actions.dart';
+
+const _noOnMetal = Color(0xFFC62F27);
+const _okOnMetal = Color(0xFF137A40);
 
 class ChecklistScreen extends StatelessWidget {
   const ChecklistScreen({
@@ -16,139 +20,137 @@ class ChecklistScreen extends StatelessWidget {
   final AppDeps deps;
   final VoidCallback onGoCalculator;
 
-  Future<void> _reset(BuildContext context) async {
-    final ctl = deps.checklist;
-    if (ctl.checkedCount >= 3) {
-      final ok = await confirm(
-        context,
-        title: 'Сбросить отметки?',
-        body: 'Начать новую сделку: все галочки будут сняты.',
-        ok: 'Сбросить',
-      );
-      if (!ok) return;
-    }
-    ctl.resetChecks();
-  }
-
-  Future<void> _enter(BuildContext context) async {
-    HapticFeedback.mediumImpact();
-    final order = deps.calculator.orderCopy;
-    final messenger = ScaffoldMessenger.of(context);
-    if (order != null) {
-      await Clipboard.setData(ClipboardData(text: order.text));
-      HapticFeedback.selectionClick();
-    }
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            order?.summary ?? 'Заполни вход и стоп — затем копируй',
-          ),
-        ),
-      );
-    deps.checklist.resetChecks();
-    onGoCalculator();
-  }
-
   @override
   Widget build(BuildContext context) {
     final ctl = deps.checklist;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: Narrow(
-        child: ListenableBuilder(
-          listenable: ctl,
-          builder: (context, _) {
-            final st = ctl.state;
-            if (st.isEmpty) {
-              return _Empty(deps: deps);
-            }
-            final groups = groupChecklist(ctl.items);
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _Progress(
-                    done: ctl.checkedCount,
-                    total: ctl.activeCount,
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+      body: ListenableBuilder(
+        listenable: ctl,
+        builder: (context, _) {
+          final st = ctl.state;
+          final total = ctl.activeCount;
+          final done = ctl.checkedCount;
+          final groups = groupChecklist(ctl.items);
+          final can = st.canEnter;
+          final missing = st.missing.map((e) => e.text).join(' · ');
+          return V3Screen(
+            title: 'Чек-лист',
+            subtitle: 'Готовность к входу',
+            big: AnimatedNumber(
+              key: const Key('big_progress'),
+              value: done.toDouble(),
+              format: (v) => v.round().toString(),
+              style: bigStyle(),
+              suffix: ' / $total',
+              suffixStyle: bigUnitStyle(),
+            ),
+            pill: PillButton(
+              label: 'Сбросить',
+              onTap: () => resetChecklist(context, deps),
+            ),
+            card: MetalCard(
+              metal: Metal.silver,
+              padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MetalLabel(
+                    'План TRADE_SHARK · ',
                     children: [
-                      for (final e in groups.entries) ...[
-                        GroupHeader(
-                          e.key.isEmpty ? 'Без группы' : e.key,
-                          trailing:
-                              '${ctl.checkedIn(e.value)}/${e.value.length}',
-                        ),
-                        for (final it in e.value)
-                          Container(
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(color: context.dc.line),
-                              ),
-                            ),
-                            child: CheckboxListTile(
-                              value: ctl.isChecked(it),
-                              onChanged: (v) => ctl.toggle(it, v ?? false),
-                              controlAffinity: ListTileControlAffinity.leading,
-                              title: Text(it.text),
-                              dense: true,
-                              minVerticalPadding: 0,
-                              contentPadding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ),
-                      ],
-                      const SizedBox(height: 8),
+                      TextSpan(
+                        text: can ? 'вход разрешён' : 'вход запрещён',
+                        style: TextStyle(color: can ? _okOnMetal : _noOnMetal),
+                      ),
                     ],
                   ),
-                ),
-                _BottomPanel(
-                  state: st,
-                  onEnter: () => _enter(context),
-                  onReset: () => _reset(context),
-                  onCalc: onGoCalculator,
-                ),
-              ],
-            );
-          },
-        ),
+                  const SizedBox(height: 14),
+                  AnimBar(value: total == 0 ? 0 : done / total),
+                  const SizedBox(height: 10),
+                  Text(
+                    st.isEmpty
+                        ? 'Чек-лист пуст'
+                        : can
+                        ? 'Все пункты отмечены'
+                        : 'Не хватает: $missing',
+                    key: const Key('missing_text'),
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: const Color(0xFF3A3A3E),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            slivers: [
+              if (st.isEmpty)
+                sheetList([_Empty(deps: deps)])
+              else
+                sheetList([
+                  for (final e in groups.entries)
+                    SheetGroup(
+                      title: e.key.isEmpty ? 'Без группы' : e.key,
+                      trailing: '${ctl.checkedIn(e.value)}/${e.value.length}',
+                      children: [
+                        for (var k = 0; k < e.value.length; k++)
+                          _Item(
+                            item: e.value[k],
+                            last: k == e.value.length - 1,
+                            checked: ctl.isChecked(e.value[k]),
+                            onChanged: (v) => ctl.toggle(e.value[k], v),
+                          ),
+                      ],
+                    ),
+                  TextButton(
+                    onPressed: onGoCalculator,
+                    style: TextButton.styleFrom(
+                      foregroundColor: context.dc.textSecondary,
+                    ),
+                    child: const Text('Рассчитать лот →'),
+                  ),
+                ]),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _Progress extends StatelessWidget {
-  const _Progress({required this.done, required this.total});
-  final int done;
-  final int total;
+class _Item extends StatelessWidget {
+  const _Item({
+    required this.item,
+    required this.last,
+    required this.checked,
+    required this.onChanged,
+  });
+  final ChecklistItem item;
+  final bool last;
+  final bool checked;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.dc;
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(1),
-              child: LinearProgressIndicator(
-                minHeight: 2,
-                value: total == 0 ? 0 : done / total,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            '$done / $total',
-            style: DisciploText.number(size: 12, color: c.textSecondary),
-          ),
-        ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: Color(0xFFF0F0EE))),
+      ),
+      child: ListTileTheme.merge(
+        minLeadingWidth: 0,
+        horizontalTitleGap: 10,
+        child: CheckboxListTile(
+          value: checked,
+          onChanged: (v) => onChanged(v ?? false),
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(item.text, style: const TextStyle(fontSize: 15)),
+          dense: true,
+          minVerticalPadding: 0,
+          contentPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+        ),
       ),
     );
   }
@@ -160,123 +162,24 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Чек-лист пуст. Добавьте пункты в Настройках',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ChecklistEditorScreen(deps: deps),
-                ),
-              ),
-              child: const Text('Открыть чек-лист'),
-            ),
-            const SizedBox(height: 16),
-            const FilledButton(onPressed: null, child: Text('Вход запрещён')),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomPanel extends StatelessWidget {
-  const _BottomPanel({
-    required this.state,
-    required this.onEnter,
-    required this.onReset,
-    required this.onCalc,
-  });
-  final ChecklistState state;
-  final VoidCallback onEnter;
-  final VoidCallback onReset;
-  final VoidCallback onCalc;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.dc;
-    final can = state.canEnter;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (state.missing.isNotEmpty) ...[
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 96),
-                child: SingleChildScrollView(
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Text(
-                      'Не входить. Нарушены пункты: '
-                      '${state.missing.map((e) => e.text).join(' • ')}',
-                      style: TextStyle(
-                        color: c.forbidden,
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-            Semantics(
-              button: true,
-              label: can
-                  ? 'Вход разрешён. Нажмите, чтобы открыть калькулятор'
-                  : 'Вход запрещён. Отметьте все пункты',
-              excludeSemantics: true,
-              child: SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: FilledButton.icon(
-                  onPressed: can ? onEnter : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: c.accent,
-                    foregroundColor: DisciploColors.background,
-                    disabledBackgroundColor: Colors.transparent,
-                    disabledForegroundColor: c.textSecondary,
-                    side: can ? null : BorderSide(color: c.surface2),
-                    textStyle: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w600, fontSize: 16),
-                  ),
-                  icon: Icon(can ? Icons.lock_open : Icons.lock, size: 20),
-                  label: Text(can ? 'Вход разрешён' : 'Вход запрещён'),
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Column(
+        children: [
+          const Text(
+            'Чек-лист пуст. Добавьте пункты в Настройках',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ChecklistEditorScreen(deps: deps),
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                TextButton(
-                  onPressed: onReset,
-                  style: TextButton.styleFrom(foregroundColor: c.textSecondary),
-                  child: const Text('Сбросить'),
-                ),
-                Flexible(
-                  child: TextButton(
-                    onPressed: onCalc,
-                    style: TextButton.styleFrom(
-                      foregroundColor: c.textSecondary,
-                    ),
-                    child: const Text('Рассчитать лот →'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+            child: const Text('Открыть чек-лист'),
+          ),
+        ],
       ),
     );
   }

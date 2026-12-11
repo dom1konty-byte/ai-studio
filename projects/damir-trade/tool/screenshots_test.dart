@@ -2,7 +2,7 @@
 library;
 
 // Снимает 4 экрана настоящего приложения в docs/mockup/app/1..4.png
-// (360x780 dp, dpr 2, шрифты Inter и JetBrains Mono из assets).
+// (360x780 dp, dpr 2, шрифт Inter из assets, стиль v3).
 // Запуск: flutter test tool/screenshots_test.dart
 // Обычный `flutter test` этот файл не запускает (он вне test/).
 
@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 import 'package:damir_trade/app.dart';
 import 'package:damir_trade/logic/sessions.dart';
 import 'package:damir_trade/logic/trade.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,7 +78,7 @@ List<Trade> _mockTrades() {
       Zone.bb,
       DateTime(2026, 12, 9, 15, 10),
       Session.london,
-      8.4,
+      2.4,
       TradeResult.tp2,
     ),
     _t(
@@ -86,7 +87,7 @@ List<Trade> _mockTrades() {
       Zone.ob,
       DateTime(2026, 12, 9, 9, 30),
       Session.asia,
-      2.5,
+      0.5,
       TradeResult.partial,
       violations: const ['emotions'],
     ),
@@ -96,12 +97,12 @@ List<Trade> _mockTrades() {
       Zone.fvg,
       DateTime(2026, 12, 8, 19, 0),
       Session.newYork,
-      5,
+      1.5,
       TradeResult.tp1,
     ),
   ];
   // ещё 18 сделок на прошлых неделях для статистики и графиков
-  const rrs = [5.0, -1.0, 5.0, -1.0, -1.0, 5.0, 0.0, 5.0, -1.0];
+  const rrs = [1.5, -1.0, 1.5, -1.0, -1.0, 1.5, 0.0, 1.5, -1.0];
   for (var k = 0; k < 18; k++) {
     final rr = rrs[k % rrs.length];
     final day = DateTime(2026, 12, 7).subtract(Duration(days: 1 + k ~/ 2 * 2));
@@ -134,6 +135,9 @@ Future<void> _shot(WidgetTester tester, GlobalKey key, String name) async {
 
 void main() {
   testWidgets('скриншоты 4 экранов', (tester) async {
+    // тени в тестах по умолчанию отключены — включаем, чтобы были как на телефоне
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = true);
     // 360 x 780 dp, dpr 2
     tester.view.physicalSize = const Size(720, 1560);
     tester.view.devicePixelRatio = 2;
@@ -173,6 +177,8 @@ void main() {
     Future<void> tab(int k) async {
       await tester.tap(find.byKey(Key('tab_$k')));
       await settleFonts(tester);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
     }
 
     await tab(1);
@@ -191,8 +197,6 @@ void main() {
     await _shot(tester, key, '3.png');
 
     await tab(3);
-    await tester.tap(find.text('Месяц'));
-    await tester.pumpAndSettle();
     await _shot(tester, key, '4.png');
     expect(tester.takeException(), isNull);
   });

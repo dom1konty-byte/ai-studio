@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Палитра Disciplo «Чёрно-белый» (docs/design.md, Редизайн v2).
+/// Палитра Disciplo, стиль v3 (docs/design.md, «Редизайн v3»):
+/// чёрная шапка, светлая подложка, белые строки, металлические карточки.
 class DisciploColors extends ThemeExtension<DisciploColors> {
   const DisciploColors({
     required this.surface1,
@@ -16,13 +18,13 @@ class DisciploColors extends ThemeExtension<DisciploColors> {
     required this.sell,
   });
 
-  /// Поверхность `#0E0E0E`.
+  /// Белая строка / блок.
   final Color surface1;
 
-  /// Выбранный сегмент `#262626`.
+  /// Выбранный элемент, плашка `#ECECEA`.
   final Color surface2;
 
-  /// Фон сегмент-переключателя `#111111`.
+  /// Светлая «таблетка» `#F2F2F0`.
   final Color segment;
   final Color line;
   final Color textSecondary;
@@ -33,23 +35,73 @@ class DisciploColors extends ThemeExtension<DisciploColors> {
   final Color sell;
 
   static const DisciploColors dark = DisciploColors(
-    surface1: Color(0xFF0E0E0E),
-    surface2: Color(0xFF262626),
-    segment: Color(0xFF111111),
-    line: Color(0xFF1F1F1F),
-    textSecondary: Color(0xFF7A7A7A),
-    accent: Color(0xFFFFFFFF),
-    allowed: Color(0xFF4ADE80),
-    forbidden: Color(0xFFF87171),
-    buy: Color(0xFFFFFFFF),
-    sell: Color(0xFFFFFFFF),
+    surface1: Color(0xFFFFFFFF),
+    surface2: Color(0xFFECECEA),
+    segment: Color(0xFFF2F2F0),
+    line: Color(0xFFECECEA),
+    textSecondary: Color(0xFF8D8D92),
+    accent: Color(0xFF111111),
+    allowed: Color(0xFF1F9D55),
+    forbidden: Color(0xFFE0524A),
+    buy: Color(0xFF111111),
+    sell: Color(0xFF111111),
   );
 
-  static const Color background = Color(0xFF000000);
-  static const Color text = Color(0xFFFFFFFF);
+  /// Светлая подложка (sheet) `#F3F3F1`.
+  static const Color background = Color(0xFFF3F3F1);
 
-  /// Радиус скругления везде.
-  static const double radius = 12;
+  /// Текст на светлом `#111`.
+  static const Color text = Color(0xFF111111);
+
+  /// Чёрная шапка.
+  static const Color header = Color(0xFF000000);
+
+  /// Текст на металле.
+  static const Color metalText = Color(0xFF2B2B2E);
+
+  /// Радиус скругления белых строк.
+  static const double radius = 22;
+
+  /// Нижний отступ скролла под плавающую панель навигации.
+  static const double navClearance = 120;
+
+  static const silverGradient = LinearGradient(
+    begin: Alignment(-1, -0.6),
+    end: Alignment(1, 0.6),
+    colors: [
+      Color(0xFFC9CACD),
+      Color(0xFFA9AAAE),
+      Color(0xFFD7D8DB),
+      Color(0xFFA3A4A8),
+      Color(0xFFC4C5C8),
+    ],
+    stops: [0, 0.3, 0.52, 0.75, 1],
+  );
+
+  static const goldGradient = LinearGradient(
+    begin: Alignment(-1, -0.6),
+    end: Alignment(1, 0.6),
+    colors: [
+      Color(0xFFDCCB9A),
+      Color(0xFFC3A873),
+      Color(0xFFE2D3A5),
+      Color(0xFFBFA36C),
+      Color(0xFFD9C795),
+    ],
+    stops: [0, 0.35, 0.55, 0.8, 1],
+  );
+
+  static const RadialGradient violetGradient = RadialGradient(
+    center: Alignment(-0.3, -0.4),
+    radius: 1.0,
+    colors: [Color(0xFF6D52EE), Color(0xFF4A2FD0)],
+  );
+
+  static const RadialGradient openGradient = RadialGradient(
+    center: Alignment(-0.3, -0.4),
+    radius: 1.0,
+    colors: [Color(0xFF34C77B), Color(0xFF1F9D55)],
+  );
 
   @override
   DisciploColors copyWith({
@@ -99,17 +151,21 @@ extension DisciploTheme on BuildContext {
   DisciploColors get dc => Theme.of(this).extension<DisciploColors>()!;
 }
 
-/// Стили чисел: JetBrains Mono, tabular. В assets только веса 400 и 500.
+/// Стили чисел: Inter с табличными цифрами. В assets веса 400, 500, 600.
 class DisciploText {
   static TextStyle number({
     double size = 18,
     FontWeight weight = FontWeight.w400,
     Color? color,
-  }) => GoogleFonts.jetBrainsMono(
+    double? letterSpacing,
+  }) => GoogleFonts.inter(
     fontSize: size,
     height: 1.3,
-    fontWeight: weight.value >= 500 ? FontWeight.w500 : FontWeight.w400,
+    fontWeight: weight.value <= 400
+        ? FontWeight.w400
+        : (weight.value <= 500 ? FontWeight.w500 : FontWeight.w600),
     color: color,
+    letterSpacing: letterSpacing,
     fontFeatures: const [FontFeature.tabularFigures()],
   );
 }
@@ -124,33 +180,34 @@ String fmtRr(double v, [int d = 1]) {
 ThemeData buildTheme() {
   GoogleFonts.config.allowRuntimeFetching = false;
   const c = DisciploColors.dark;
-  const bg = DisciploColors.background;
+  const sheet = DisciploColors.background;
   const fg = DisciploColors.text;
+  const black = DisciploColors.header;
   final scheme =
       ColorScheme.fromSeed(
         seedColor: c.accent,
-        brightness: Brightness.dark,
+        brightness: Brightness.light,
       ).copyWith(
         primary: c.accent,
-        onPrimary: bg,
+        onPrimary: Colors.white,
         secondary: c.accent,
-        onSecondary: bg,
-        surface: bg,
+        onSecondary: Colors.white,
+        surface: sheet,
         onSurface: fg,
         onSurfaceVariant: c.textSecondary,
         surfaceTint: Colors.transparent,
-        surfaceContainerLowest: bg,
-        surfaceContainerLow: c.surface1,
-        surfaceContainer: c.surface1,
-        surfaceContainerHigh: c.surface2,
+        surfaceContainerLowest: Colors.white,
+        surfaceContainerLow: Colors.white,
+        surfaceContainer: Colors.white,
+        surfaceContainerHigh: Colors.white,
         surfaceContainerHighest: c.surface2,
         outline: c.line,
         outlineVariant: c.line,
         error: c.forbidden,
-        onError: bg,
+        onError: Colors.white,
       );
 
-  final base = ThemeData(brightness: Brightness.dark, useMaterial3: true);
+  final base = ThemeData(brightness: Brightness.light, useMaterial3: true);
   // google_fonts строит TextTheme из flutter/material, у material_ui свой тип,
   // поэтому шрифт применяем к каждому стилю отдельно (только веса 400/500/600).
   TextStyle? f(TextStyle? s) {
@@ -162,6 +219,7 @@ ThemeData buildTheme() {
     return GoogleFonts.inter(
       textStyle: s.copyWith(fontWeight: weight),
       color: fg,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
   }
 
@@ -183,44 +241,48 @@ ThemeData buildTheme() {
     labelMedium: f(bt.labelMedium),
     labelSmall: f(bt.labelSmall),
   );
-  final radius = BorderRadius.circular(DisciploColors.radius);
+  final pill = BorderRadius.circular(30);
   UnderlineInputBorder underline(Color col, [double w = 1]) =>
       UnderlineInputBorder(
         borderSide: BorderSide(color: col, width: w),
       );
-  final shape = RoundedRectangleBorder(borderRadius: radius);
+  final shape = RoundedRectangleBorder(borderRadius: pill);
+  const hairline = Color(0xFFD9D9D6);
 
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: Brightness.light,
     colorScheme: scheme,
-    scaffoldBackgroundColor: bg,
-    canvasColor: bg,
+    scaffoldBackgroundColor: sheet,
+    canvasColor: sheet,
     textTheme: textTheme,
     extensions: const [DisciploColors.dark],
     dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),
     appBarTheme: AppBarThemeData(
-      backgroundColor: bg,
+      backgroundColor: black,
+      foregroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleSpacing: 20,
+      titleSpacing: 0,
+      systemOverlayStyle: SystemUiOverlayStyle.light,
       actionsPadding: const EdgeInsets.only(right: 8),
-      iconTheme: IconThemeData(color: c.textSecondary),
-      actionsIconTheme: IconThemeData(color: c.textSecondary),
+      iconTheme: const IconThemeData(color: Colors.white),
+      actionsIconTheme: const IconThemeData(color: Colors.white),
       titleTextStyle: textTheme.titleLarge?.copyWith(
-        fontSize: 20,
-        height: 28 / 20,
+        fontSize: 22,
+        height: 28 / 22,
         fontWeight: FontWeight.w600,
+        color: Colors.white,
       ),
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: false,
       isDense: true,
-      border: underline(c.line),
-      enabledBorder: underline(c.line),
-      disabledBorder: underline(c.line),
+      border: underline(hairline),
+      enabledBorder: underline(hairline),
+      disabledBorder: underline(hairline),
       focusedBorder: underline(c.accent, 1.5),
       errorBorder: underline(c.forbidden),
       focusedErrorBorder: underline(c.forbidden, 1.5),
@@ -235,7 +297,7 @@ ThemeData buildTheme() {
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
         backgroundColor: c.accent,
-        foregroundColor: bg,
+        foregroundColor: Colors.white,
         disabledBackgroundColor: c.surface2,
         disabledForegroundColor: c.textSecondary,
         shape: shape,
@@ -250,8 +312,9 @@ ThemeData buildTheme() {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 48),
         foregroundColor: fg,
+        backgroundColor: Colors.white,
         disabledForegroundColor: c.textSecondary,
-        side: BorderSide(color: c.surface2),
+        side: const BorderSide(color: hairline),
         shape: shape,
         textStyle: textTheme.labelLarge?.copyWith(fontSize: 15),
       ),
@@ -267,9 +330,9 @@ ThemeData buildTheme() {
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
         shape: WidgetStatePropertyAll(shape),
-        side: WidgetStatePropertyAll(BorderSide(color: c.line)),
+        side: const WidgetStatePropertyAll(BorderSide(color: hairline)),
         backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? c.surface2 : bg,
+          (s) => s.contains(WidgetState.selected) ? c.surface2 : Colors.white,
         ),
         foregroundColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected) ? fg : c.textSecondary,
@@ -277,21 +340,24 @@ ThemeData buildTheme() {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: bg,
+      backgroundColor: Colors.white,
       selectedColor: c.surface2,
-      side: BorderSide(color: c.surface2),
+      side: const BorderSide(color: hairline),
       shape: shape,
       labelStyle: textTheme.labelLarge?.copyWith(color: fg),
+      secondaryLabelStyle: textTheme.labelLarge?.copyWith(color: fg),
       checkmarkColor: fg,
     ),
     checkboxTheme: CheckboxThemeData(
       fillColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected) ? c.accent : Colors.transparent,
       ),
-      checkColor: const WidgetStatePropertyAll(bg),
+      checkColor: const WidgetStatePropertyAll(Colors.white),
       side: WidgetStateBorderSide.resolveWith(
         (s) => BorderSide(
-          color: s.contains(WidgetState.selected) ? c.accent : c.textSecondary,
+          color: s.contains(WidgetState.selected)
+              ? c.accent
+              : const Color(0xFFC8C8CC),
           width: 1.5,
         ),
       ),
@@ -299,12 +365,12 @@ ThemeData buildTheme() {
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? bg : c.textSecondary,
+        (s) => s.contains(WidgetState.selected) ? Colors.white : Colors.white,
       ),
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? c.accent : c.surface2,
+        (s) => s.contains(WidgetState.selected) ? c.accent : hairline,
       ),
-      trackOutlineColor: WidgetStatePropertyAll(c.line),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: c.accent,
@@ -312,35 +378,31 @@ ThemeData buildTheme() {
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: c.accent,
-      foregroundColor: bg,
+      foregroundColor: Colors.white,
       elevation: 0,
       focusElevation: 0,
       hoverElevation: 0,
       highlightElevation: 0,
-      shape: shape,
+      shape: const CircleBorder(),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: c.surface2,
-      contentTextStyle: textTheme.bodyMedium,
-      actionTextColor: c.accent,
+      backgroundColor: const Color(0xFF111113),
+      contentTextStyle: textTheme.bodyMedium?.copyWith(color: Colors.white),
+      actionTextColor: Colors.white,
       behavior: SnackBarBehavior.floating,
-      shape: shape,
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: c.surface1,
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(color: c.line),
-      ),
-    ),
-    bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: c.surface1,
-      surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(DisciploColors.radius),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
     ),
     tabBarTheme: TabBarThemeData(
@@ -355,7 +417,7 @@ ThemeData buildTheme() {
       minVerticalPadding: 8,
       subtitleTextStyle: TextStyle(color: c.textSecondary, fontSize: 12),
     ),
-    splashColor: Colors.white.withValues(alpha: 0.06),
-    highlightColor: Colors.white.withValues(alpha: 0.04),
+    splashColor: Colors.black.withValues(alpha: 0.05),
+    highlightColor: Colors.black.withValues(alpha: 0.03),
   );
 }

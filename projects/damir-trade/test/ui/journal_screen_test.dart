@@ -56,9 +56,22 @@ void main() {
       find.textContaining('нарушено: 2', findRichText: true),
       findsOneWidget,
     );
-    expect(find.text('Сделка'), findsOneWidget); // белая кнопка внизу, не FAB
+    expect(find.text('Сделка'), findsNothing); // «+» теперь на панели навигации
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('+5.0'), findsNWidgets(2));
+
+    // шапка: сумма RR и «Строго по плану»
+    expect(find.text('+9.0 RR', findRichText: true), findsOneWidget);
+    expect(find.text('2 из 3 сделок без нарушений'), findsOneWidget);
+    expect(find.text('67%'), findsOneWidget);
+    expect(find.text('Итог за всё время'), findsOneWidget);
+    // таблетка-выбор периода
+    await tester.tap(find.text('Всё ›'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Неделя'));
+    await tester.pumpAndSettle();
+    expect(find.text('Итог за неделю'), findsOneWidget);
+    expect(find.text('Неделя ›'), findsOneWidget);
 
     final chip = find.text('Нарушения');
     await tester.ensureVisible(chip);
@@ -82,13 +95,24 @@ void main() {
     await pumpApp(tester, StatsScreen(deps: deps), textScale: 1.5);
     await tester.pumpAndSettle();
     expect(find.text('Нужно минимум 2 сделки'), findsNWidgets(2));
-    expect(find.text('BE не считается'), findsOneWidget);
+    expect(find.textContaining('BE не считается'), findsOneWidget);
 
     await seed(tester, deps);
     await tester.pumpAndSettle();
     expect(find.text('Нужно минимум 2 сделки'), findsNothing);
-    expect(find.text('3'), findsWidgets);
+    expect(find.textContaining('3 сделки · средний RR +3.0'), findsOneWidget);
+    expect(find.text('67%'), findsNWidgets(2)); // винрейт и «по плану»
     for (final name in ['Месяц', 'Инструмент', 'Зона', 'Сессия', 'Неделя']) {
+      await tester.scrollUntilVisible(
+        find.text(name),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
     }

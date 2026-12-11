@@ -10,6 +10,7 @@ import '../../state/app_deps.dart';
 import '../../state/calculator_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/v3.dart';
 import 'screenshot_view.dart';
 
 /// Данные, которые калькулятор подставляет в новую сделку.
@@ -319,243 +320,240 @@ class _TradeFormScreenState extends State<TradeFormScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            tooltip: 'Закрыть',
-            icon: const Icon(Icons.close),
-            onPressed: _close,
-          ),
-          title: Text(_isEdit ? 'Сделка' : 'Новая сделка'),
-          actions: [
-            _saving
-                ? const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : TextButton(onPressed: _save, child: const Text('Сохранить')),
-          ],
+      child: V3Page(
+        title: _isEdit ? 'Сделка' : 'Новая сделка',
+        leading: RoundHeaderButton(
+          icon: Icons.close,
+          tooltip: 'Закрыть',
+          onPressed: _close,
         ),
-        body: Narrow(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-            children: [
-              _Section(
-                'Дата и время входа (UTC+5)',
-                child: _TapField(
-                  text: _dateText,
-                  icon: Icons.event,
-                  onTap: _pickDate,
-                  mono: true,
+        trailing: _saving
+            ? const Padding(
+                padding: EdgeInsets.all(14),
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 ),
+              )
+            : PillButton(label: 'Сохранить', onTap: _save),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 22, 18, 32),
+          children: [
+            _Section(
+              'Дата и время входа (UTC+5)',
+              child: _TapField(
+                text: _dateText,
+                icon: Icons.event,
+                onTap: _pickDate,
+                mono: true,
               ),
-              _Section(
-                'Инструмент',
-                error: _submitted && _symbol == null
-                    ? 'Выберите инструмент'
-                    : null,
-                child: _TapField(
-                  text: _symbol ?? 'Не выбран',
-                  icon: Icons.expand_more,
-                  onTap: _pickSymbol,
-                  mono: true,
-                ),
+            ),
+            _Section(
+              'Инструмент',
+              error: _submitted && _symbol == null
+                  ? 'Выберите инструмент'
+                  : null,
+              child: _TapField(
+                text: _symbol ?? 'Не выбран',
+                icon: Icons.expand_more,
+                onTap: _pickSymbol,
+                mono: true,
               ),
-              _Section(
-                'Направление',
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Transform.translate(
-                    offset: const Offset(-5, 0),
-                    child: TextToggle<Direction>(
-                      options: const [
-                        (Direction.buy, 'Buy'),
-                        (Direction.sell, 'Sell'),
-                      ],
-                      selected: _direction,
-                      onChanged: (v) => _touch(() => _direction = v),
-                      fontSize: 15,
-                    ),
+            ),
+            _Section(
+              'Направление',
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Transform.translate(
+                  offset: const Offset(-5, 0),
+                  child: TextToggle<Direction>(
+                    options: const [
+                      (Direction.buy, 'Buy'),
+                      (Direction.sell, 'Sell'),
+                    ],
+                    selected: _direction,
+                    onChanged: (v) => _touch(() => _direction = v),
+                    fontSize: 15,
                   ),
                 ),
               ),
-              _Section(
-                'Зона',
-                error: _submitted && _zone == null ? 'Выберите зону' : null,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final z in Zone.values)
-                      ChoiceChip(
-                        label: Text(z.label),
-                        selected: _zone == z,
-                        onSelected: (_) => _touch(() => _zone = z),
-                      ),
-                  ],
-                ),
-              ),
-              _Section(
-                'CHoCH был',
-                child: _YesNo(
-                  value: _choch,
-                  onChanged: (v) => _touch(() => _choch = v),
-                ),
-              ),
-              _Section(
-                'Результат',
-                error: _submitted && _result == null
-                    ? 'Выберите результат'
-                    : null,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final r in TradeResult.values)
-                      ChoiceChip(
-                        label: Text(r.label),
-                        selected: _result == r,
-                        onSelected: (_) => _touch(() {
-                          _result = r;
-                          final d = defaultRrFor(r);
-                          if (d != null && _rr.text.trim().isEmpty) {
-                            _rr.text = d.toString();
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ),
-              _Section(
-                'RR факт',
-                error: _submitted && _rrValue == null
-                    ? 'Введите RR, например 5 или -1'
-                    : _rrError,
-                child: TextField(
-                  onTapOutside: hideKeyboard,
-                  controller: _rr,
-                  onChanged: (_) => _touch(),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: true,
-                  ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\-−]')),
-                  ],
-                  style: DisciploText.number(size: 16),
-                  decoration: InputDecoration(
-                    hintText: '-1.0',
-                    errorText:
-                        (_submitted && _rrValue == null) || _rrError != null
-                        ? ' '
-                        : null,
-                    errorStyle: const TextStyle(height: 0, fontSize: 0),
-                  ),
-                ),
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            _Section(
+              'Зона',
+              error: _submitted && _zone == null ? 'Выберите зону' : null,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: _Section(
-                      'Лот',
-                      child: _NumInput(
-                        controller: _lot,
-                        onChanged: () => _touch(),
-                      ),
+                  for (final z in Zone.values)
+                    ChoiceChip(
+                      label: Text(z.label),
+                      selected: _zone == z,
+                      onSelected: (_) => _touch(() => _zone = z),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _Section(
-                      r'Риск, $',
-                      child: _NumInput(
-                        controller: _risk,
-                        onChanged: () => _touch(),
-                      ),
-                    ),
-                  ),
                 ],
               ),
-              _Section(
-                'План соблюдён',
-                child: _YesNo(
-                  value: _plan,
-                  onChanged: (v) => _touch(() => _plan = v),
+            ),
+            _Section(
+              'CHoCH был',
+              child: _YesNo(
+                value: _choch,
+                onChanged: (v) => _touch(() => _choch = v),
+              ),
+            ),
+            _Section(
+              'Результат',
+              error: _submitted && _result == null
+                  ? 'Выберите результат'
+                  : null,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final r in TradeResult.values)
+                    ChoiceChip(
+                      label: Text(r.label),
+                      selected: _result == r,
+                      onSelected: (_) => _touch(() {
+                        _result = r;
+                        final d = defaultRrFor(r);
+                        if (d != null && _rr.text.trim().isEmpty) {
+                          _rr.text = d.toString();
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ),
+            _Section(
+              'RR факт',
+              error: _submitted && _rrValue == null
+                  ? 'Введите RR, например 5 или -1'
+                  : _rrError,
+              child: TextField(
+                onTapOutside: hideKeyboard,
+                controller: _rr,
+                onChanged: (_) => _touch(),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\-−]')),
+                ],
+                style: DisciploText.number(size: 16),
+                decoration: InputDecoration(
+                  hintText: '-1.0',
+                  errorText:
+                      (_submitted && _rrValue == null) || _rrError != null
+                      ? ' '
+                      : null,
+                  errorStyle: const TextStyle(height: 0, fontSize: 0),
                 ),
               ),
-              if (!_plan)
-                _Section(
-                  'Нарушения',
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final e in violationLabels.entries)
-                        FilterChip(
-                          label: Text(e.value),
-                          selected: _violations.contains(e.key),
-                          showCheckmark: false,
-                          selectedColor: c.forbidden.withValues(alpha: 0.12),
-                          side: BorderSide(
-                            color: _violations.contains(e.key)
-                                ? c.forbidden
-                                : c.line,
-                            width: _violations.contains(e.key) ? 2 : 1,
-                          ),
-                          onSelected: (v) => _touch(
-                            () => v
-                                ? _violations.add(e.key)
-                                : _violations.remove(e.key),
-                          ),
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _Section(
+                    'Лот',
+                    child: _NumInput(
+                      controller: _lot,
+                      onChanged: () => _touch(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _Section(
+                    r'Риск, $',
+                    child: _NumInput(
+                      controller: _risk,
+                      onChanged: () => _touch(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            _Section(
+              'План соблюдён',
+              child: _YesNo(
+                value: _plan,
+                onChanged: (v) => _touch(() => _plan = v),
+              ),
+            ),
+            if (!_plan)
+              _Section(
+                'Нарушения',
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final e in violationLabels.entries)
+                      FilterChip(
+                        label: Text(e.value),
+                        selected: _violations.contains(e.key),
+                        showCheckmark: false,
+                        selectedColor: c.forbidden.withValues(alpha: 0.12),
+                        side: BorderSide(
+                          color: _violations.contains(e.key)
+                              ? c.forbidden
+                              : c.line,
+                          width: _violations.contains(e.key) ? 2 : 1,
                         ),
-                    ],
+                        onSelected: (v) => _touch(
+                          () => v
+                              ? _violations.add(e.key)
+                              : _violations.remove(e.key),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            _Section(
+              'Сессия',
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  avatar: Icon(
+                    Icons.schedule,
+                    size: 18,
+                    color: c.textSecondary,
                   ),
-                ),
-              _Section(
-                'Сессия',
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ActionChip(
-                    avatar: Icon(
-                      Icons.schedule,
-                      size: 18,
-                      color: c.textSecondary,
-                    ),
-                    label: Text(
-                      '${_session.label} · ${_manual ? 'вручную' : 'авто'}',
-                    ),
-                    onPressed: _pickSession,
+                  label: Text(
+                    '${_session.label} · ${_manual ? 'вручную' : 'авто'}',
                   ),
+                  onPressed: _pickSession,
                 ),
               ),
-              _Section(
-                'Скрин',
-                error: _screenError,
-                child: _ScreenBox(
-                  deps: widget.deps,
-                  name: _screenshot,
-                  onPick: _pickScreen,
-                  onRemove: _removeScreen,
-                ),
+            ),
+            _Section(
+              'Скрин',
+              error: _screenError,
+              child: _ScreenBox(
+                deps: widget.deps,
+                name: _screenshot,
+                onPick: _pickScreen,
+                onRemove: _removeScreen,
               ),
-              _Section(
-                'Заметка',
-                child: TextField(
-                  onTapOutside: hideKeyboard,
-                  controller: _note,
-                  onChanged: (_) => _touch(),
-                  minLines: 3,
-                  maxLines: 8,
-                  keyboardType: TextInputType.multiline,
-                ),
+            ),
+            _Section(
+              'Заметка',
+              child: TextField(
+                onTapOutside: hideKeyboard,
+                controller: _note,
+                onChanged: (_) => _touch(),
+                minLines: 3,
+                maxLines: 8,
+                keyboardType: TextInputType.multiline,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -571,8 +569,8 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.dc;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+    return WhiteBlock(
+      borderColor: error == null ? null : c.forbidden,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -612,7 +610,8 @@ class _TapField extends StatelessWidget {
     final c = context.dc;
     return LineRow(
       onTap: onTap,
-      minHeight: 48,
+      minHeight: 44,
+      line: false,
       child: Row(
         children: [
           Expanded(

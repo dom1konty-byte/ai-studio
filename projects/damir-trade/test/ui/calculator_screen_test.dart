@@ -142,7 +142,7 @@ void main() {
     await enter(tester, 'f_entry', '2650');
     await enter(tester, 'f_stop', '2645');
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Копировать'));
+    await tester.tap(find.text('Копировать'));
     await tester.pump();
     expect(clip, 'XAUUSD Buy 0.20 | Вход 2650.00 | SL 2645.00 | TP1 2675.00');
     expect(
