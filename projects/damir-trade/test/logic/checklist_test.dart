@@ -37,7 +37,11 @@ void main() {
   });
 
   test('группы без выключенных', () {
-    final g = groupChecklist([items[0], items[1].copyWith(enabled: false), items[2]]);
+    final g = groupChecklist([
+      items[0],
+      items[1].copyWith(enabled: false),
+      items[2],
+    ]);
     expect(g.keys, ['g1', 'g2']);
     expect(g['g1']!.length, 1);
   });

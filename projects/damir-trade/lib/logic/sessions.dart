@@ -7,8 +7,10 @@ enum Session {
   const Session(this.label);
   final String label;
 
-  static Session parse(String? s) =>
-      Session.values.firstWhere((e) => e.name == s, orElse: () => Session.outside);
+  static Session parse(String? s) => Session.values.firstWhere(
+    (e) => e.name == s,
+    orElse: () => Session.outside,
+  );
 }
 
 /// Часовой пояс студии: UTC+5 (Алматы), без перехода на летнее время.

@@ -77,8 +77,11 @@ String _two(int v) => v.toString().padLeft(2, '0');
 /// Понедельник недели (ISO) по дате UTC+5, ключ «гггг-мм-дд».
 String weekKey(DateTime t) {
   final l = toLocalUtc5(t);
-  final d = DateTime.utc(l.year, l.month, l.day)
-      .subtract(Duration(days: l.weekday - 1));
+  final d = DateTime.utc(
+    l.year,
+    l.month,
+    l.day,
+  ).subtract(Duration(days: l.weekday - 1));
   return '${d.year}-${_two(d.month)}-${_two(d.day)}';
 }
 
@@ -89,7 +92,9 @@ String monthKey(DateTime t) {
 }
 
 Map<String, StatsSummary> groupStats(
-    List<Trade> trades, String Function(Trade) key) {
+  List<Trade> trades,
+  String Function(Trade) key,
+) {
   final groups = <String, List<Trade>>{};
   for (final t in trades) {
     groups.putIfAbsent(key(t), () => []).add(t);

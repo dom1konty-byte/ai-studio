@@ -32,7 +32,12 @@ void main() {
     final lines = csv.substring(1).split('\r\n');
     expect(lines[0].split(',').length, csvHeader.length);
     expect(lines[0], startsWith('Дата (UTC+5),Инструмент'));
-    expect(lines[1], startsWith('2026-03-11 01:30,XAUUSD,Buy,OB,да,5.0,TP1,да,a; b,Нью-Йорк,0.2,100.0,,'));
+    expect(
+      lines[1],
+      startsWith(
+        '2026-03-11 01:30,XAUUSD,Buy,OB,да,5.0,TP1,да,a; b,Нью-Йорк,0.2,100.0,,',
+      ),
+    );
     expect(csv, contains('"Вход, ""рано""\nвторая строка"'));
   });
 

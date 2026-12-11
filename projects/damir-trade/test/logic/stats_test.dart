@@ -3,21 +3,24 @@ import 'package:damir_trade/logic/stats.dart';
 import 'package:damir_trade/logic/trade.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Trade t(TradeResult r, double rr,
-        {bool plan = true,
-        String sym = 'XAUUSD',
-        Zone zone = Zone.ob,
-        Session s = Session.london,
-        DateTime? at}) =>
-    Trade(
-        openedAt: at ?? DateTime.utc(2026, 3, 10, 8),
-        symbol: sym,
-        direction: Direction.buy,
-        zone: zone,
-        rr: rr,
-        result: r,
-        planFollowed: plan,
-        session: s);
+Trade t(
+  TradeResult r,
+  double rr, {
+  bool plan = true,
+  String sym = 'XAUUSD',
+  Zone zone = Zone.ob,
+  Session s = Session.london,
+  DateTime? at,
+}) => Trade(
+  openedAt: at ?? DateTime.utc(2026, 3, 10, 8),
+  symbol: sym,
+  direction: Direction.buy,
+  zone: zone,
+  rr: rr,
+  result: r,
+  planFollowed: plan,
+  session: s,
+);
 
 void main() {
   final trades = [
@@ -73,7 +76,10 @@ void main() {
     expect(weekKey(DateTime.utc(2026, 3, 8, 18)), '2026-03-02');
     // 31 марта 20:00 UTC = 1 апреля UTC+5.
     expect(monthKey(DateTime.utc(2026, 3, 31, 20)), '2026-04');
-    final w = statsByWeek([t(TradeResult.tp1, 5, at: sun), t(TradeResult.sl, -1)]);
+    final w = statsByWeek([
+      t(TradeResult.tp1, 5, at: sun),
+      t(TradeResult.sl, -1),
+    ]);
     expect(w.length, 1);
     expect(w['2026-03-09']!.total, 2);
     expect(statsByMonth([t(TradeResult.tp1, 5, at: sun)]).keys, ['2026-03']);
@@ -90,22 +96,23 @@ void main() {
 
   test('Trade toMap/fromMap', () {
     final x = Trade(
-        id: 3,
-        openedAt: DateTime.utc(2026, 3, 10, 8, 30),
-        symbol: 'GER40',
-        direction: Direction.sell,
-        zone: Zone.ifvg,
-        choch: true,
-        rr: 2.5,
-        result: TradeResult.partial,
-        planFollowed: false,
-        violations: const ['no_choch', 'moved_sl'],
-        session: Session.newYork,
-        sessionManual: true,
-        lot: 0.5,
-        riskUsd: 50,
-        screenshot: 'a.jpg',
-        note: 'заметка');
+      id: 3,
+      openedAt: DateTime.utc(2026, 3, 10, 8, 30),
+      symbol: 'GER40',
+      direction: Direction.sell,
+      zone: Zone.ifvg,
+      choch: true,
+      rr: 2.5,
+      result: TradeResult.partial,
+      planFollowed: false,
+      violations: const ['no_choch', 'moved_sl'],
+      session: Session.newYork,
+      sessionManual: true,
+      lot: 0.5,
+      riskUsd: 50,
+      screenshot: 'a.jpg',
+      note: 'заметка',
+    );
     final y = Trade.fromMap(x.toMap());
     expect(y.toMap(), x.toMap());
     expect(y.violations, ['no_choch', 'moved_sl']);

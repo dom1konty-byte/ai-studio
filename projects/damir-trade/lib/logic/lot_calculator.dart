@@ -38,16 +38,16 @@ class LotInput {
 
 class LotResult {
   const LotResult.error(this.error)
-      : lot = 0,
-        actualRiskUsd = 0,
-        riskUsd = 0,
-        stopPrice = 0,
-        stopPoints = 0,
-        slPrice = 0,
-        tp1 = 0,
-        lossPerLotUsd = 0,
-        pointValueUsd = 0,
-        warning = null;
+    : lot = 0,
+      actualRiskUsd = 0,
+      riskUsd = 0,
+      stopPrice = 0,
+      stopPoints = 0,
+      slPrice = 0,
+      tp1 = 0,
+      lossPerLotUsd = 0,
+      pointValueUsd = 0,
+      warning = null;
 
   const LotResult({
     required this.lot,
@@ -105,7 +105,9 @@ LotResult calculateLot(LotInput i) {
   // Риск в USD.
   final double riskUsd;
   if (i.riskMode == RiskMode.percent) {
-    if (i.balance <= 0) return const LotResult.error('Баланс должен быть больше 0');
+    if (i.balance <= 0) {
+      return const LotResult.error('Баланс должен быть больше 0');
+    }
     riskUsd = i.balance * i.riskValue / 100;
   } else {
     riskUsd = i.riskValue;
@@ -136,10 +138,14 @@ LotResult calculateLot(LotInput i) {
       return const LotResult.error('Стоп должен быть больше 0');
     }
     stopPrice = roundTo(pts * ins.pointSize, 10);
-    slPrice = roundTo(i.isBuy ? i.entry - stopPrice : i.entry + stopPrice,
-        ins.priceDigits);
+    slPrice = roundTo(
+      i.isBuy ? i.entry - stopPrice : i.entry + stopPrice,
+      ins.priceDigits,
+    );
   }
-  if (!(stopPrice > 0)) return const LotResult.error('Стоп должен быть больше 0');
+  if (!(stopPrice > 0)) {
+    return const LotResult.error('Стоп должен быть больше 0');
+  }
 
   // Перевод в USD.
   final double toUsd;
@@ -163,8 +169,9 @@ LotResult calculateLot(LotInput i) {
   final lot = roundTo(steps * ins.lotStep, decimalsOf(ins.lotStep));
 
   final tp1 = roundTo(
-      i.isBuy ? i.entry + 5 * stopPrice : i.entry - 5 * stopPrice,
-      ins.priceDigits);
+    i.isBuy ? i.entry + 5 * stopPrice : i.entry - 5 * stopPrice,
+    ins.priceDigits,
+  );
 
   String? warning;
   var finalLot = lot;
@@ -174,7 +181,8 @@ LotResult calculateLot(LotInput i) {
     actual = 0;
     final atMin = ins.minLot * lossPerLotUsd;
     final pct = i.balance > 0 ? ' (${_fmt(atMin / i.balance * 100, 1)}%)' : '';
-    warning = 'Лот меньше минимального ${ins.minLot}. '
+    warning =
+        'Лот меньше минимального ${ins.minLot}. '
         'При ${ins.minLot} риск = ${_fmt(atMin)}\$$pct';
   }
 

@@ -6,8 +6,10 @@ enum Direction {
 
   const Direction(this.label);
   final String label;
-  static Direction parse(String? s) =>
-      Direction.values.firstWhere((e) => e.name == s, orElse: () => Direction.buy);
+  static Direction parse(String? s) => Direction.values.firstWhere(
+    (e) => e.name == s,
+    orElse: () => Direction.buy,
+  );
 }
 
 enum Zone {
@@ -32,8 +34,10 @@ enum TradeResult {
 
   const TradeResult(this.label);
   final String label;
-  static TradeResult parse(String? s) =>
-      TradeResult.values.firstWhere((e) => e.name == s, orElse: () => TradeResult.sl);
+  static TradeResult parse(String? s) => TradeResult.values.firstWhere(
+    (e) => e.name == s,
+    orElse: () => TradeResult.sl,
+  );
 }
 
 class Trade {
@@ -105,53 +109,53 @@ class Trade {
     String? note,
     DateTime? createdAt,
     DateTime? updatedAt,
-  }) =>
-      Trade(
-        id: id ?? this.id,
-        openedAt: openedAt ?? this.openedAt,
-        instrumentId: instrumentId ?? this.instrumentId,
-        symbol: symbol ?? this.symbol,
-        direction: direction ?? this.direction,
-        zone: zone ?? this.zone,
-        choch: choch ?? this.choch,
-        rr: rr ?? this.rr,
-        result: result ?? this.result,
-        planFollowed: planFollowed ?? this.planFollowed,
-        violations: violations ?? this.violations,
-        session: session ?? this.session,
-        sessionManual: sessionManual ?? this.sessionManual,
-        lot: lot ?? this.lot,
-        riskUsd: riskUsd ?? this.riskUsd,
-        screenshot: screenshot ?? this.screenshot,
-        note: note ?? this.note,
-        createdAt: createdAt ?? this.createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-      );
+  }) => Trade(
+    id: id ?? this.id,
+    openedAt: openedAt ?? this.openedAt,
+    instrumentId: instrumentId ?? this.instrumentId,
+    symbol: symbol ?? this.symbol,
+    direction: direction ?? this.direction,
+    zone: zone ?? this.zone,
+    choch: choch ?? this.choch,
+    rr: rr ?? this.rr,
+    result: result ?? this.result,
+    planFollowed: planFollowed ?? this.planFollowed,
+    violations: violations ?? this.violations,
+    session: session ?? this.session,
+    sessionManual: sessionManual ?? this.sessionManual,
+    lot: lot ?? this.lot,
+    riskUsd: riskUsd ?? this.riskUsd,
+    screenshot: screenshot ?? this.screenshot,
+    note: note ?? this.note,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   Map<String, Object?> toMap() => {
-        if (id != null) 'id': id,
-        'opened_at': openedAt.toUtc().toIso8601String(),
-        'instrument_id': instrumentId,
-        'symbol': symbol,
-        'direction': direction.name,
-        'zone': zone.name,
-        'choch': choch ? 1 : 0,
-        'rr': rr,
-        'result': result.name,
-        'plan_followed': planFollowed ? 1 : 0,
-        'violations': violations.join(','),
-        'session': session.name,
-        'session_manual': sessionManual ? 1 : 0,
-        'lot': lot,
-        'risk_usd': riskUsd,
-        'screenshot': screenshot,
-        'note': note,
-        'created_at': createdAt?.toUtc().toIso8601String(),
-        'updated_at': updatedAt?.toUtc().toIso8601String(),
-      };
+    if (id != null) 'id': id,
+    'opened_at': openedAt.toUtc().toIso8601String(),
+    'instrument_id': instrumentId,
+    'symbol': symbol,
+    'direction': direction.name,
+    'zone': zone.name,
+    'choch': choch ? 1 : 0,
+    'rr': rr,
+    'result': result.name,
+    'plan_followed': planFollowed ? 1 : 0,
+    'violations': violations.join(','),
+    'session': session.name,
+    'session_manual': sessionManual ? 1 : 0,
+    'lot': lot,
+    'risk_usd': riskUsd,
+    'screenshot': screenshot,
+    'note': note,
+    'created_at': createdAt?.toUtc().toIso8601String(),
+    'updated_at': updatedAt?.toUtc().toIso8601String(),
+  };
 
   factory Trade.fromMap(Map<String, Object?> m) {
-    DateTime? dt(Object? v) => v == null ? null : DateTime.parse(v as String).toUtc();
+    DateTime? dt(Object? v) =>
+        v == null ? null : DateTime.parse(v as String).toUtc();
     final v = (m['violations'] as String?) ?? '';
     return Trade(
       id: m['id'] as int?,

@@ -2,7 +2,8 @@ import 'package:damir_trade/logic/sessions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Время по UTC+5 -> момент UTC.
-DateTime at(int h, int m) => DateTime.utc(2026, 3, 10, h, m).subtract(localOffset);
+DateTime at(int h, int m) =>
+    DateTime.utc(2026, 3, 10, h, m).subtract(localOffset);
 
 void main() {
   final cases = <(int, int, Session)>[
@@ -24,15 +25,27 @@ void main() {
   }
 
   test('границы настраиваются', () {
-    const b = SessionBounds(asiaStart: 6 * 60, asiaEnd: 10 * 60,
-        londonStart: 10 * 60, londonEnd: 15 * 60, nyStart: 15 * 60, nyEnd: 23 * 60);
+    const b = SessionBounds(
+      asiaStart: 6 * 60,
+      asiaEnd: 10 * 60,
+      londonStart: 10 * 60,
+      londonEnd: 15 * 60,
+      nyStart: 15 * 60,
+      nyEnd: 23 * 60,
+    );
     expect(detectSession(at(5, 30), b), Session.outside);
     expect(detectSession(at(10, 0), b), Session.london);
     expect(detectSession(at(23, 0), b), Session.outside);
   });
 
   test('не зависит от пояса входного DateTime', () {
-    expect(detectSession(DateTime.utc(2026, 3, 10, 20, 30)), Session.newYork); // 01:30 UTC+5
-    expect(detectSession(DateTime.utc(2026, 3, 10, 21, 0)), Session.outside); // 02:00
+    expect(
+      detectSession(DateTime.utc(2026, 3, 10, 20, 30)),
+      Session.newYork,
+    ); // 01:30 UTC+5
+    expect(
+      detectSession(DateTime.utc(2026, 3, 10, 21, 0)),
+      Session.outside,
+    ); // 02:00
   });
 }

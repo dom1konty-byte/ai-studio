@@ -4,7 +4,10 @@ import 'trade.dart';
 const String csvBom = '﻿';
 
 String csvEscape(String v) {
-  if (v.contains(',') || v.contains('"') || v.contains('\n') || v.contains('\r')) {
+  if (v.contains(',') ||
+      v.contains('"') ||
+      v.contains('\n') ||
+      v.contains('\r')) {
     return '"${v.replaceAll('"', '""')}"';
   }
   return v;
@@ -40,22 +43,24 @@ String _num(double? v) => v == null ? '' : v.toString();
 String buildTradesCsv(List<Trade> trades) {
   final rows = <String>[csvHeader.map(csvEscape).join(',')];
   for (final t in trades) {
-    rows.add([
-      _date(t.openedAt),
-      t.symbol,
-      t.direction.label,
-      t.zone.label,
-      t.choch ? 'да' : 'нет',
-      _num(t.rr),
-      t.result.label,
-      t.planFollowed ? 'да' : 'нет',
-      t.violations.join('; '),
-      t.session.label,
-      _num(t.lot),
-      _num(t.riskUsd),
-      t.screenshot ?? '',
-      t.note,
-    ].map(csvEscape).join(','));
+    rows.add(
+      [
+        _date(t.openedAt),
+        t.symbol,
+        t.direction.label,
+        t.zone.label,
+        t.choch ? 'да' : 'нет',
+        _num(t.rr),
+        t.result.label,
+        t.planFollowed ? 'да' : 'нет',
+        t.violations.join('; '),
+        t.session.label,
+        _num(t.lot),
+        _num(t.riskUsd),
+        t.screenshot ?? '',
+        t.note,
+      ].map(csvEscape).join(','),
+    );
   }
   return '$csvBom${rows.join('\r\n')}\r\n';
 }
