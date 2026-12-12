@@ -30,6 +30,7 @@
 | product-manager, copywriter | `sprint-prioritizer`, `feedback-synthesizer`, `content-creator`, `app-store-optimizer` — contains-studio |
 | studio-director | `studio-producer` — contains-studio |
 | market-researcher | `trend-researcher` — contains-studio (идея) |
+| icon-designer, onboarding-designer, firebase-developer, prompt-engineer | написаны заново |
 | client-manager | `support-responder` — contains-studio (идея) |
 | growth-analyst | `analytics-reporter`, `feedback-synthesizer` — contains-studio (идея) |
 | bot-developer | написан заново; навык `telegram-bot` — свой, по документации grammY |

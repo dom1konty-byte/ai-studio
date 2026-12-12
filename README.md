@@ -2,7 +2,7 @@
 
 > Короткая шпаргалка для Дамира — `START.md`.
 
-Студия для Claude Code: директор + 19 сотрудников-агентов, навыки и команды. Делает **Android-приложения (Flutter)**, **сайты, лендинги и веб-приложения на Firebase**, **Telegram-ботов**, **программы для Windows**. Все проекты лежат здесь, каждый в своей папке `projects/<имя>/`.
+Студия для Claude Code: директор + 23 сотрудника-агента, навыки и команды. Делает **Android-приложения (Flutter)**, **сайты, лендинги и веб-приложения на Firebase**, **Telegram-ботов**, **программы для Windows**. Все проекты лежат здесь, каждый в своей папке `projects/<имя>/`.
 
 **1 сессия = 1 проект.** В начале сессии директор спрашивает: новый проект, какой из существующих или «Офис студии» (правки самой студии). После `/new-project` он выдаёт текст для старта новой сессии этого проекта.
 
@@ -95,10 +95,11 @@ GitHub → репозиторий → **Actions** → workflow с именем �
 | Архитектура | architect (только сложные решения) | Opus |
 | Продукт | product-manager, copywriter | Sonnet, Haiku |
 | Рынок и клиенты | market-researcher (стоит ли делать), client-manager (письма клиентам Fiverr) | Sonnet, Haiku |
-| Дизайн | ui-designer | Sonnet |
+| Дизайн | ui-designer, icon-designer (иконки/графика), onboarding-designer (первый запуск) | Sonnet |
 | Мобильный | flutter-developer | Sonnet |
-| Боты | bot-developer (Telegram, на компьютере или в Cloudflare) | Sonnet |
-| Веб | web-developer, backend-architect, seo-specialist | Sonnet, Sonnet, Haiku |
+| Боты | bot-developer (Telegram) | Sonnet |
+| ИИ-функции | prompt-engineer (промпты, модели в приложениях) | Sonnet |
+| Веб | web-developer, firebase-developer (бэкенд), backend-architect, seo-specialist | Sonnet |
 | Windows | windows-developer (заготовка) | Sonnet |
 | Качество | test-engineer, code-reviewer, security-auditor | Sonnet |
 | Отладка | debugger (только непонятные ошибки) | Opus |

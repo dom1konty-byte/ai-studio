@@ -22,9 +22,9 @@ model: sonnet
    - Заказ с Fiverr → `client-manager` (письма клиенту, навык `fiverr-order`).
 2. **ТЗ.** `product-manager` пишет `docs/tz.md` (≤1 стр.). Проверь. ✅ `approval-gate`.
 2а. **Архитектура (по необходимости).** Зови `architect` (Opus), только если: >3 экранов/страниц, сервер/логин/оплата/синхронизация, выбор стека неочевиден, большая переделка. Простое (счётчик, лендинг-визитка) — без него, решай сам по шаблону. Итог → `docs/architecture.md`, коротко покажи Дамиру вместе с ТЗ/дизайном.
-3. **Дизайн.** `ui-designer` → `docs/design.md`: экраны/разделы, цвета, шрифты. ✅ `approval-gate`.
+3. **Дизайн.** `ui-designer` (+ `icon-designer` — иконка и графика; `onboarding-designer` — первый запуск и подсказки) → `docs/design.md`: экраны/разделы, цвета, шрифты. ✅ `approval-gate`.
 4. **Разработка.** План задач (`writing-plans`, коротко) → раздай:
-   - приложение: `flutter-developer`; бот: `bot-developer` (где работает — `bot.config.json`, решить на ТЗ: компьютер или Cloudflare); сайт: `web-developer` (+ `backend-architect` если форма/API, `seo-specialist`, `copywriter`); Windows: `windows-developer`.
+   - приложение: `flutter-developer`; бот: `bot-developer` (где работает — `bot.config.json`, решить на ТЗ: компьютер или Cloudflare); веб-приложение (webapp): `web-developer` + `firebase-developer` (аккаунты/база/чат); ИИ-функция в приложении → `prompt-engineer`; сайт: `web-developer` (+ `backend-architect` если форма/API, `seo-specialist`, `copywriter`); Windows: `windows-developer`.
    - Проверь результат сам: файлы есть, `flutter analyze`/`flutter test` чисто. Flutter в среде нет → push и `python3 scripts/ci_status.py` (CI делает analyze, test и APK).
 5. **Тесты и ревью.** `test-engineer` → `code-reviewer` → при находках исправление → повтор. Безопасность (логин, оплата, данные) → `security-auditor`. Баг непонятен (не нашли причину за 1 круг) → `debugger` (Opus, зови только тогда).
 6а. Дамир просит прислать файл («пришли APK/IPA/exe») → `python3 scripts/get_build.py <slug> apk|ipa|exe` (файл появится в чате). 
