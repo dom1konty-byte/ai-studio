@@ -1,0 +1,93 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,300,0,0&display=block" rel="stylesheet">
+<style>
+:root{--bg:#0F1011;--s1:#17191A;--s2:#222527;--ln:#2C2F31;--tx:#ECE8DE;--tx2:#9D9A91;--ac:#D8A24A;--ok:#62C08A;--no:#EA6A5E;--buy:#7FB3E8;--sell:#E39A5F}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#1c1d1f;font-family:'IBM Plex Sans',sans-serif;color:var(--tx);display:flex;gap:28px;padding:28px}
+.ms{font-family:'Material Symbols Outlined';font-size:20px;line-height:1;vertical-align:middle;color:var(--tx2)}
+.m{font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
+.ph{width:380px;height:800px;background:var(--bg);border-radius:28px;overflow:hidden;display:flex;flex-direction:column;border:1px solid #333;position:relative}
+.sb{height:28px;font-size:12px;color:var(--tx2);display:flex;justify-content:space-between;padding:8px 20px 0}
+.ab{display:flex;justify-content:space-between;align-items:center;padding:12px 20px}
+.ab h1{font-size:20px;font-weight:600}
+.ct{flex:1;padding:0 20px}
+.nav{height:64px;display:flex;justify-content:space-around;align-items:center;border-top:1px solid var(--ln)}
+.nav span{font-family:'Material Symbols Outlined';font-size:24px;color:var(--tx2)}.nav .on{color:var(--ac)}
+/* minimal inputs: underline */
+.u{display:flex;justify-content:space-between;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--ln)}
+.u label{font-size:13px;color:var(--tx2)}.u .v{font-size:17px}
+.tg{display:flex;gap:16px;font-size:14px;color:var(--tx2)}.tg .on{color:var(--tx);border-bottom:2px solid var(--ac);padding-bottom:2px}
+.sym{font-size:22px;font-weight:500}
+.lotc{font-size:12px;color:var(--tx2);margin-top:18px}.lot{font-size:56px;font-weight:500;line-height:1}
+.tag{position:absolute;top:-2px;left:0;right:0;text-align:center;font-size:13px;color:var(--ac);background:#1c1d1f;padding:0 0 6px}
+.res{padding:0 20px 14px}
+.r{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;font-size:15px}
+.r .k{color:var(--tx2);font-size:13px;width:52px}.r .p{flex:1}.r .d{text-align:right}
+.no{color:var(--no)}.ok{color:var(--ok)}
+.btn{display:flex;gap:10px;margin-top:10px}.btn div{flex:1;height:44px;border:1px solid var(--ln);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px}
+.btn .pr{background:var(--ac);color:var(--bg);border:0;font-weight:600}
+.trio{display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--ln);border-bottom:1px solid var(--ln);margin-top:16px}
+.trio div{padding:12px 0;text-align:center}.trio div+div{border-left:1px solid var(--ln)}
+.trio b{display:block;font-size:20px;font-weight:500}.trio i{font-style:normal;font-size:11px;color:var(--tx2)}
+.bar{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:16px 0 6px}
+.lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--tx2)}
+.hint{font-size:12px;color:var(--tx2);margin-top:8px}
+</style></head><body>
+
+<!-- A: Тикет -->
+<div class="ph"><div class="sb"><span class="m">10:40</span><span>84%</span></div>
+<div class="ab"><h1>Калькулятор</h1><span class="ms">settings</span></div>
+<div class="ct">
+ <div class="u"><span class="sym m">XAUUSD</span><span class="tg"><span class="on" style="color:var(--buy)">Buy</span><span>Sell</span></span></div>
+ <div class="u"><label>Баланс</label><span class="v m">10 000 $</span></div>
+ <div class="u"><label>Риск <span class="tg" style="display:inline-flex;margin-left:8px;font-size:12px"><span class="on">%</span><span>$</span></span></label><span class="v m">1 %</span></div>
+ <div class="u"><label>Вход</label><span class="v m">2650.00</span></div>
+ <div class="u"><label>Стоп <span class="tg" style="display:inline-flex;margin-left:8px;font-size:12px"><span class="on">цена</span><span>пункты</span></span></label><span class="v m">2645.00</span></div>
+ <div class="lotc">Лот</div><div class="lot m">0.20</div>
+</div>
+<div class="res">
+ <div class="r"><span class="k">SL</span><span class="p m">2645.00</span><span class="d m no">−100 $</span></div>
+ <div class="r"><span class="k">TP1</span><span class="p m">2675.00</span><span class="d m ok">+500 $</span></div>
+ <div class="r" style="border-top:1px solid var(--ln)"><span class="k" style="width:auto">50% на TP1 → БУ</span><span class="d m ok">+250 $</span></div>
+ <div class="btn"><div>В дневник</div><div class="pr">Копировать</div></div>
+</div>
+<div class="nav"><span>task_alt</span><span class="on">calculate</span><span>menu_book</span><span>bar_chart</span></div></div>
+
+<!-- B: Три числа -->
+<div class="ph"><div class="sb"><span class="m">10:40</span><span>84%</span></div>
+<div class="ab"><h1>Калькулятор</h1><span class="ms">settings</span></div>
+<div class="ct">
+ <div class="u"><span class="sym m">XAUUSD</span><span class="tg"><span class="on" style="color:var(--buy)">Buy</span><span>Sell</span></span></div>
+ <div class="u"><label>Баланс · риск</label><span class="v m">10 000 $ · 1 %</span></div>
+ <div class="u"><label>Вход</label><span class="v m">2650.00</span></div>
+ <div class="u"><label>Стоп</label><span class="v m">2645.00</span></div>
+ <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:22px">
+  <div><div class="lotc" style="margin:0">Лот</div><div class="lot m">0.20</div></div>
+  <div style="text-align:right;font-size:13px;color:var(--tx2);line-height:1.7">SL <span class="m" style="color:var(--tx)">2645.00</span><br>TP1 <span class="m" style="color:var(--tx)">2675.00</span></div>
+ </div>
+ <div class="trio">
+  <div><b class="m no">−100</b><i>стоп, $</i></div>
+  <div><b class="m ok">+500</b><i>TP1, $</i></div>
+  <div><b class="m ok">+250</b><i>50% + БУ, $</i></div>
+ </div>
+</div>
+<div class="res"><div class="btn"><div>В дневник</div><div class="pr">Копировать</div></div></div>
+<div class="nav"><span>task_alt</span><span class="on">calculate</span><span>menu_book</span><span>bar_chart</span></div></div>
+
+<!-- C: Шкала -->
+<div class="ph"><div class="sb"><span class="m">10:40</span><span>84%</span></div>
+<div class="ab"><h1>Калькулятор</h1><span class="ms">settings</span></div>
+<div class="ct">
+ <div class="u"><span class="sym m">XAUUSD</span><span class="tg"><span class="on" style="color:var(--buy)">Buy</span><span>Sell</span></span></div>
+ <div class="u"><label>Баланс · риск</label><span class="v m">10 000 $ · 1 %</span></div>
+ <div class="u"><label>Вход</label><span class="v m">2650.00</span></div>
+ <div class="u"><label>Стоп</label><span class="v m">2645.00</span></div>
+ <div style="text-align:center;margin-top:26px"><div class="lotc" style="margin:0">Лот</div><div class="lot m">0.20</div></div>
+ <div class="bar"><div style="flex:1;background:var(--no)"></div><div style="width:3px;background:var(--bg)"></div><div style="flex:5;background:var(--ok);opacity:.85"></div></div>
+ <div class="lbl m"><span>2645.00</span><span>вход 2650.00</span><span>2675.00</span></div>
+ <div class="lbl m" style="margin-top:4px;font-size:15px"><span class="no">−100 $</span><span class="ok">+500 $</span></div>
+ <div class="hint">На TP1 закрыть 50% и стоп в БУ → <span class="m ok">+250 $</span></div>
+</div>
+<div class="res"><div class="btn"><div>В дневник</div><div class="pr">Копировать</div></div></div>
+<div class="nav"><span>task_alt</span><span class="on">calculate</span><span>menu_book</span><span>bar_chart</span></div></div>
+</body></html>

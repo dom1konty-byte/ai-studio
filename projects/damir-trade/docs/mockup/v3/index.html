@@ -1,0 +1,100 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,300,0,0&display=block" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#2a2a2c;font-family:Inter,sans-serif;display:flex;gap:26px;padding:28px}
+.ms{font-family:'Material Symbols Outlined';font-size:24px;line-height:1}
+.ph{width:375px;height:812px;background:#000;border-radius:36px;overflow:hidden;position:relative;color:#fff;font-feature-settings:"tnum"}
+.sb{height:44px;font-size:14px;font-weight:600;display:flex;justify-content:space-between;padding:14px 28px 0}
+.hd{display:flex;justify-content:space-between;align-items:center;padding:18px 22px 0}
+.hd h1{font-size:34px;font-weight:600;letter-spacing:-.5px}
+.gear{width:46px;height:46px;border-radius:50%;background:#1a1a1c;border:1px solid #2a2a2c;display:flex;align-items:center;justify-content:center;color:#ddd}
+.sub{font-size:16px;color:#8d8d92;padding:14px 22px 0}
+.bigrow{display:flex;justify-content:space-between;align-items:center;padding:2px 22px 0}
+.big{font-size:56px;font-weight:600;letter-spacing:-1.5px}.big small{font-size:24px;color:#8d8d92;font-weight:500;margin-left:4px}
+.pill{background:#f2f2f0;color:#111;border-radius:30px;padding:13px 20px;font-size:15px;font-weight:600}
+.card{margin:16px 18px 0;border-radius:24px;padding:20px 22px;color:#2b2b2e;position:relative;box-shadow:0 18px 30px rgba(0,0,0,.35)}
+.silver{background:linear-gradient(115deg,#c9cacd 0%,#a9aaae 30%,#d7d8db 52%,#a3a4a8 75%,#c4c5c8 100%)}
+.gold{background:linear-gradient(115deg,#dccb9a 0%,#c3a873 35%,#e2d3a5 55%,#bfa36c 80%,#d9c795 100%)}
+.lbl{font-size:11.5px;letter-spacing:3.2px;font-weight:600;text-transform:uppercase}
+.pct{font-size:44px;font-weight:700;margin:14px 0 10px;letter-spacing:-1px}
+.bar{height:5px;border-radius:3px;background:rgba(0,0,0,.15)}.bar i{display:block;height:5px;border-radius:3px;background:#2b2b2e}
+.cap{font-size:13px;margin-top:10px;color:#3a3a3e}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#f3f3f1;border-radius:34px 34px 0 0;padding:20px 18px 120px;color:#111}
+.row{background:#fff;border-radius:22px;padding:15px 18px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;font-size:16px;border:1px solid #ececea}
+.row .g{color:#8d8d92;font-size:13px}
+.ck{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #f0f0ee;font-size:15px}
+.ck:last-child{border:0}
+.dot{width:22px;height:22px;border-radius:50%;border:1.5px solid #c8c8cc;flex:none;display:flex;align-items:center;justify-content:center}
+.dot.on{background:#111;border-color:#111}.dot.on:after{content:'';width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.grp{background:#fff;border-radius:22px;padding:4px 18px;margin-bottom:10px;border:1px solid #ececea}
+.gt{font-size:11px;letter-spacing:2.5px;color:#8d8d92;font-weight:600;text-transform:uppercase;padding:12px 0 4px;display:flex;justify-content:space-between}
+.blk{background:#111113;color:#fff;border-radius:30px;padding:18px;text-align:center;font-size:17px;font-weight:500;margin-bottom:10px;display:flex;justify-content:center;gap:8px;align-items:center}
+.no{color:#e0524a}.ok{color:#1f9d55}
+.nav{position:absolute;left:16px;bottom:22px;width:268px;height:62px;background:#fff;border-radius:31px;display:flex;align-items:center;justify-content:space-around;padding:0 8px;box-shadow:0 8px 24px rgba(0,0,0,.18);color:#222}
+.nav .a{display:flex;align-items:center;gap:6px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.08);border-radius:24px;padding:9px 14px;font-weight:600;font-size:14px}
+.fab{position:absolute;right:16px;bottom:22px;width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#6d52ee,#4a2fd0);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 26px rgba(90,60,230,.55)}
+.fab .ms{font-size:30px}
+.tr{display:flex;justify-content:space-between;align-items:center}.tr b{font-weight:600}.tr .s{font-size:12.5px;color:#8d8d92;margin-top:3px}
+</style></head><body>
+
+<!-- 1 Чек-лист -->
+<div class="ph"><div class="sb"><span>16:42</span><span>●●●</span></div>
+<div class="hd"><h1>Чек-лист</h1><div class="gear"><span class="ms">settings</span></div></div>
+<div class="sub">Готовность к входу</div>
+<div class="bigrow"><div class="big">5<small>/ 8</small></div><div class="pill">Сбросить</div></div>
+<div class="card silver" style="padding:16px 22px"><div class="lbl">План TRADE_SHARK · <span class="no">вход запрещён</span></div>
+<div class="bar" style="margin-top:14px"><i style="width:62%"></i></div><div class="cap">Не хватает: CHoCH на младшем ТФ · Вход по тренду · Не по чуйке</div></div>
+<div class="sheet" style="top:398px">
+ <div class="grp"><div class="gt"><span>Структура HTF</span><span>3/3</span></div>
+  <div class="ck"><i class="dot on"></i>BOS / CHoCH на HTF</div><div class="ck"><i class="dot on"></i>Ликвидность отмечена</div><div class="ck"><i class="dot on"></i>Зона отмечена</div></div>
+ <div class="grp"><div class="gt"><span>Вход</span><span>1/3</span></div>
+  <div class="ck"><i class="dot on"></i>Цена в зоне OB/FVG/BB/IFVG</div><div class="ck"><i class="dot"></i>CHoCH на младшем ТФ</div></div>
+</div>
+<div class="nav"><span class="a"><span class="ms">task_alt</span>План</span><span class="ms">calculate</span><span class="ms">menu_book</span><span class="ms">bar_chart</span></div>
+<div class="fab"><span class="ms">lock</span></div></div>
+
+<!-- 2 Лот -->
+<div class="ph"><div class="sb"><span>16:42</span><span>●●●</span></div>
+<div class="hd"><h1>Лот</h1><div class="gear"><span class="ms">settings</span></div></div>
+<div class="sub">XAUUSD · Buy · риск 1%</div>
+<div class="bigrow"><div class="big">0.20<small>лот</small></div><div class="pill">Копировать</div></div>
+<div class="card gold"><div class="lbl">Сделка · RR 1:5</div>
+ <div class="tr" style="margin-top:16px;font-size:16px"><span>SL&nbsp; 2645.00</span><b class="no">−100 $</b></div>
+ <div class="tr" style="margin-top:10px;font-size:16px"><span>TP1 2675.00</span><b class="ok">+500 $</b></div>
+ <div class="tr" style="margin-top:10px;font-size:13px;color:#4a4a4e"><span>50% на TP1 → БУ</span><b class="ok">+250 $</b></div></div>
+<div class="sheet" style="top:420px">
+ <div class="row"><span class="g">Инструмент</span><span>XAUUSD ›</span></div>
+ <div class="row"><span class="g">Баланс · риск</span><span>10 000 $ · 1 %</span></div>
+ <div class="row"><span class="g">Вход</span><span>2650.00</span></div>
+ <div class="row"><span class="g">Стоп · цена</span><span>2645.00</span></div>
+</div>
+<div class="nav"><span class="ms">task_alt</span><span class="a"><span class="ms">calculate</span>Лот</span><span class="ms">menu_book</span><span class="ms">bar_chart</span></div>
+<div class="fab"><span class="ms">add</span></div></div>
+
+<!-- 3 Дневник -->
+<div class="ph"><div class="sb"><span>16:42</span><span>●●●</span></div>
+<div class="hd"><h1>Дневник</h1><div class="gear"><span class="ms">settings</span></div></div>
+<div class="sub">Итог за неделю</div>
+<div class="bigrow"><div class="big">+12.4<small>RR</small></div><div class="pill">Неделя ›</div></div>
+<div class="card silver"><div class="lbl">Строго по плану</div><div class="pct">79%</div><div class="bar"><i style="width:79%"></i></div><div class="cap">19 из 24 сделок без нарушений</div></div>
+<div class="sheet" style="top:470px">
+ <div class="row"><div><b>XAUUSD</b> Buy · OB<div class="g">11.12 · Нью-Йорк · TP1</div></div><b class="ok">+5.0</b></div>
+ <div class="row"><div><b>NAS100</b> Sell · FVG<div class="g no">11.12 · Лондон · нарушено 2</div></div><b class="no">−1.0</b></div>
+ <div class="row"><div><b>EURUSD</b> Buy · IFVG<div class="g">10.12 · Лондон · BE</div></div><b>0.0</b></div>
+</div>
+<div class="nav"><span class="ms">task_alt</span><span class="ms">calculate</span><span class="a"><span class="ms">menu_book</span>Дневник</span><span class="ms">bar_chart</span></div>
+<div class="fab"><span class="ms">add</span></div></div>
+
+<!-- 4 Статистика -->
+<div class="ph"><div class="sb"><span>16:42</span><span>●●●</span></div>
+<div class="hd"><h1>Статистика</h1><div class="gear"><span class="ms">settings</span></div></div>
+<div class="sheet" style="top:130px;padding-top:24px">
+ <div class="card gold" style="margin:0 0 -70px;padding-bottom:84px"><div class="tr"><span class="lbl">Винрейт</span><b>58%</b></div></div>
+ <div class="card silver" style="margin:0"><div class="lbl">По плану · декабрь</div><div class="pct">79%</div><div class="bar"><i style="width:79%"></i></div><div class="cap">24 сделки · средний RR +1.9</div></div>
+ <div class="row" style="margin-top:18px"><span>По инструментам</span><span class="g">›</span></div>
+ <div class="row"><div><span class="g">Лучшая сессия</span><div style="margin-top:2px">Лондон</div></div><b style="font-size:22px">71%</b></div>
+</div>
+<div class="nav"><span class="ms">task_alt</span><span class="ms">calculate</span><span class="ms">menu_book</span><span class="a"><span class="ms">bar_chart</span>Стат.</span></div>
+<div class="fab"><span class="ms">add</span></div></div>
+</body></html>
