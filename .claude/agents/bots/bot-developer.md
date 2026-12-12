@@ -17,4 +17,4 @@ model: sonnet
 - Работай только в `projects/<slug>/`. Отчёт: команды бота, как проверить, результат check/test (ошибки — полностью).
 
 ## Навыки
-- Навыки: `telegram-bot`, `test-driven-development`, `privacy-policy`.
+- Навыки: `telegram-bot`, `test-driven-development`, `privacy-policy`, `karpathy-guidelines` (простота, думать до кода, точечные правки).
