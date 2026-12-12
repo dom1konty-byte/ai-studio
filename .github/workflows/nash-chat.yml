@@ -1,0 +1,57 @@
+# Проверка и сборка сайта «Наш чат». Создано /new-project.
+name: "nash-chat"
+
+on:
+  push:
+    paths: ["projects/nash-chat/**", ".github/workflows/nash-chat.yml"]
+  pull_request:
+    paths: ["projects/nash-chat/**", ".github/workflows/nash-chat.yml"]
+  workflow_dispatch:
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/nash-chat
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Проверка HTML
+        id: html
+        run: npx --yes html-validate@9 "site/**/*.html"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nash-chat-site
+          path: projects/nash-chat/site
+          retention-days: 30
+      # Публикация на Cloudflare Pages: только из main (= после «да» на Выпуске) и только если заданы секреты.
+      - name: Публикация (Cloudflare Pages)
+        id: publish
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Секретов Cloudflare нет — сайт не опубликован. См. навык landing-page, раздел «Деплой»."
+            exit 0
+          fi
+          npx --yes wrangler@4 pages project create nash-chat --production-branch=main 2>/dev/null || true
+          npx --yes wrangler@4 pages deploy site --project-name=nash-chat --branch=main
+          echo "Сайт: https://nash-chat.pages.dev"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+  board:
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [site]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
