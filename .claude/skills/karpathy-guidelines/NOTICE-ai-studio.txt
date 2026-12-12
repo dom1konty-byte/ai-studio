@@ -1,0 +1,1 @@
+Оригинал: https://github.com/multica-ai/andrej-karpathy-skills (MIT), по наблюдениям Andrej Karpathy. Без изменений.

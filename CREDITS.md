@@ -13,6 +13,7 @@
 | Навык `app-store-optimization` | [alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills) — Alireza Rezvani | MIT | описание сужено под Google Play, пометка об офлайн-оценках, добавлен `scripts/check_listing.py` (у оригинальных скриптов нет командной строки), убраны примеры JSON |
 | Навык `humanizer` | [blader/humanizer](https://github.com/blader/humanizer) — Max Bain | MIT | без изменений |
 | Навык `humanizer-ru` | [ilyautov/humanizer-ru](https://github.com/ilyautov/humanizer-ru) | MIT | без изменений (убрана папка agents/ для Codex) |
+| Навык `karpathy-guidelines` | [multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) (по наблюдениям Andrej Karpathy) | MIT | без изменений |
 | Навык `unslop-anything` | [erkamyaman/unslop-anything](https://github.com/erkamyaman/unslop-anything) — Erkam Yaman | MIT | без изменений (убрана папка agents/ для Codex) |
 | Навыки `aso`, `copywriting`, `copy-editing`, `cro`, `competitor-profiling`, `customer-research`, `churn-prevention` | [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) — Corey Haines | MIT | контекст продукта → `projects/<slug>/docs/`, убраны evals |
 

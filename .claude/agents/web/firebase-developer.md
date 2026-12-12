@@ -19,4 +19,4 @@ model: sonnet
 - Работай только в `projects/<slug>/`. Отчёт: что настроено, какие правила, как проверено.
 
 ## Навыки
-- Навыки: `firebase`, `e2e-encryption` (если нужна секретная переписка), `test-driven-development`.
+- Навыки: `firebase`, `e2e-encryption` (если нужна секретная переписка), `test-driven-development`, `karpathy-guidelines` (простота, думать до кода, точечные правки).
