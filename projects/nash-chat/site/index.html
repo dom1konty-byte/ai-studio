@@ -2,61 +2,123 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Наш чат</title>
-  <meta name="description" content="приватный веб-чат на ДВОИХ (Дамир и его девушка), пока без лишнего — чистый чат. Веб-приложение (открывается в браузере на телефоне и ПК, можно добавить на экран Домой как PWA), своё название и дизайн, тёмная тема. Только двое: связь по общему секретному «коду пары» (создал код → она ввела тот же код → вы в одном чате), без регистрации по номеру и без поиска контактов. Функции v1 (минимум): вход по коду пары, личный чат в реальном времени (текст), статус «онлайн/печатает», время сообщений, «доставлено/прочитано», отправка фото. Сервер и реальное время — Firebase (Firestore + Firebase Auth anonymous + Firebase Storage для фото + Firebase Hosting). Все ключи Firebase — это публичные web-ключи (их можно в коде), но доступ к данным закрыть правилами Firestore так, чтобы читать/писать мог только тот, кто знает код пары (пара = отдельный документ/коллекция по коду). Предупредить: это НЕ end-to-end шифрование как Signal (сообщения лежат в Firebase владельца) — для личного чата достаточно; E2E — v2. Пакеты: чистый HTML/CSS/JS или лёгкий фреймворк, Firebase JS SDK. PWA: manifest + иконка + «добавить на экран Домой», офлайн-заглушка. Проверить webapp-testing и unslop-anything. Тесты: вход по коду, отправка/получение сообщения в реальном времени между двумя вкладками, правила Firestore (чужой код не видит чужой чат). v2: сердечки-реакции, счётчик «вместе N дней», общий фон, голосовые, end-to-end шифрование. Позвать architect (модель данных пары в Firestore + правила безопасности) и security-auditor (правила доступа, чтобы переписку не прочитал посторонний). Деплой: Firebase Hosting или Cloudflare Pages.">
-  <link rel="canonical" href="https://example.com/">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="Наш чат">
-  <meta property="og:description" content="приватный веб-чат на ДВОИХ (Дамир и его девушка), пока без лишнего — чистый чат. Веб-приложение (открывается в браузере на телефоне и ПК, можно добавить на экран Домой как PWA), своё название и дизайн, тёмная тема. Только двое: связь по общему секретному «коду пары» (создал код → она ввела тот же код → вы в одном чате), без регистрации по номеру и без поиска контактов. Функции v1 (минимум): вход по коду пары, личный чат в реальном времени (текст), статус «онлайн/печатает», время сообщений, «доставлено/прочитано», отправка фото. Сервер и реальное время — Firebase (Firestore + Firebase Auth anonymous + Firebase Storage для фото + Firebase Hosting). Все ключи Firebase — это публичные web-ключи (их можно в коде), но доступ к данным закрыть правилами Firestore так, чтобы читать/писать мог только тот, кто знает код пары (пара = отдельный документ/коллекция по коду). Предупредить: это НЕ end-to-end шифрование как Signal (сообщения лежат в Firebase владельца) — для личного чата достаточно; E2E — v2. Пакеты: чистый HTML/CSS/JS или лёгкий фреймворк, Firebase JS SDK. PWA: manifest + иконка + «добавить на экран Домой», офлайн-заглушка. Проверить webapp-testing и unslop-anything. Тесты: вход по коду, отправка/получение сообщения в реальном времени между двумя вкладками, правила Firestore (чужой код не видит чужой чат). v2: сердечки-реакции, счётчик «вместе N дней», общий фон, голосовые, end-to-end шифрование. Позвать architect (модель данных пары в Firestore + правила безопасности) и security-auditor (правила доступа, чтобы переписку не прочитал посторонний). Деплой: Firebase Hosting или Cloudflare Pages.">
-  <meta property="og:image" content="og-image.png">
-  <link rel="stylesheet" href="styles.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Наш чат"}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dmr chat</title>
+  <meta name="description" content="Приватный чат на двоих.">
+  <meta name="theme-color" content="#160D10">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Dmr chat">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <header class="header">
-    <div class="container header__row">
-      <a class="logo" href="#">Наш чат</a>
-      <nav class="nav"><a href="#features">Преимущества</a><a href="#steps">Как работает</a><a href="#faq">Вопросы</a></nav>
-      <a class="btn" href="#form">Оставить заявку</a>
-    </div>
-  </header>
-  <main>
-    <section class="hero container">
-      <h1>Заголовок-выгода</h1>
-      <p class="lead">Подзаголовок: кому и чем поможем.</p>
-      <a class="btn btn--big" href="#form">Оставить заявку</a>
-    </section>
-    <section id="features" class="container">
-      <h2>Преимущества</h2>
-      <div class="cards">
-        <article class="card"><h3>Пункт 1</h3><p>Описание.</p></article>
-        <article class="card"><h3>Пункт 2</h3><p>Описание.</p></article>
-        <article class="card"><h3>Пункт 3</h3><p>Описание.</p></article>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.75"/><path d="M4 18l5-5 4 4 3-3 4 4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-7z"/><path d="M11 13l4-4"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="12" cy="18.5" r="1.25"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 6a3 3 0 013-3h10a3 3 0 013 3v8a3 3 0 01-3 3H10l-5 4v-4a3 3 0 01-1-2.2z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  </svg>
+
+  <h1 class="sr-only">Dmr chat</h1>
+  <main class="app">
+    <section id="auth" class="auth" aria-label="Вход" hidden>
+      <div class="auth__box">
+        <img class="auth__logo" src="icons/icon-192.png" width="72" height="72" alt="">
+        <p class="auth__title">Dmr chat</p>
+        <p class="auth__sub">Чат на двоих</p>
+
+        <div id="auth-start" class="auth__panel">
+          <button id="btn-create" class="btn btn--primary" type="button">Создать код</button>
+          <button id="btn-have" class="btn btn--ghost" type="button">У меня есть код</button>
+        </div>
+
+        <div id="auth-show" class="auth__panel" hidden>
+          <p class="auth__hint">Твой код пары</p>
+          <p id="code-out" class="code" aria-live="polite"></p>
+          <button id="btn-copy" class="btn btn--ghost" type="button">Копировать</button>
+          <p class="auth__hint">Отправь код второму. Не публикуй его.</p>
+          <p class="waiting" role="status">Ждём второго<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></p>
+          <button id="btn-cancel-show" class="link-btn" type="button">Выйти</button>
+        </div>
+
+        <form id="auth-form" class="auth__panel" hidden novalidate>
+          <label class="field-label" for="code-in">Код пары</label>
+          <input id="code-in" class="field" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="14" placeholder="XXXX-XXXX-XXXX" aria-describedby="auth-error">
+          <p id="auth-error" class="error" role="alert"></p>
+          <button id="btn-enter" class="btn btn--primary" type="submit">Войти</button>
+          <button id="btn-back" class="link-btn" type="button">Назад</button>
+        </form>
+
+        <p id="auth-note" class="error auth__note" role="alert"></p>
+        <p class="auth__foot">Установи как приложение: в меню браузера «На экран Домой». Не чисти данные сайта.</p>
       </div>
     </section>
-    <section id="steps" class="container">
-      <h2>Как это работает</h2>
-      <ol class="steps"><li>Заявка</li><li>Звонок</li><li>Результат</li></ol>
-    </section>
-    <section id="faq" class="container">
-      <h2>Вопросы</h2>
-      <details><summary>Вопрос?</summary><p>Ответ.</p></details>
-    </section>
-    <section id="form" class="container">
-      <h2>Оставить заявку</h2>
-      <form class="form" novalidate>
-        <input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <label>Имя<input type="text" name="name" required></label>
-        <label>Телефон или почта<input type="text" name="contact" required></label>
-        <label>Сообщение<textarea name="message" rows="3"></textarea></label>
-        <label class="check"><input type="checkbox" name="agree" required> Согласен на обработку данных</label>
-        <button class="btn" type="submit">Отправить</button>
-        <p class="form__msg" role="status"></p>
-      </form>
+
+    <section id="chat" class="chat" aria-label="Чат" hidden>
+      <header class="chat__head">
+        <div class="avatar" aria-hidden="true">В</div>
+        <div class="chat__who">
+          <p class="chat__name">Второй</p>
+          <p id="status" class="chat__status" role="status"></p>
+        </div>
+        <div class="menu-wrap">
+          <button id="btn-menu" class="icon-btn" type="button" aria-label="Меню" aria-haspopup="menu" aria-expanded="false"><svg class="ico"><use href="#i-more"/></svg></button>
+          <div id="menu" class="menu" role="menu" hidden>
+            <button class="menu__item" type="button" role="menuitem" data-act="reset">Сбросить второго</button>
+            <button class="menu__item" type="button" role="menuitem" data-act="logout">Выйти</button>
+          </div>
+        </div>
+      </header>
+      <p id="netbar" class="netbar" role="status" hidden>Нет сети. Сообщения отправятся, когда появится.</p>
+
+      <div class="feed-wrap">
+        <div id="feed" class="feed" role="log" aria-live="polite" aria-label="Сообщения" tabindex="0"></div>
+        <div id="empty" class="empty" hidden>
+          <svg class="ico ico--xl"><use href="#i-chat"/></svg>
+          <p>Здесь пока тихо. Напиши первым.</p>
+        </div>
+        <button id="jump" class="jump" type="button" aria-label="К последним сообщениям" hidden>
+          <svg class="ico"><use href="#i-down"/></svg><span id="jump-count" class="jump__count"></span>
+        </button>
+      </div>
+
+      <footer class="composer">
+        <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,image/avif" hidden>
+        <button id="btn-photo" class="icon-btn" type="button" aria-label="Отправить фото"><svg class="ico"><use href="#i-photo"/></svg></button>
+        <label class="sr-only" for="input">Сообщение</label>
+        <textarea id="input" class="composer__input" rows="1" maxlength="4000" placeholder="Сообщение" enterkeyhint="send"></textarea>
+        <button id="btn-send" class="send" type="button" aria-label="Отправить" disabled><svg class="ico"><use href="#i-send"/></svg></button>
+      </footer>
+      <p id="toast" class="toast" role="status" hidden></p>
     </section>
   </main>
-  <footer class="footer"><div class="container">© Наш чат</div></footer>
-  <script src="main.js"></script>
+
+  <dialog id="viewer" class="viewer" aria-label="Просмотр фото">
+    <button id="viewer-close" class="icon-btn viewer__close" type="button" aria-label="Закрыть"><svg class="ico"><use href="#i-close"/></svg></button>
+    <button id="viewer-dl" class="viewer__dl" type="button"><svg class="ico"><use href="#i-download"/></svg>Скачать</button>
+    <img id="viewer-img" class="viewer__img" alt="Фото из чата" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+  </dialog>
+
+  <dialog id="confirm" class="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title" class="confirm__title">Подтвердить</h2>
+      <p id="confirm-text" class="confirm__text"></p>
+      <div class="confirm__row">
+        <button class="btn btn--ghost" type="submit" value="no">Отмена</button>
+        <button id="confirm-ok" class="btn btn--primary" type="submit" value="yes">Да</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

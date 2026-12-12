@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "firebase emulators:exec --only auth,firestore,storage --project demo-nash-chat \"node --test firebase/tests/*.test.mjs\"",
-    "vendor": "esbuild site/js/vendor-entry.js --bundle --format=esm --minify --outfile=site/vendor/firebase.js"
+    "vendor": "esbuild site/js/vendor-entry.js --bundle --format=esm --minify --outfile=site/vendor/firebase.js",
+    "e2e": "node tests/make-e2e-config.mjs && firebase emulators:exec --config firebase.e2e.json --only auth,firestore,storage,hosting --project demo-nash-chat \"node tests/e2e.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
