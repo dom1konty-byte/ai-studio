@@ -1,0 +1,130 @@
+rules_version = '2';
+// Dmr chat — правила Firestore. Пара = pairs/{pairId}, pairId = sha256("dmrchat:v1:" + КОД) в hex (64 символа).
+// Слоты пары: a (создатель), b (второй). Сообщения/присутствие привязаны к слоту, а не к uid —
+// после очистки браузера человек возвращается в свой слот, история остаётся «своей».
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function pairData(pairId) {
+      return get(/databases/$(database)/documents/pairs/$(pairId)).data;
+    }
+    function isMemberOf(p) { return signedIn() && (p.a == uid() || p.b == uid()); }
+
+    match /pairs/{pairId} {
+      // Перечислять пары нельзя никому.
+      allow list: if false;
+
+      // Читать: участник; или пары ещё нет (чтобы клиент понял «создать»); или есть свободный слот.
+      allow get: if signedIn() && (
+        resource == null
+        || isMemberOf(resource.data)
+        || resource.data.a == null
+        || resource.data.b == null
+      );
+
+      // Создать: только с ID-хешем, себя в слот a, b пустой, время сервера.
+      allow create: if signedIn()
+        && pairId.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasOnly(['a', 'b', 'createdAt'])
+        && request.resource.data.keys().hasAll(['a', 'b', 'createdAt'])
+        && request.resource.data.a == uid()
+        && request.resource.data.b == null
+        && request.resource.data.createdAt == request.time;
+
+      // Изменить можно только a/b: занять свободный слот или (участник) освободить слот второго.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['a', 'b'])
+        && (joinSlotA() || joinSlotB() || kickOther());
+
+      allow delete: if false;
+
+      function joinSlotA() {
+        return resource.data.a == null
+          && resource.data.b != uid()
+          && request.resource.data.a == uid()
+          && request.resource.data.b == resource.data.b;
+      }
+      function joinSlotB() {
+        return resource.data.b == null
+          && resource.data.a != uid()
+          && request.resource.data.b == uid()
+          && request.resource.data.a == resource.data.a;
+      }
+      // «Сбросить второго участника» — когда партнёр очистил браузер и получил новый uid.
+      function kickOther() {
+        return (resource.data.a == uid() && request.resource.data.a == uid() && request.resource.data.b == null)
+          || (resource.data.b == uid() && request.resource.data.b == uid() && request.resource.data.a == null);
+      }
+
+      match /messages/{msgId} {
+        allow read: if isMemberOf(pairData(pairId));
+
+        allow create: if validNewMessage();
+
+        // Получатель (не отправитель) может один раз поставить deliveredAt/readAt = время сервера.
+        allow update: if recipientMarks();
+
+        allow delete: if false;
+
+        function validNewMessage() {
+          let p = pairData(pairId);
+          let d = request.resource.data;
+          let fields = ['side', 'senderId', 'type', 'text', 'imagePath', 'createdAt', 'deliveredAt', 'readAt'];
+          return isMemberOf(p)
+            && d.keys().hasOnly(fields)
+            && d.keys().hasAll(fields)
+            && d.senderId == uid()
+            && d.side in ['a', 'b']
+            && p[d.side] == uid()
+            && d.createdAt == request.time
+            && d.deliveredAt == null
+            && d.readAt == null
+            && (
+              (d.type == 'text'
+                && d.text is string && d.text.size() > 0 && d.text.size() <= 4000
+                && d.imagePath == null)
+              || (d.type == 'image'
+                && d.imagePath == 'pairs/' + pairId + '/images/' + msgId
+                && (d.text == null || (d.text is string && d.text.size() <= 1000)))
+            );
+        }
+
+        function recipientMarks() {
+          let p = pairData(pairId);
+          let changed = request.resource.data.diff(resource.data).affectedKeys();
+          return isMemberOf(p)
+            && p[resource.data.side] != uid()
+            && changed.hasOnly(['deliveredAt', 'readAt'])
+            && (!('deliveredAt' in changed)
+                || (resource.data.deliveredAt == null && request.resource.data.deliveredAt == request.time))
+            && (!('readAt' in changed)
+                || (resource.data.readAt == null && request.resource.data.readAt == request.time));
+        }
+      }
+
+      // Присутствие: pairs/{pairId}/presence/a и /b. Пишет только хозяин слота.
+      match /presence/{side} {
+        allow read: if isMemberOf(pairData(pairId));
+
+        allow create, update: if validPresence();
+
+        allow delete: if false;
+
+        function validPresence() {
+          let p = pairData(pairId);
+          let before = resource == null ? {} : resource.data;
+          let d = request.resource.data;
+          let changed = d.diff(before).affectedKeys();
+          return signedIn()
+            && side in ['a', 'b']
+            && p[side] == uid()
+            && d.keys().hasOnly(['lastSeen', 'typingAt'])
+            && (!('lastSeen' in changed) || d.lastSeen == request.time)
+            && (!('typingAt' in changed) || d.typingAt == request.time || d.typingAt == null);
+        }
+      }
+    }
+  }
+}

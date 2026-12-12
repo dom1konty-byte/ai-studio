@@ -1,0 +1,10 @@
+shot.png
+node_modules
+*.log
+.firebase/
+firebase.e2e.json
+.env*
+sa.json
+*serviceAccount*.json
+*.jks
+key.properties

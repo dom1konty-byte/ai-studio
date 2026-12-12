@@ -1,0 +1,24 @@
+rules_version = '2';
+// Dmr chat — правила Storage. Фото: pairs/{pairId}/images/{msgId} (msgId = авто-ID Firestore, 20 символов).
+// Проверка участника идёт через документ пары в Firestore (cross-service rules).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isMember(pairId) {
+      let p = firestore.get(/databases/(default)/documents/pairs/$(pairId)).data;
+      return request.auth != null && (p.a == request.auth.uid || p.b == request.auth.uid);
+    }
+
+    match /pairs/{pairId}/images/{msgId} {
+      allow read: if isMember(pairId);
+
+      // Только новый файл (без перезаписи), ≤ 10 МБ, только растровые картинки (без SVG).
+      allow create: if isMember(pairId)
+        && msgId.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif|heic|heif|avif)');
+
+      allow update, delete: if false;
+    }
+  }
+}

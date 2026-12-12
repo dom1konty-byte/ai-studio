@@ -1,0 +1,84 @@
+# Проверка и сборка сайта «Наш чат». Создано /new-project.
+name: "nash-chat"
+
+on:
+  push:
+    paths: ["projects/nash-chat/**", ".github/workflows/nash-chat.yml"]
+  pull_request:
+    paths: ["projects/nash-chat/**", ".github/workflows/nash-chat.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/nash-chat
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: projects/nash-chat/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - name: Тесты правил Firebase (эмуляторы)
+        run: npm test
+      - name: Проверка HTML
+        run: npx --yes html-validate@9 "site/**/*.html"
+      - name: Браузер для e2e
+        run: npx playwright install --with-deps chromium
+      - name: Сквозной тест (два браузера + эмуляторы)
+        run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nash-chat-site
+          path: projects/nash-chat/site
+          retention-days: 30
+
+  deploy:
+    # Публикация в Firebase: только из main (= после «да» на Выпуске) и только если задан секрет.
+    needs: [test]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/nash-chat
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: projects/nash-chat/package-lock.json
+      - name: Деплой (Firebase)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_PROJECT_ID_VAR: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::notice::Секрета FIREBASE_SERVICE_ACCOUNT нет — деплой пропущен. См. docs/release.md."
+            exit 0
+          fi
+          npm ci
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID_VAR:-$(node -p "require('./.firebaserc').projects.default")}"
+          npx firebase deploy --only hosting,firestore:rules,storage --non-interactive --project "$FIREBASE_PROJECT_ID"
+
+  board:
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [test, deploy]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
