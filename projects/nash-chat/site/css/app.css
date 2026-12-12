@@ -30,7 +30,7 @@ button, input, textarea { font: inherit; color: inherit; }
 
 :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 
-.app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+.app { height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); display: flex; flex-direction: column; }
 
 /* кнопки */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px; border-radius: 14px; border: 1.5px solid transparent; font-weight: 600; cursor: pointer; transition: transform .08s, background-color .08s; }
@@ -89,6 +89,12 @@ button, input, textarea { font: inherit; color: inherit; }
 .empty { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; color: var(--text-dim); pointer-events: none; text-align: center; padding: 24px; }
 .day { align-self: center; margin: 12px 0 8px; padding: 4px 12px; border-radius: 999px; background: var(--surface-2); color: var(--text-dim); font-size: 12px; }
 .more { align-self: center; margin: 4px 0 8px; min-height: 48px; }
+.feed-err { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 24px 0; color: var(--text-dim); text-align: center; }
+.splash { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; }
+.splash__box { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.splash__msg { color: var(--text-dim); }
+.dlg-field { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; }
+.dlg-input { height: 48px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface-2); padding: 0 16px; width: 100%; }
 .skel { height: 40px; border-radius: 18px; background: var(--surface); margin-bottom: 8px; width: 55%; }
 .skel:nth-child(2) { align-self: flex-end; width: 40%; }
 
@@ -112,6 +118,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .bubble--photo { padding: 4px; width: 248px; max-width: 78%; }
 .photo { display: block; padding: 0; border: 0; background: var(--surface); border-radius: 14px; overflow: hidden; cursor: pointer; width: 100%; min-height: 120px; position: relative; }
 .photo img { display: block; width: 100%; height: auto; max-height: 320px; object-fit: cover; }
+.photo:not(.photo--wait):not(.is-loaded) { aspect-ratio: 4 / 3; }
 .photo--wait { cursor: default; }
 .photo--wait img { filter: blur(2px) brightness(.55); }
 .bubble--photo .meta { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 3px 7px; border-radius: 10px; background: rgba(10, 5, 7, .62); color: var(--text); }
@@ -132,7 +139,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .composer__input::placeholder { color: var(--text-dim); }
 .send { width: 48px; height: 48px; flex: none; border-radius: 50%; border: 0; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; cursor: pointer; transition: transform .08s; }
 .send:disabled { background: var(--surface-2); color: var(--text-dim); opacity: .6; }
-.toast { position: absolute; left: 16px; right: 16px; bottom: 80px; margin: auto; width: fit-content; max-width: 100%; padding: 10px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); color: var(--error); font-size: 14px; z-index: 4; }
+.toast { position: absolute; left: 16px; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); margin: auto; width: fit-content; max-width: 100%; padding: 10px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); color: var(--error); font-size: 14px; z-index: 4; }
 
 /* диалоги */
 dialog { color: var(--text); }

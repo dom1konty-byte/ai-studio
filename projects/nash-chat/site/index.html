@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Dmr chat</title>
   <meta name="description" content="Приватный чат на двоих.">
   <meta name="theme-color" content="#160D10">
@@ -32,6 +32,15 @@
 
   <h1 class="sr-only">Dmr chat</h1>
   <main class="app">
+    <section id="splash" class="splash" aria-label="Загрузка">
+      <div class="splash__box">
+        <img class="auth__logo" src="icons/icon-192.png" width="72" height="72" alt="">
+        <p class="auth__title">Dmr chat</p>
+        <p id="splash-msg" class="splash__msg" role="status">Загрузка<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></p>
+        <button id="splash-retry" class="btn btn--primary" type="button" hidden>Повторить</button>
+      </div>
+    </section>
+
     <section id="auth" class="auth" aria-label="Вход" hidden>
       <div class="auth__box">
         <img class="auth__logo" src="icons/icon-192.png" width="72" height="72" alt="">
@@ -67,14 +76,15 @@
 
     <section id="chat" class="chat" aria-label="Чат" hidden>
       <header class="chat__head">
-        <div class="avatar" aria-hidden="true">В</div>
+        <div id="avatar" class="avatar" aria-hidden="true">С</div>
         <div class="chat__who">
-          <p class="chat__name">Второй</p>
+          <p id="partner-name" class="chat__name">Собеседник</p>
           <p id="status" class="chat__status" role="status"></p>
         </div>
         <div class="menu-wrap">
           <button id="btn-menu" class="icon-btn" type="button" aria-label="Меню" aria-haspopup="menu" aria-expanded="false"><svg class="ico"><use href="#i-more"/></svg></button>
           <div id="menu" class="menu" role="menu" hidden>
+            <button class="menu__item" type="button" role="menuitem" data-act="rename">Имя собеседника</button>
             <button class="menu__item" type="button" role="menuitem" data-act="reset">Сбросить второго</button>
             <button class="menu__item" type="button" role="menuitem" data-act="logout">Выйти</button>
           </div>
@@ -117,6 +127,21 @@
       <div class="confirm__row">
         <button class="btn btn--ghost" type="submit" value="no">Отмена</button>
         <button id="confirm-ok" class="btn btn--primary" type="submit" value="yes">Да</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rename" class="confirm" aria-labelledby="rename-title">
+    <form id="rename-form" method="dialog">
+      <h2 id="rename-title" class="confirm__title">Имя собеседника</h2>
+      <p class="confirm__text">Видно только на этом устройстве.</p>
+      <div class="dlg-field">
+        <label class="field-label" for="rename-input">Имя</label>
+        <input id="rename-input" class="dlg-input" type="text" maxlength="24" autocomplete="off" placeholder="Собеседник">
+      </div>
+      <div class="confirm__row">
+        <button id="rename-cancel" class="btn btn--ghost" type="button">Отмена</button>
+        <button class="btn btn--primary" type="submit" value="yes">Сохранить</button>
       </div>
     </form>
   </dialog>

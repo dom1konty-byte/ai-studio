@@ -25,9 +25,12 @@ function toMsg(d) {
 }
 
 export function subscribeMessages(pairId, count, onData, onError) {
-  const q = query(msgCol(pairId), orderBy('createdAt'), limitToLast(count));
+  // Просим на одно больше: лишнее (самое старое) значит «есть ещё», в ленту не попадает.
+  const q = query(msgCol(pairId), orderBy('createdAt'), limitToLast(count + 1));
   return onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
-    onData(snap.docs.map(toMsg), snap.metadata.fromCache, snap.docs.length >= count);
+    const hasMore = snap.docs.length > count;
+    const docs = hasMore ? snap.docs.slice(snap.docs.length - count) : snap.docs;
+    onData(docs.map(toMsg), snap.metadata.fromCache, hasMore);
   }, onError);
 }
 
@@ -69,10 +72,11 @@ export async function markReceived(pairId, mySide, msgs, visible) {
     inFlight.add(key);
     jobs.push({ id: m.id, upd, key });
   }
-  for (let i = 0; i < jobs.length; i += 10) {
-    const part = jobs.slice(i, i + 10);
+  const parts = [];
+  for (let i = 0; i < jobs.length; i += 10) parts.push(jobs.slice(i, i + 10));
+  await Promise.allSettled(parts.map(async (part) => {
     const batch = writeBatch(db);
     for (const j of part) batch.update(doc(msgCol(pairId), j.id), j.upd);
     try { await batch.commit(); } catch (e) { part.forEach((j) => inFlight.delete(j.key)); }
-  }
+  }));
 }

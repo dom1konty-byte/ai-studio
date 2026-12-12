@@ -15,6 +15,12 @@ export function checkFile(file) {
 }
 
 const urlCache = new Map();
+/** Забыть ссылки и локальные превью (выход из чата). */
+export function clearPhotoCaches() {
+  urlCache.clear();
+  for (const u of localPreview.values()) URL.revokeObjectURL(u);
+  localPreview.clear();
+}
 /** Ссылка на оригинал; кешируется на время сессии. */
 export function imageUrl(path) {
   if (!urlCache.has(path)) {
@@ -68,9 +74,12 @@ function run(pairId, side, item, onChange) {
   const path = `pairs/${pairId}/images/${item.id}`;
   const fail = (msg) => { item.state = 'failed'; item.error = msg; item.task = null; onChange(); };
   const finish = () => {
-    // Сообщение сразу видно локально; офлайн запись уйдёт позже, поэтому не ждём сервер.
-    sendImageMessage(pairId, side, item.id, path).catch(() => fail('Не отправилось. Повторить'));
-    uploads.delete(item.id);
+    // Элемент остаётся в uploads, пока сервер не подтвердит запись: при отказе его можно повторить.
+    // Пока сообщение есть в ленте, элемент загрузки скрыт (см. buildEntries).
+    item.progress = 100;
+    sendImageMessage(pairId, side, item.id, path)
+      .then(() => { uploads.delete(item.id); onChange(); })
+      .catch(() => fail('Не отправилось. Повторить'));
     onChange();
   };
   if (item.uploaded) { finish(); return; }

@@ -2,7 +2,7 @@
 import {
   initializeApp, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence,
   connectAuthEmulator, signInAnonymously, initializeFirestore, persistentLocalCache,
-  persistentMultipleTabManager, connectFirestoreEmulator, getStorage, connectStorageEmulator,
+  persistentMultipleTabManager, connectFirestoreEmulator, terminate, clearIndexedDbPersistence, getStorage, connectStorageEmulator,
 } from '../vendor/firebase.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -31,4 +31,10 @@ export async function ensureUser() {
   if (auth.currentUser) return auth.currentUser.uid;
   const cred = await signInAnonymously(auth);
   return cred.user.uid;
+}
+
+/** Остановить Firestore и стереть его локальный кеш (сообщения на этом устройстве). Анонимный вход (uid) не трогаем. */
+export async function wipeLocalData() {
+  try { await terminate(db); } catch (_) { /* уже остановлен */ }
+  try { await clearIndexedDbPersistence(db); } catch (_) { /* открыта другая вкладка — кеш сотрётся позже */ }
 }

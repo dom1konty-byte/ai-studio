@@ -1,4 +1,4 @@
-// Точка входа для сборки site/vendor/firebase.js (npm run vendor). Только нужные функции SDK.
+// Точка входа для сборки site/vendor/firebase.js (npm run vendor). Лежит вне site/, чтобы не публиковаться. Только нужные функции SDK.
 export { initializeApp } from 'firebase/app';
 export {
   initializeAuth, indexedDBLocalPersistence, browserLocalPersistence,
@@ -6,7 +6,7 @@ export {
 } from 'firebase/auth';
 export {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  connectFirestoreEmulator, doc, collection, getDoc, setDoc, updateDoc, onSnapshot,
+  connectFirestoreEmulator, terminate, clearIndexedDbPersistence, doc, collection, getDoc, setDoc, updateDoc, onSnapshot,
   query, orderBy, limitToLast, serverTimestamp, runTransaction, writeBatch,
 } from 'firebase/firestore';
 export {

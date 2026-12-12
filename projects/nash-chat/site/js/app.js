@@ -1,12 +1,12 @@
 // Точка входа: экраны «вход» и «чат», связка модулей.
-import { ensureUser } from './firebase.js';
+import { ensureUser, wipeLocalData } from './firebase.js';
 import {
   PairError, generateCode, formatCode, isCompleteCode, enterPair, resetOther, watchPair, saved,
 } from './pair.js';
 import { subscribeMessages, sendText, markReceived } from './chat.js';
 import { startHeartbeat, noteTyping, clearTyping, watchPartner } from './presence.js';
 import {
-  checkFile, imageUrl, uploads, startUpload, retryUpload, cancelUpload,
+  checkFile, imageUrl, uploads, startUpload, retryUpload, cancelUpload, clearPhotoCaches,
 } from './photos.js';
 import { $, buildEntries, renderFeed, resetFeed, lastSeenText } from './ui.js';
 
@@ -16,8 +16,12 @@ const st = {
   pairData: null, chatOpen: false,
   msgs: [], loaded: false, count: PAGE, hasMore: false,
   failedTexts: new Map(), seen: new Set(), unread: 0, stick: true,
-  unsubs: [], pairUnsub: null,
+  unsubs: [], pairUnsub: null, gen: 0, feedError: false, loadTimer: 0, skipFresh: null,
 };
+const KEY_NAME = 'dmr.partner';
+const DEFAULT_NAME = 'Собеседник';
+const START_TIMEOUT_MS = 6000;
+const LOAD_TIMEOUT_MS = 8000;
 const partnerOf = (s) => (s === 'a' ? 'b' : 'a');
 
 /* ---------- экран входа ---------- */
@@ -26,17 +30,53 @@ function showPanel(id) {
   for (const p of panels) $(p).hidden = p !== id;
   $('auth-note').textContent = '';
 }
+let startTimer = 0;
+function hideSplash() {
+  clearTimeout(startTimer);
+  $('splash').hidden = true;
+}
+/** Заставка вместо пустого экрана. Если за 6 с ничего не пришло — «Нет связи» и «Повторить». */
+function showSplash(text = 'Загрузка', wait = true) {
+  $('auth').hidden = true;
+  $('chat').hidden = true;
+  $('splash').hidden = false;
+  $('splash-msg').firstChild.textContent = text;
+  $('splash-msg').querySelector('.dots').hidden = false;
+  $('splash-retry').hidden = true;
+  clearTimeout(startTimer);
+  if (wait) startTimer = setTimeout(showSplashError, START_TIMEOUT_MS);
+}
+function showSplashError() {
+  if (st.chatOpen || !$('auth').hidden) return;
+  $('splash').hidden = false;
+  $('splash-msg').firstChild.textContent = 'Нет связи';
+  $('splash-msg').querySelector('.dots').hidden = true;
+  $('splash-retry').hidden = false;
+  $('splash-retry').focus();
+}
+$('splash-retry').addEventListener('click', () => { teardown(); boot(); });
+
 function showAuth(panel = 'auth-start', note = '') {
+  hideSplash();
   $('chat').hidden = true;
   $('auth').hidden = false;
   showPanel(panel);
   $('auth-note').textContent = note;
 }
 function showWaiting() {
+  hideSplash();
   $('chat').hidden = true;
   $('auth').hidden = false;
   showPanel('auth-show');
   $('code-out').textContent = formatCode(st.code);
+}
+
+/** Вход в пару; результат устарел (был выход или новый вход) — ничего не делаем. */
+async function enter(code, mode) {
+  const g = ++st.gen;
+  const r = await enterPair(code, mode);
+  if (g !== st.gen) return;
+  await begin(code, r);
 }
 
 const ERR_TEXT = { bad: 'Неверный код', busy: 'Код занят двумя', net: 'Нет связи. Попробуй ещё раз.' };
@@ -47,8 +87,7 @@ $('btn-create').addEventListener('click', async () => {
   btn.disabled = true;
   try {
     const code = generateCode();
-    const r = await enterPair(code, 'create');
-    await begin(code, r);
+    await enter(code, 'create');
   } catch (e) {
     $('auth-note').textContent = errText(e);
   } finally { btn.disabled = false; }
@@ -75,8 +114,7 @@ $('auth-form').addEventListener('submit', async (e) => {
   const btn = $('btn-enter');
   btn.disabled = true;
   try {
-    const r = await enterPair(input.value, 'join');
-    await begin(input.value, r);
+    await enter(input.value, 'join');
   } catch (err) {
     fail(errText(err));
   } finally { btn.disabled = false; }
@@ -94,8 +132,11 @@ $('btn-copy').addEventListener('click', async () => {
 /* ---------- пара: ждём второго -> чат ---------- */
 async function begin(code, { id, side }) {
   teardown();
+  const g = ++st.gen;
   st.code = code; st.pairId = id; st.side = side;
-  const uid = await ensureUser();
+  let uid;
+  try { uid = await ensureUser(); } catch (_) { throw new PairError('net'); }
+  if (g !== st.gen) return; // за это время был выход или другой вход
   st.pairUnsub = watchPair(id, (data, fromCache) => {
     const member = data && (data.a === uid || data.b === uid);
     if (!member && fromCache) return; // кеш может отставать (мы только что заняли слот) — ждём сервер
@@ -110,13 +151,33 @@ function teardown() {
   if (st.pairUnsub) { st.pairUnsub(); st.pairUnsub = null; }
 }
 
-function logout(note = '') {
+function clearSession() {
+  st.gen++;
   teardown();
   saved.clear();
   st.code = st.pairId = st.side = null;
   st.failedTexts.clear();
   for (const id of [...uploads.keys()]) cancelUpload(id, () => {});
+  clearPhotoCaches();
+  resetFeed(feed);
+}
+
+/** Мягкий выход: сбросили второго или отмена на экране ожидания. */
+function logout(note = '') {
+  clearSession();
   showAuth('auth-start', note);
+}
+
+/**
+ * «Выйти»: код, локальная история, кеш и имя собеседника стираются на этом устройстве.
+ * Анонимный вход (uid) остаётся: с тем же кодом человек вернётся в своё место, «Сбросить второго» не нужен.
+ */
+async function fullLogout() {
+  clearSession();
+  localStorage.removeItem(KEY_NAME);
+  showSplash('Выходим', false);
+  await wipeLocalData();
+  location.reload();
 }
 
 /* ---------- чат ---------- */
@@ -129,15 +190,18 @@ function openChat() {
   st.chatOpen = true;
   st.loaded = false; st.msgs = []; st.count = PAGE; st.seen = new Set(); st.unread = 0; st.stick = true;
   resetFeed(feed);
+  hideSplash();
   $('auth').hidden = true;
   $('chat').hidden = false;
+  st.feedError = false;
+  applyName();
   setStatus('', '');
   render();
   subscribeFeed();
   st.unsubs.push(startHeartbeat(st.pairId, st.side));
   st.unsubs.push(watchPartner(st.pairId, partnerOf(st.side), onPartner));
   updateNet();
-  $('input').focus({ preventScroll: true });
+  if (matchMedia('(pointer: fine)').matches) $('input').focus({ preventScroll: true });
 }
 
 function closeChat() {
@@ -146,42 +210,68 @@ function closeChat() {
   st.unsubs.forEach((u) => u());
   st.unsubs = [];
   if (st.msgUnsub) { st.msgUnsub(); st.msgUnsub = null; }
+  clearTimeout(st.loadTimer);
   closeMenu();
 }
 
 function subscribeFeed() {
   if (st.msgUnsub) st.msgUnsub();
-  st.msgUnsub = subscribeMessages(st.pairId, st.count, (msgs, fromCache, hasMore) => {
-    const first = !st.loaded;
-    // сервер ещё не ответил и кеш пуст — продолжаем показывать скелетон
-    if (first && fromCache && msgs.length === 0 && navigator.onLine) return;
-    st.loaded = true;
-    st.hasMore = hasMore;
-    const wasNear = first || nearBottom();
-    const fresh = msgs.filter((m) => !st.seen.has(m.id));
-    const newcomers = fresh.filter((m) => !first && m.side !== st.side);
-    const mineNew = fresh.some((m) => !first && m.side === st.side);
-    msgs.forEach((m) => st.seen.add(m.id));
-    st.msgs = msgs;
-    render(!first);
-    if (wasNear || mineNew) toBottom();
-    else if (newcomers.length) { st.unread += newcomers.length; updateJump(); }
-    markReceived(st.pairId, st.side, msgs, canRead());
-  }, () => {});
+  clearTimeout(st.loadTimer);
+  const fail = () => {
+    if (!st.chatOpen) return;
+    if (st.loaded) { toast('Связь с сообщениями прервалась. Открой чат заново.'); return; }
+    st.feedError = true;
+    render();
+  };
+  // скелетон не вечный: нет ответа за 8 с — показываем ошибку с «Повторить»
+  if (!st.loaded) st.loadTimer = setTimeout(fail, LOAD_TIMEOUT_MS);
+  st.msgUnsub = subscribeMessages(st.pairId, st.count, onMessages, fail);
+}
+
+function onMessages(msgs, fromCache, hasMore) {
+  const first = !st.loaded;
+  // сервер ещё не ответил и кеш пуст — продолжаем показывать скелетон
+  if (first && fromCache && msgs.length === 0 && navigator.onLine) return;
+  clearTimeout(st.loadTimer);
+  st.feedError = false;
+  st.loaded = true;
+  st.hasMore = hasMore;
+  const wasNear = first || nearBottom();
+  const firstTs = st.msgs.length ? st.msgs[0].createdAt : null;
+  const fresh = msgs.filter((m) => !st.seen.has(m.id));
+  // подгруженные «Показать ещё» старше всего, что уже было в ленте (даже если мы видели их раньше): это не новые сообщения
+  const prevIds = new Set(st.msgs.map((m) => m.id));
+  const older = first || firstTs == null ? [] : msgs.filter((m) => !prevIds.has(m.id) && m.createdAt < firstTs);
+  const oldIds = new Set(older.map((m) => m.id));
+  const live = fresh.filter((m) => !oldIds.has(m.id));
+  const newcomers = live.filter((m) => !first && m.side !== st.side);
+  const mineNew = live.some((m) => !first && m.side === st.side);
+  msgs.forEach((m) => st.seen.add(m.id));
+  const h0 = feed.scrollHeight;
+  const top0 = feed.scrollTop;
+  st.msgs = msgs;
+  render(!first, oldIds);
+  if (mineNew) toBottom();
+  else if (older.length) feed.scrollTop = top0 + (feed.scrollHeight - h0); // держим то, что читали
+  else if (wasNear) toBottom();
+  else if (newcomers.length) { st.unread += newcomers.length; updateJump(); }
+  markReceived(st.pairId, st.side, msgs, canRead());
 }
 
 const canRead = () => st.chatOpen && document.visibilityState === 'visible';
 
-function render(animate = false) {
-  const entries = buildEntries(st.msgs, st.side, uploads, st.failedTexts, { loading: !st.loaded, hasMore: st.hasMore });
-  renderFeed(feed, entries, st.side, handlers(animate));
+function render(animate = false, skipFresh = null) {
+  const entries = buildEntries(st.msgs, st.side, uploads, st.failedTexts, { loading: !st.loaded, hasMore: st.hasMore, error: st.feedError });
+  renderFeed(feed, entries, st.side, handlers(animate, skipFresh));
   $('empty').hidden = !(st.loaded && !st.msgs.length && !uploads.size && !st.failedTexts.size);
 }
 
-function handlers(animate) {
+function handlers(animate, skipFresh) {
   return {
     animate,
+    skipFresh,
     onMore: () => { st.count += PAGE; subscribeFeed(); },
+    onRetryFeed: () => { st.feedError = false; subscribeFeed(); render(); },
     onImgLoad: () => { if (st.stick) toBottom(); },
     onOpenPhoto: openViewer,
     onRetryText: (id) => { const t = st.failedTexts.get(id); st.failedTexts.delete(id); render(); if (t) doSend(t); },
@@ -249,7 +339,7 @@ function submit() {
   fit();
   clearTyping(st.pairId, st.side);
   doSend(text);
-  input.focus({ preventScroll: true });
+  input.focus({ preventScroll: true }); // клавиатура остаётся открытой
 }
 function doSend(text) {
   sendText(st.pairId, st.side, text).catch(() => {
@@ -307,10 +397,16 @@ $('viewer-dl').addEventListener('click', async () => {
   } catch (_) { window.open(viewerUrl, '_blank', 'noopener'); }
 });
 let touchY = null;
-viewer.addEventListener('touchstart', (e) => { touchY = e.touches[0].clientY; }, { passive: true });
+let multiTouch = false;
+viewer.addEventListener('touchstart', (e) => {
+  if (e.touches.length > 1) { multiTouch = true; touchY = null; return; }
+  multiTouch = false;
+  touchY = e.touches[0].clientY;
+}, { passive: true });
 viewer.addEventListener('touchend', (e) => {
-  if (touchY != null && e.changedTouches[0].clientY - touchY > 90) viewer.close();
-  touchY = null;
+  const zoomed = window.visualViewport && window.visualViewport.scale > 1.05;
+  if (touchY != null && !multiTouch && !zoomed && e.touches.length === 0 && e.changedTouches[0].clientY - touchY > 90) viewer.close();
+  if (e.touches.length === 0) { touchY = null; multiTouch = false; }
 });
 
 /* меню и подтверждения */
@@ -341,13 +437,47 @@ menu.addEventListener('click', async (e) => {
   if (!act) return;
   closeMenu();
   if (act === 'logout') {
-    if (await confirmDialog('Выйти?', 'Код сотрётся с этого устройства. Чат останется, войти можно снова с тем же кодом.', 'Выйти')) logout();
+    if (await confirmDialog('Выйти?', 'Код и сообщения сотрутся на этом устройстве. На сервере чат останется: введи тот же код, и всё вернётся.', 'Выйти')) fullLogout();
+  } else if (act === 'rename') {
+    openRename();
   } else if (act === 'reset') {
     if (await confirmDialog('Сбросить второго?', 'Освободит место в паре. Нужно, если второй очистил браузер. Он введёт тот же код, и история останется.', 'Сбросить')) {
       try { await resetOther(st.pairId, st.side); } catch (_) { toast('Не получилось. Попробуй ещё раз.'); }
     }
   }
 });
+
+/* имя собеседника: хранится только на этом устройстве */
+const storedName = () => (localStorage.getItem(KEY_NAME) || '').trim();
+function applyName() {
+  const n = storedName() || DEFAULT_NAME;
+  $('partner-name').textContent = n;
+  $('avatar').textContent = (Array.from(n)[0] || 'С').toUpperCase();
+}
+const renameDlg = $('rename');
+function openRename() {
+  $('rename-input').value = storedName();
+  renameDlg.showModal();
+  $('rename-input').select();
+}
+$('rename-form').addEventListener('submit', () => {
+  const v = $('rename-input').value.trim().slice(0, 24);
+  if (v) localStorage.setItem(KEY_NAME, v); else localStorage.removeItem(KEY_NAME);
+  applyName();
+});
+$('rename-cancel').addEventListener('click', () => renameDlg.close());
+
+/* клавиатура на iOS: высота приложения = видимая область */
+const vv = window.visualViewport;
+if (vv) {
+  const syncHeight = () => {
+    document.documentElement.style.setProperty('--app-h', Math.round(vv.height) + 'px');
+    window.scrollTo(0, 0);
+    if (st.chatOpen && st.stick) toBottom();
+  };
+  vv.addEventListener('resize', syncHeight);
+  vv.addEventListener('scroll', () => window.scrollTo(0, 0));
+}
 
 /* сеть и видимость */
 function updateNet() { $('netbar').hidden = navigator.onLine; }
@@ -362,12 +492,15 @@ async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   const code = saved.code;
   if (!code) { showAuth(); return; }
+  showSplash();
   try {
-    const r = await enterPair(code, 'resume');
-    await begin(code, r);
+    await enter(code, 'resume');
   } catch (e) {
-    if (e instanceof PairError && e.kind === 'net') showAuth('auth-start', errText(e));
-    else { saved.clear(); showAuth('auth-start', e.kind === 'busy' ? 'Код занят двумя' : 'Код больше не подходит. Введи его снова.'); }
+    // «нет связи» код НЕ стирает; стираем только когда сервер сказал, что пары нет или она занята
+    if (e instanceof PairError && (e.kind === 'bad' || e.kind === 'busy')) {
+      saved.clear();
+      showAuth('auth-start', e.kind === 'busy' ? 'Код занят двумя' : 'Код больше не подходит. Введи его снова.');
+    } else showSplashError();
   }
 }
 boot();

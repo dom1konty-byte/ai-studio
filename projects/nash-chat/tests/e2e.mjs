@@ -4,10 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch {
-  ({ chromium } = require('/opt/node22/lib/node_modules/playwright'));
-}
+// playwright стоит как devDependency (npm ci); локально можно и через NODE_PATH
+const { chromium } = require('playwright');
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:5000';
 const SHOTS = new URL('../docs/screens/', import.meta.url).pathname;
@@ -60,6 +58,8 @@ await B.page.locator('#chat').waitFor({ state: 'visible' });
 await A.page.locator('#chat').waitFor({ state: 'visible' });
 log('B вошёл, у A чат открылся сам');
 await B.page.locator('#empty').waitFor({ state: 'visible' });
+assert.equal((await B.page.locator('#partner-name').textContent()).trim(), 'Собеседник');
+assert.equal((await B.page.locator('#avatar').textContent()).trim(), 'С');
 
 // 3. обмен текстом в обе стороны
 await A.page.fill('#input', 'Привет! Ты дома?');
@@ -161,6 +161,82 @@ await B.page.locator('#chat').waitFor({ state: 'visible' });
 await B.page.locator('#feed .theirs .text', { hasText: 'Привет! Ты дома?' }).waitFor();
 await A.page.locator('#chat').waitFor({ state: 'visible' });
 log('сброс второго: B вернулся, история сохранилась');
+
+
+// 9b. «Выйти»: код и кеш стёрты, вход тем же кодом возвращает в своё место с историей (без «Сбросить второго»)
+await A.page.click('#btn-menu');
+await A.page.click('[data-act="logout"]');
+await A.page.click('#confirm-ok');
+await A.page.waitForFunction(() => !localStorage.getItem('dmr.code') && document.getElementById('auth-start') && !document.getElementById('auth-start').hidden && document.getElementById('splash').hidden);
+assert.equal(await A.page.evaluate(() => localStorage.getItem('dmr.code')), null);
+await A.page.click('#btn-have');
+await A.page.fill('#code-in', codeShown);
+await A.page.click('#btn-enter');
+await A.page.locator('#chat').waitFor({ state: 'visible' });
+await A.page.locator('#feed .mine .text', { hasText: 'Привет! Ты дома?' }).waitFor();
+log('«Выйти»: код стёрт, тот же код вернул в чат с историей');
+
+// 9c. имя собеседника: локально, по умолчанию «Собеседник»
+await A.page.click('#btn-menu');
+await A.page.click('[data-act="rename"]');
+await A.page.fill('#rename-input', 'Любимая');
+await A.page.press('#rename-input', 'Enter');
+await A.page.waitForFunction(() => document.getElementById('partner-name').textContent === 'Любимая');
+assert.equal((await A.page.locator('#avatar').textContent()).trim(), 'Л');
+await A.page.reload();
+await A.page.locator('#chat').waitFor({ state: 'visible' });
+assert.equal((await A.page.locator('#partner-name').textContent()).trim(), 'Любимая');
+assert.equal((await B.page.locator('#partner-name').textContent()).trim(), 'Собеседник');
+log('имя собеседника: сохраняется на устройстве, у второго не меняется');
+
+// 9d. «Показать ещё»: >100 сообщений, подгрузка старых не считается новыми и не сдвигает ленту
+await A.page.evaluate(async () => {
+  const { sendText } = await import('/js/chat.js');
+  const { pairIdFor, saved } = await import('/js/pair.js');
+  const pid = await pairIdFor(saved.code);
+  for (let i = 0; i < 6; i++) {
+    await Promise.all(Array.from({ length: 20 }, (_, k) => sendText(pid, saved.side, `массовое ${i * 20 + k + 1}`)));
+  }
+});
+await B.page.locator('#feed .theirs .text', { hasText: 'массовое 120' }).waitFor({ timeout: 30000 });
+await B.page.locator('#feed .more').waitFor();
+assert.equal(await B.page.locator('#feed .msg').count(), 100);
+await B.page.evaluate(() => { document.getElementById('feed').scrollTop = 0; });
+const anchor = await B.page.evaluate(() => {
+  const el = document.querySelector('#feed .msg');
+  return { text: el.textContent, top: el.getBoundingClientRect().top, fresh: document.querySelectorAll('#feed .msg.fresh').length };
+});
+await B.page.click('#feed .more');
+await B.page.waitForFunction(() => document.querySelectorAll('#feed .msg').length > 100);
+await B.page.waitForFunction(() => !document.querySelector('#feed .more'));
+const after = await B.page.evaluate((text) => {
+  const el = [...document.querySelectorAll('#feed .msg')].find((m) => m.textContent === text);
+  return { top: el.getBoundingClientRect().top, fresh: document.querySelectorAll('#feed .msg.fresh').length,
+    jump: document.getElementById('jump-count').textContent, count: document.querySelectorAll('#feed .msg').length };
+}, anchor.text);
+assert.ok(Math.abs(after.top - anchor.top) <= 12, `лента сдвинулась: ${anchor.top} -> ${after.top}`);
+assert.equal(after.fresh, anchor.fresh, 'подгруженные старые анимируются как новые');
+assert.equal(after.jump, '', 'подгруженные старые посчитаны непрочитанными');
+assert.ok(after.count > 120);
+await B.page.evaluate(() => { const f = document.getElementById('feed'); f.scrollTop = f.scrollHeight; });
+log(`«Показать ещё»: загружено ${after.count} сообщений, позиция сохранена, непрочитанных нет`);
+
+// 9e. старт без связи и без кеша: «Нет связи» + «Повторить», код не стёрт
+{
+  const E = await browser.newContext({ viewport: { width: 360, height: 740 }, locale: 'ru-RU', serviceWorkers: 'allow' });
+  const ep = await E.newPage();
+  await ep.goto(BASE + '/');
+  await ep.locator('#auth-start').waitFor();
+  await ep.evaluate(() => navigator.serviceWorker.ready);
+  await ep.evaluate((c) => { localStorage.setItem('dmr.code', c); localStorage.setItem('dmr.side', 'b'); }, codeShown);
+  await E.setOffline(true);
+  await ep.reload();
+  await ep.locator('#splash-retry').waitFor({ state: 'visible', timeout: 15000 });
+  assert.match(await ep.locator('#splash-msg').textContent(), /Нет связи/);
+  assert.equal(await ep.evaluate(() => localStorage.getItem('dmr.code')), codeShown);
+  await E.close();
+  log('старт офлайн без кеша: «Нет связи» + «Повторить», код сохранён');
+}
 
 // 10. SW и офлайн
 await A.page.evaluate(() => navigator.serviceWorker.ready);

@@ -44,14 +44,16 @@ export function lastSeenText(t) {
 export function buildEntries(msgs, mySide, uploads, failedTexts, flags) {
   const out = [];
   if (flags.loading) {
-    out.push({ kind: 'skel', key: 'skel' });
+    out.push(flags.error ? { kind: 'err', key: 'err' } : { kind: 'skel', key: 'skel' });
     return out;
   }
   if (flags.hasMore) out.push({ kind: 'more', key: 'more' });
   let prevDay = null;
   const items = msgs.map((m) => ({ kind: 'msg', key: 'm:' + m.id, side: m.side, at: m.createdAt, data: m }));
   const now = Date.now();
-  for (const u of uploads.values()) items.push({ kind: 'upload', key: 'u:' + u.id, side: mySide, at: now, data: u });
+  const shown = new Set(msgs.map((m) => m.id));
+  // Загрузка, чьё сообщение уже в ленте (ждёт подтверждения сервера), не дублируется.
+  for (const u of uploads.values()) if (!shown.has(u.id)) items.push({ kind: 'upload', key: 'u:' + u.id, side: mySide, at: now, data: u });
   for (const [id, text] of failedTexts) items.push({ kind: 'ftext', key: 'f:' + id, side: mySide, at: now, data: { id, text } });
   items.forEach((it, i) => {
     const dk = dayKey(it.at);
@@ -79,7 +81,7 @@ export function renderFeed(feed, entries, mySide, hd) {
     if (!el) {
       el = create(en, mySide, hd);
       nodes.set(en.key, el);
-      if (hd.animate && en.kind === 'msg') el.classList.add('fresh');
+      if (hd.animate && en.kind === 'msg' && !(hd.skipFresh && hd.skipFresh.has(en.data.id))) el.classList.add('fresh');
     } else {
       update(en, el, mySide);
     }
@@ -104,6 +106,15 @@ function create(en, mySide, hd) {
     case 'skel': {
       const w = h('div'); w.setAttribute('aria-hidden', 'true');
       w.append(h('div', 'skel'), h('div', 'skel'), h('div', 'skel'));
+      return w;
+    }
+    case 'err': {
+      const w = h('div', 'feed-err');
+      w.setAttribute('role', 'alert');
+      const b = h('button', 'btn btn--ghost', 'Повторить');
+      b.type = 'button';
+      b.addEventListener('click', hd.onRetryFeed);
+      w.append(h('p', null, 'Не удалось загрузить сообщения'), b);
       return w;
     }
     case 'more': {
@@ -154,7 +165,8 @@ function msgEl(m, mySide, hd) {
     const img = document.createElement('img');
     img.alt = 'Фото';
     img.decoding = 'async';
-    img.addEventListener('load', hd.onImgLoad);
+    img.loading = 'lazy';
+    img.addEventListener('load', () => { btn.classList.add('is-loaded'); hd.onImgLoad(); });
     const local = localPreview.get(m.id);
     if (local) img.src = local;
     else imageUrl(m.imagePath).then((u) => { img.src = u; }).catch(() => { btn.append(h('span', 'fail', 'Фото не загрузилось')); });
@@ -192,7 +204,7 @@ function uploadEl(u, hd) {
   const img = document.createElement('img');
   img.alt = 'Отправляемое фото';
   img.src = u.blobUrl;
-  img.addEventListener('load', hd.onImgLoad);
+  img.addEventListener('load', () => { box.classList.add('is-loaded'); hd.onImgLoad(); });
   const ring = h('div', 'ring');
   const dial = h('div', 'ring__dial');
   dial.append(h('span', null, '0%'));
