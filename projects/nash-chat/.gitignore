@@ -1,1 +1,4 @@
 shot.png
+node_modules
+*.log
+.firebase/

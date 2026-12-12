@@ -1,0 +1,16 @@
+{
+  "name": "nash-chat",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --only auth,firestore,storage --project demo-nash-chat \"node --test firebase/tests/*.test.mjs\"",
+    "vendor": "esbuild site/js/vendor-entry.js --bundle --format=esm --minify --outfile=site/vendor/firebase.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.0",
+    "firebase-tools": "^15.39.0"
+  }
+}
