@@ -24,4 +24,4 @@ model: sonnet
 - Работай только в `projects/<slug>/`. Отчёт: файлы + как проверить.
 
 ## Навыки
-- Навыки: `landing-page`, `cro` (больше заявок с лендинга), `frontend-design`, `shadcn`, `webapp-testing`.
+- Навыки: `firebase` (бэкенд: аккаунты, база, чат, синхронизация; старт из шаблона web-firebase), `landing-page`, `cro` (больше заявок с лендинга), `frontend-design`, `shadcn`, `webapp-testing`.

@@ -11,6 +11,7 @@ TYPES = {
     "site": ("web-landing", "Сайт", "web.yml"),
     "windows": ("windows-app", "Программа Windows", "flutter-windows.yml"),
     "bot": ("telegram-bot", "Telegram-бот", "bot.yml"),
+    "webapp": ("web-firebase", "Веб-приложение (Firebase)", "web.yml"),
 }
 TR = {"а":"a","б":"b","в":"v","г":"g","д":"d","е":"e","ё":"e","ж":"zh","з":"z","и":"i","й":"y",
       "к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r","с":"s","т":"t","у":"u","ф":"f",

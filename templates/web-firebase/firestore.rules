@@ -1,0 +1,11 @@
+// ГЛАВНОЕ для безопасности. По умолчанию запрещено всё; открывать точечно.
+// Пример — заменить под свою модель данных. Проверяет security-auditor. Навык `firebase`.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ПО УМОЛЧАНИЮ: доступ закрыт. Ниже добавить правила под свои коллекции.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

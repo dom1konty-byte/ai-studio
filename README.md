@@ -1,6 +1,8 @@
 # ai-studio — ИИ-студия разработки
 
-Студия для Claude Code: директор + 19 сотрудников-агентов, навыки и команды. Делает **Android-приложения (Flutter)**, **сайты и лендинги**, **Telegram-ботов**, позже — **программы для Windows**. Все проекты лежат здесь, каждый в своей папке `projects/<имя>/`.
+> Короткая шпаргалка для Дамира — `START.md`.
+
+Студия для Claude Code: директор + 19 сотрудников-агентов, навыки и команды. Делает **Android-приложения (Flutter)**, **сайты, лендинги и веб-приложения на Firebase**, **Telegram-ботов**, **программы для Windows**. Все проекты лежат здесь, каждый в своей папке `projects/<имя>/`.
 
 **1 сессия = 1 проект.** В начале сессии директор спрашивает: новый проект, какой из существующих или «Офис студии» (правки самой студии). После `/new-project` он выдаёт текст для старта новой сессии этого проекта.
 
@@ -104,7 +106,7 @@ GitHub → репозиторий → **Actions** → workflow с именем �
 | Рост | growth-analyst (статистика после выпуска) | Sonnet |
 
 ## Навыки
-Свои: `new-project`, `approval-gate`, `merge-to-main`, `fiverr-order`, `monetization`, `privacy-policy`, `store-screenshots`, `telegram-bot`, `flutter-android-release`, `landing-page`, `windows-desktop`, `kratko` (короткие ответы).
+Свои: `new-project`, `approval-gate`, `merge-to-main`, `fiverr-order`, `monetization`, `privacy-policy`, `store-screenshots`, `telegram-bot`, `firebase` (облачный бэкенд), `e2e-encryption` (шифрование переписки), `google-play-publish` (выпуск в магазин), `flutter-android-release`, `landing-page`, `windows-desktop`, `kratko` (короткие ответы).
 Взятые: `humanizer-ru` и `humanizer` (убрать из текста следы нейросети — рус. и англ.), `unslop-anything` (проверка интерфейса: «не выглядит ли сделанным ИИ» и удобно ли), `brainstorming`, `writing-plans`, `test-driven-development`, `systematic-debugging`, `verification-before-completion` (obra/superpowers), `frontend-design`, `webapp-testing`, `skill-creator` (anthropics/skills), `shadcn` (shadcn/ui), 13 навыков Flutter/Dart (flutter/agent-plugins, dart-lang/skills), `app-store-optimization` (alirezarezvani), `aso`, `copywriting`, `copy-editing`, `cro`, `competitor-profiling`, `customer-research`, `churn-prevention` (coreyhaines31). Подробно — `CREDITS.md`.
 
 ## Структура
@@ -112,7 +114,7 @@ GitHub → репозиторий → **Actions** → workflow с именем �
 .claude/agents/     директор + отделы (product, design, mobile, web, desktop, qa, ops)
 .claude/skills/     навыки
 .claude/commands/   /new-project, /status, /release, /econ, /file
-templates/          шаблоны: flutter-app, web-landing, telegram-bot, windows-app, workflows/
+templates/          шаблоны: flutter-app, web-landing, web-firebase, telegram-bot, windows-app, workflows/
 projects/           все проекты; список — projects/README.md
 scripts/            new_project.py, status.py, dashboard.py, lessons.py, get_build.py, econ.py, check_studio.py, ci_status.py, merge_pr.py, android_signing.py
 .github/workflows/  сборка каждого проекта отдельно, проверка студии и шаблонов, табло
