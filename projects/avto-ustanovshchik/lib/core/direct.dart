@@ -122,7 +122,9 @@ abstract class Net {
   Future<String> getText(Uri url);
 
   /// Скачивает файл; [hosts] — разрешённые хосты (включая редиректы). Возвращает итоговую ссылку.
-  Future<Uri> download(Uri url, File to, {Set<String>? hosts});
+  /// [maxBytes] — предел размера, [onProgress] — (получено, всего; всего -1 если неизвестно).
+  Future<Uri> download(Uri url, File to,
+      {Set<String>? hosts, int? maxBytes, void Function(int, int)? onProgress});
 }
 
 class HttpNet implements Net {
@@ -164,10 +166,18 @@ class HttpNet implements Net {
       (r, _) async => utf8.decode(await r.fold<List<int>>([], (a, b) => a..addAll(b))));
 
   @override
-  Future<Uri> download(Uri url, File to, {Set<String>? hosts}) => _get(url, hosts, (res, u) async {
+  Future<Uri> download(Uri url, File to,
+          {Set<String>? hosts, int? maxBytes, void Function(int, int)? onProgress}) =>
+      _get(url, hosts, (res, u) async {
         final sink = to.openWrite();
+        var got = 0;
         try {
-          await res.pipe(sink);
+          await sink.addStream(res.map((c) {
+            got += c.length;
+            if (maxBytes != null && got > maxBytes) throw InstallException('Файл слишком большой');
+            onProgress?.call(got, res.contentLength);
+            return c;
+          }));
         } finally {
           await sink.close();
         }

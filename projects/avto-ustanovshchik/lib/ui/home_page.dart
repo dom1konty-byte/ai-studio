@@ -11,6 +11,7 @@ import '../core/installer.dart';
 import '../core/models.dart';
 import '../core/settings_backup.dart';
 import '../core/storage.dart';
+import '../core/update.dart';
 import '../core/winget.dart';
 import 'add_dialog.dart';
 import 'status_chip.dart';
@@ -28,6 +29,7 @@ class HomePage extends StatefulWidget {
     this.backup,
     this.flashDir,
     this.appDir,
+    this.updater,
   });
 
   final Winget winget;
@@ -45,6 +47,9 @@ class HomePage extends StatefulWidget {
   /// Папка программы (для «Сохранить всё на флешку»).
   final String? appDir;
 
+  /// Автообновление; null — не проверять.
+  final Updater? updater;
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -60,13 +65,17 @@ class _HomePageState extends State<HomePage> {
   String? _busy; // подпись длинной операции с настройками/флешкой
   int? _countdown; // секунд до автоустановки в режиме флешки
   Timer? _timer;
+  UpdateInfo? _update; // найденная новая версия
+  bool _updating = false;
+  int? _got, _total; // прогресс загрузки
+  String? _updateError;
   int? _restored; // сколько программ получили настройки обратно
 
   SettingsBackup get _backup => widget.backup ?? SettingsBackup();
 
   InstallQueue get _q => widget.queue;
   List<Program> get _all => [...catalog, ..._custom];
-  bool get _locked => _checking || _q.running || _wingetBusy || _busy != null || _countdown != null;
+  bool get _locked => _checking || _q.running || _wingetBusy || _busy != null || _countdown != null || _updating;
 
   List<String> get _groups => {...catalogGroups, ..._custom.map((p) => p.group)}.toList();
 
@@ -103,6 +112,9 @@ class _HomePageState extends State<HomePage> {
     final warn = st.loadWarning;
     if (warn != null) _snack(warn);
     await _check();
+    if (flash == null && widget.updater != null) {
+      Future.delayed(const Duration(seconds: 3), () => _checkUpdate(manual: false));
+    }
     if (flash != null && mounted && !_wingetMissing) _startCountdown();
   }
 
@@ -132,6 +144,41 @@ class _HomePageState extends State<HomePage> {
       setState(() => _restored = r.ok);
       if (_q.summary == null) _snack('Настройки возвращены: ${r.ok} из ${r.total}');
     }
+  }
+
+  Future<void> _checkUpdate({bool manual = true}) async {
+    if (!mounted || _updating || (!manual && _locked)) return;
+    try {
+      final info = await widget.updater!.check();
+      if (!mounted) return;
+      setState(() {
+        _update = info;
+        _updateError = null;
+      });
+      if (info == null && manual) _snack('У вас последняя версия');
+    } catch (e) {
+      widget.updater!.log?.call('Обновления: проверка не удалась: $e');
+      if (manual && mounted) _snack('Не удалось проверить обновления');
+    }
+  }
+
+  Future<void> _applyUpdate() async {
+    final info = _update;
+    if (info == null || _locked) return;
+    setState(() {
+      _updating = true;
+      _updateError = null;
+      _got = _total = null;
+    });
+    try {
+      await widget.updater!.apply(info, onProgress: (g, t) {
+        if (mounted) setState(() { _got = g; _total = t; });
+      });
+    } catch (e) {
+      widget.updater!.log?.call('Обновление: ошибка: $e');
+      if (mounted) setState(() => _updateError = e is InstallException ? e.message : '$e');
+    }
+    if (mounted) setState(() => _updating = false);
   }
 
   Future<T?> _withBusy<T>(String label, Future<T> Function() f) async {
@@ -410,6 +457,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
               if (_countdown != null) _flashBanner(cs),
+              if (_update != null) _updateBanner(cs),
               if (_wingetMissing) _wingetBanner(cs),
               if (_q.summary != null && !_q.running) _summaryBanner(cs),
               if (_q.running || _q.summary != null) _progress(),
@@ -468,6 +516,10 @@ class _HomePageState extends State<HomePage> {
                   enabled: !_q.running, value: _export, child: const Text('Сохранить список в файл')),
               PopupMenuItem(
                   enabled: !_q.running, value: _import, child: const Text('Загрузить список из файла')),
+              PopupMenuItem(
+                  enabled: !_locked && widget.updater != null && widget.flashDir == null,
+                  value: _checkUpdate,
+                  child: const Text('Проверить обновления')),
               PopupMenuItem(value: _openLog, child: const Text('Открыть лог')),
             ],
           ),
@@ -481,6 +533,30 @@ class _HomePageState extends State<HomePage> {
             style: TextStyle(color: cs.onPrimaryContainer)),
         actions: [OutlinedButton(onPressed: _cancelCountdown, child: const Text('Отмена'))],
       );
+
+  Widget _updateBanner(ColorScheme cs) {
+    final fg = cs.onPrimaryContainer;
+    final failed = _updateError != null;
+    final t = _total ?? -1;
+    return MaterialBanner(
+      backgroundColor: cs.primaryContainer,
+      leading: Icon(Icons.system_update, color: fg),
+      content: _updating
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Скачиваю обновление…', style: TextStyle(color: fg)),
+              const SizedBox(height: 6),
+              LinearProgressIndicator(value: t > 0 && _got != null ? _got! / t : null),
+            ])
+          : Text(failed ? 'Не удалось обновить: $_updateError' : 'Доступна версия ${_update!.version}',
+              style: TextStyle(color: fg)),
+      actions: [
+        FilledButton(
+            onPressed: _locked ? null : _applyUpdate, child: Text(failed ? 'Повторить' : 'Обновить')),
+        TextButton(
+            onPressed: _updating ? null : () => setState(() => _update = null), child: const Text('Позже')),
+      ],
+    );
+  }
 
   Widget _wingetBanner(ColorScheme cs) => MaterialBanner(
         backgroundColor: cs.errorContainer,

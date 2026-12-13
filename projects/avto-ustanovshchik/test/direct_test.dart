@@ -26,7 +26,8 @@ class FakeNet implements Net {
   @override
   Future<String> getText(Uri url) async => json;
   @override
-  Future<Uri> download(Uri url, File to, {Set<String>? hosts}) async {
+  Future<Uri> download(Uri url, File to,
+      {Set<String>? hosts, int? maxBytes, void Function(int, int)? onProgress}) async {
     downloads.add(url);
     await to.writeAsString(content);
     return finalUrl ?? url;

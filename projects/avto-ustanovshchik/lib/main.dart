@@ -6,6 +6,7 @@ import 'core/direct.dart';
 import 'core/installer.dart';
 import 'core/settings_backup.dart';
 import 'core/storage.dart';
+import 'core/update.dart';
 import 'core/winget.dart';
 import 'ui/home_page.dart';
 
@@ -20,6 +21,7 @@ void main() {
       storage: Storage(),
       backup: SettingsBackup(log: log.call),
       appDir: appDir,
+      updater: Updater(log: log.call),
       flashDir: isFlashDir(appDir) ? appDir : null,
       queue: InstallQueue(RealExecutor(winget, direct), log.call),
       openLog: () async {
