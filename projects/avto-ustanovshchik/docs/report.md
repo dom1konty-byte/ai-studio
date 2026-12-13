@@ -17,3 +17,4 @@
 | 2026-12-13 | Разработка | Island (github.com/exuupery/island) встроен в группу «С GitHub» |
 | 2026-12-13 | Тесты и ревью | Ревью настроек/флешки: исправлены бэкап без потери старого, проверка .reg на чужие ключи, пути, VS Code в Program Files, Windhawk. 43 теста |
 | 2026-12-13 | Выпуск | Ждёт ✅ |
+| 2026-12-13 | Разработка | FluentSwitcher (DmitryN71/FluentSwitcher, Inno Setup) во встроенном списке |

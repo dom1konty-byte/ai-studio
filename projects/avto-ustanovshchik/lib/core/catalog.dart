@@ -54,6 +54,15 @@ final List<Program> catalog = [
     url: 'https://github.com/exuupery/island',
     assetMask: '*x64-setup.exe',
   ),
+  // Установщик Inno Setup (ставит в профиль пользователя).
+  const Program(
+    name: 'FluentSwitcher',
+    group: _github,
+    source: Source.github,
+    url: 'https://github.com/DmitryN71/FluentSwitcher',
+    assetMask: 'FluentSwitcher-*-setup.exe',
+    silentArgs: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-',
+  ),
 ];
 
 /// Названия групп встроенного списка по порядку.
