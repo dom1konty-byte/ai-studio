@@ -1,0 +1,137 @@
+# Сборка Windows-программы «Авто-установщик» (заготовка). Создано /new-project.
+name: "avto-ustanovshchik"
+
+on:
+  push:
+    paths: ["projects/avto-ustanovshchik/**", ".github/workflows/avto-ustanovshchik.yml"]
+  pull_request:
+    paths: ["projects/avto-ustanovshchik/**", ".github/workflows/avto-ustanovshchik.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: projects/avto-ustanovshchik
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1   # закреплено; обновлять осознанно
+          channel: stable
+          cache: true
+      - name: Создать windows/, если его нет
+        shell: bash
+        run: |
+          if [ ! -d windows ]; then
+            flutter create --platforms=windows --org com.aistudio --project-name avto_ustanovshchik .
+            rm -f test/widget_test.dart   # flutter create кладёт шаблонный тест с MyApp
+          fi
+      - name: Права администратора, размер окна
+        shell: bash
+        run: |
+          # UAC: через ключ линкера (свой trustInfo в манифесте конфликтует с mt.exe — LNK1327)
+          echo "target_link_options(\${BINARY_NAME} PRIVATE \"/MANIFESTUAC:level='requireAdministrator'\")" >> windows/runner/CMakeLists.txt
+          grep -q 'requireAdministrator' windows/runner/CMakeLists.txt || { echo "CMakeLists: не вставилось"; exit 1; }
+          # заголовок окна «Авто-установщик» (\u-escape, чтобы не зависеть от кодировки исходника)
+          sed -i 's#window.Create(L"avto_ustanovshchik"#window.Create(L"\\u0410\\u0432\\u0442\\u043E-\\u0443\\u0441\\u0442\\u0430\\u043D\\u043E\\u0432\\u0449\\u0438\\u043A"#' windows/runner/main.cpp
+          grep -q 'u0410' windows/runner/main.cpp || { echo "main.cpp: заголовок не вставился"; exit 1; }
+          sed -i 's#Win32Window::Size size(1280, 720);#Win32Window::Size size(900, 680);#' windows/runner/main.cpp
+          grep -q 'size(900, 680)' windows/runner/main.cpp || { echo "main.cpp: шаблон изменился"; exit 1; }
+          sed -i 's#    case WM_FONTCHANGE:#    case WM_GETMINMAXINFO: { auto* mm = reinterpret_cast<MINMAXINFO*>(lparam); UINT dpi = GetDpiForWindow(hwnd); mm->ptMinTrackSize.x = 720 * dpi / 96; mm->ptMinTrackSize.y = 560 * dpi / 96; return 0; }\n    case WM_FONTCHANGE:#' windows/runner/flutter_window.cpp
+          grep -q 'WM_GETMINMAXINFO' windows/runner/flutter_window.cpp || { echo "flutter_window.cpp: шаблон изменился"; exit 1; }
+      - run: flutter pub get
+      - run: flutter analyze
+      - id: test
+        run: flutter test
+      - id: build
+        run: flutter build windows --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avto-ustanovshchik-windows
+          path: projects/avto-ustanovshchik/build/windows/x64/runner/Release
+          retention-days: 30
+      - name: Zip для релиза
+        shell: bash
+        run: |
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          mkdir -p dist
+          (cd build/windows/x64/runner/Release && 7z a -tzip "$GITHUB_WORKSPACE/projects/avto-ustanovshchik/dist/AvtoUstanovshchik-$VERSION.zip" . > /dev/null)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avto-ustanovshchik-zip
+          path: projects/avto-ustanovshchik/dist/*.zip
+          retention-days: 30
+
+  test-release:
+    # не main: тестовый релиз avto-ustanovshchik-test (прямая ссылка на программу)
+    needs: [windows]
+    if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: avto-ustanovshchik-zip
+          path: dist
+      - name: Тестовый релиз avto-ustanovshchik-test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="${{ github.repository }}"
+          cp dist/*.zip dist/avto-ustanovshchik-windows.zip
+          gh release create avto-ustanovshchik-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Авто-установщик — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload avto-ustanovshchik-test dist/avto-ustanovshchik-windows.zip --repo "$repo" --clobber
+          echo "Windows: ${{ github.server_url }}/$repo/releases/download/avto-ustanovshchik-test/avto-ustanovshchik-windows.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  board:
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [windows]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
+
+  release:
+    # только слияние в main: релиз avto-ustanovshchik-v<версия> с zip и sha256
+    needs: [windows]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: avto-ustanovshchik-zip
+          path: dist
+      - name: Релиз на GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -E '^version:' projects/avto-ustanovshchik/pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Версия в pubspec должна быть x.y.z, сейчас: $VERSION"; exit 1; }
+          TAG="avto-ustanovshchik-v$VERSION"
+          cd dist
+          ZIP="AvtoUstanovshchik-$VERSION.zip"
+          [ -f "$ZIP" ] || { echo "::error::Нет $ZIP"; exit 1; }
+          sha256sum "$ZIP" > "$ZIP.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+          else
+            gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
+              --title "Авто-установщик $VERSION" \
+              --notes "Распакуйте архив в папку (например C:\\Tools\\AvtoUstanovshchik) и запустите avto_ustanovshchik.exe." \
+              --target ${{ github.sha }}
+          fi
