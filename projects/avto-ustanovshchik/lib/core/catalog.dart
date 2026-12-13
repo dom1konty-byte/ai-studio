@@ -46,7 +46,17 @@ final List<Program> catalog = [
   for (final e in _data.entries)
     for (final (name, id) in e.value)
       Program(name: name, group: e.key, source: Source.winget, wingetId: id),
+  // Нет в winget — последний релиз с GitHub (установщик NSIS, ключ /S).
+  const Program(
+    name: 'Island',
+    group: _github,
+    source: Source.github,
+    url: 'https://github.com/exuupery/island',
+    assetMask: '*x64-setup.exe',
+  ),
 ];
 
 /// Названия групп встроенного списка по порядку.
-final List<String> catalogGroups = _data.keys.toList();
+const _github = '🔗 С GitHub';
+
+final List<String> catalogGroups = [..._data.keys, _github];
