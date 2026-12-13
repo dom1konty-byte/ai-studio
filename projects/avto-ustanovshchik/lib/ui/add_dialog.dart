@@ -100,7 +100,7 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
 
   String? get _argsError {
     if (_isMsi || validSilentArgs(_args.text)) return null;
-    return 'Только ключи вида /S или -q, без кавычек и & | ; < >';
+    return 'Только ключи вида /S, -q или --quiet, без кавычек и & | ; < >';
   }
 
   String? get _nameError {
