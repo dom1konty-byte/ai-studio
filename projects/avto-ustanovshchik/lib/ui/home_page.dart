@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/catalog.dart';
 import '../core/installer.dart';
@@ -90,8 +91,8 @@ class _HomePageState extends State<HomePage> {
   Future<void> _init() async {
     final flash = widget.flashDir;
     final sep = Platform.pathSeparator;
-    final loaded =
-        flash == null ? await widget.storage.load() : await Storage('$flash${sep}programs.json').load();
+    final st = flash == null ? widget.storage : Storage('$flash${sep}programs.json');
+    final loaded = await st.load();
     if (!mounted) return;
     setState(() {
       _custom = flash == null ? loaded : _fresh(loaded);
@@ -99,7 +100,7 @@ class _HomePageState extends State<HomePage> {
         ..clear()
         ..addAll(_all.map((p) => p.key));
     });
-    final warn = widget.storage.loadWarning;
+    final warn = st.loadWarning;
     if (warn != null) _snack(warn);
     await _check();
     if (flash != null && mounted && !_wingetMissing) _startCountdown();
@@ -184,7 +185,8 @@ class _HomePageState extends State<HomePage> {
     if (pick == null || app == null) return;
     final sep = Platform.pathSeparator;
     final to = '$pick${sep}AvtoUstanovshchik';
-    if (to.toLowerCase().startsWith(app.toLowerCase())) return _snack('Выберите папку вне папки программы');
+    final win = p.Context(style: p.Style.windows);
+    if (win.equals(to, app) || win.isWithin(app, to)) return _snack('Выберите папку вне папки программы');
     final r = await _withBusy('Копирую на флешку…', () async {
       await copyAppDir(Directory(app), Directory(to));
       await File('$to${sep}programs.json').writeAsString(encodePrograms(_custom));

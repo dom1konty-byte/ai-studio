@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'direct.dart';
@@ -5,14 +6,14 @@ import 'direct.dart';
 /// Что переносим у одной программы. Пути — `%ПЕРЕМЕННАЯ%\…` (файл или папка), ключи реестра — полные.
 /// ВСЁ НИЖЕ НЕ ПРОВЕРЕНО на живой Windows: пути и ключи взяты по памяти.
 class AppSettings {
-  const AppSettings(this.id, this.name, {this.paths = const [], this.regKeys = const [], this.codeCmd});
+  const AppSettings(this.id, this.name, {this.paths = const [], this.regKeys = const [], this.codeCmds = const []});
   final String id; // имя папки в бэкапе
   final String name;
   final List<String> paths;
   final List<String> regKeys;
 
-  /// code.cmd: список расширений VS Code.
-  final String? codeCmd;
+  /// Кандидаты code.cmd (список расширений VS Code): берётся первый существующий.
+  final List<String> codeCmds;
 }
 
 const settingsApps = [
@@ -22,11 +23,18 @@ const settingsApps = [
         r'%APPDATA%\Code\User\keybindings.json',
         r'%APPDATA%\Code\User\snippets',
       ],
-      codeCmd: r'%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd'),
+      codeCmds: [
+        r'%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd',
+        r'%ProgramFiles%\Microsoft VS Code\bin\code.cmd',
+      ]),
   AppSettings('git', 'Git', paths: [r'%USERPROFILE%\.gitconfig']),
   AppSettings('windhawk', 'Windhawk',
-      paths: [r'%PROGRAMDATA%\Windhawk\ModsSource', r'%PROGRAMDATA%\Windhawk\Engine\Mods'],
-      regKeys: [r'HKLM\SOFTWARE\Windhawk']),
+      paths: [
+        r'%PROGRAMDATA%\Windhawk\ModsSource',
+        r'%PROGRAMDATA%\Windhawk\Engine\Mods',
+        r'%PROGRAMDATA%\Windhawk\Engine\ModsWritable',
+      ],
+      regKeys: [r'HKLM\SOFTWARE\Windhawk\Engine\Mods']),
   AppSettings('7zip', '7-Zip', regKeys: [r'HKCU\Software\7-Zip']),
   AppSettings('deskpins', 'DeskPins', regKeys: [r'HKCU\Software\Elias Fotinis\DeskPins']),
   AppSettings('lightshot', 'Lightshot', regKeys: [r'HKCU\Software\SkillBrains\Lightshot']),
@@ -105,14 +113,20 @@ class SettingsBackup {
     final done = <String>[];
     for (final a in settingsApps) {
       final dir = Directory(_join([dest.path, 'settings', a.id]));
+      final tmp = Directory('${dir.path}.new');
       var any = false;
       try {
-        if (dir.existsSync()) dir.deleteSync(recursive: true);
-        any = await _saveApp(a, dir);
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+        any = await _saveApp(a, tmp);
+        if (any) {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+          tmp.renameSync(dir.path);
+        }
       } catch (e) {
+        any = false;
         _log('Настройки: ${a.name}: ошибка: $e');
       }
-      if (!any && dir.existsSync()) dir.deleteSync(recursive: true);
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
       if (any) {
         done.add(a.name);
         _log('Настройки: сохранено ${a.name}');
@@ -183,15 +197,14 @@ class SettingsBackup {
   }
 
   String? _codeCmd(AppSettings a) {
-    final p = a.codeCmd;
-    if (p == null) return null;
-    final (token, rest) = _split(p)!;
-    final full = _full(token, rest);
-    if (full == null || !File(full).existsSync()) {
-      _log('Настройки: ${a.name}: нет code.cmd, расширения пропущены');
-      return null;
+    if (a.codeCmds.isEmpty) return null;
+    for (final p in a.codeCmds) {
+      final (token, rest) = _split(p)!;
+      final full = _full(token, rest);
+      if (full != null && File(full).existsSync()) return full;
     }
-    return full;
+    _log('Настройки: ${a.name}: нет code.cmd, расширения пропущены');
+    return null;
   }
 
   /// Возвращает только то, что есть в `<src>\settings\`. Файлы перезаписываются.
@@ -217,6 +230,13 @@ class SettingsBackup {
   }
 
   Future<bool> _restoreApp(AppSettings a, Directory dir) async {
+    final f = await _restoreFiles(a, dir);
+    final r = await _restoreReg(a, dir);
+    final e = await _restoreExtensions(a, dir);
+    return f || r || e;
+  }
+
+  Future<bool> _restoreFiles(AppSettings a, Directory dir) async {
     var any = false;
     // Только пути из списка программы: чужое из папки флешки не пишем куда попало.
     final allowed = <String>[];
@@ -226,57 +246,96 @@ class SettingsBackup {
       if (f != null) allowed.add(f.toLowerCase());
     }
     final files = Directory(_join([dir.path, 'files']));
-    if (files.existsSync()) {
-      await for (final e in files.list(recursive: true, followLinks: false)) {
-        if (FileSystemEntity.typeSync(e.path, followLinks: false) != FileSystemEntityType.file) continue;
-        final rel = e.path.substring(files.path.length + 1).split(_sep);
-        final full = rel.length < 2 ? null : _full(rel.first, rel.skip(1).join(r'\'));
-        final low = full?.toLowerCase();
-        if (full == null || !allowed.any((p) => low == p || low!.startsWith('$p$_sep'))) {
-          _log('Настройки: ${a.name}: пропуск ${e.path}');
+    if (!files.existsSync()) return false;
+    await for (final e in files.list(recursive: true, followLinks: false)) {
+      if (FileSystemEntity.typeSync(e.path, followLinks: false) != FileSystemEntityType.file) continue;
+      final rel = e.path.substring(files.path.length + 1).split(_sep);
+      final full = rel.length < 2 ? null : _full(rel.first, rel.skip(1).join(r'\'));
+      final low = full?.toLowerCase();
+      if (full == null || !allowed.any((p) => low == p || low!.startsWith('$p$_sep'))) {
+        _log('Настройки: ${a.name}: пропуск ${e.path}');
+        continue;
+      }
+      try {
+        await _copyFile(File(e.path), full);
+        any = true;
+      } catch (err) {
+        _log('Настройки: ${a.name}: $full: $err');
+      }
+    }
+    return any;
+  }
+
+  Future<bool> _restoreReg(AppSettings a, Directory dir) async {
+    var any = false;
+    final reg = Directory(_join([dir.path, 'reg']));
+    if (!reg.existsSync()) return false;
+    final list = reg.listSync(followLinks: false).whereType<File>().where((f) => f.path.endsWith('.reg')).toList()
+      ..sort((x, y) => x.path.compareTo(y.path));
+    for (final f in list) {
+      try {
+        if (!_regAllowed(a, f)) {
+          _log('Настройки: ${a.name}: ${f.path}: чужие или опасные разделы, пропуск');
           continue;
         }
-        try {
-          await _copyFile(File(e.path), full);
+        final r = await _run(systemTool('reg.exe'), ['import', f.path], timeout: quickTimeout);
+        if (r.code == 0) {
           any = true;
-        } catch (err) {
-          _log('Настройки: ${a.name}: $full: $err');
+        } else {
+          _log('Настройки: ${a.name}: reg import ${f.path}: код ${r.code}');
         }
+      } catch (e) {
+        _log('Настройки: ${a.name}: ${f.path}: $e');
       }
     }
-    final reg = Directory(_join([dir.path, 'reg']));
-    if (reg.existsSync()) {
-      final list = reg.listSync(followLinks: false).whereType<File>().where((f) => f.path.endsWith('.reg')).toList()
-        ..sort((x, y) => x.path.compareTo(y.path));
-      for (final f in list) {
-        try {
-          final r = await _run(systemTool('reg.exe'), ['import', f.path], timeout: quickTimeout);
-          if (r.code == 0) {
-            any = true;
-          } else {
-            _log('Настройки: ${a.name}: reg import ${f.path}: код ${r.code}');
-          }
-        } catch (e) {
-          _log('Настройки: ${a.name}: ${f.path}: $e');
-        }
-      }
+    return any;
+  }
+
+  /// .reg разрешён, если все `[разделы]` — ключи программы или их подключи, и нет `[-…]` (удаление).
+  bool _regAllowed(AppSettings a, File f) {
+    final bytes = f.readAsBytesSync();
+    String text;
+    if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      final u = <int>[for (var i = 2; i + 1 < bytes.length; i += 2) bytes[i] | (bytes[i + 1] << 8)];
+      text = String.fromCharCodes(u);
+    } else {
+      text = utf8.decode(bytes, allowMalformed: true);
     }
+    final keys = [for (final k in a.regKeys) _normKey(k)];
+    var sections = 0;
+    for (final line in const LineSplitter().convert(text)) {
+      final l = line.trim();
+      if (!l.startsWith('[')) continue;
+      if (!l.endsWith(']') || l.startsWith('[-')) return false;
+      final k = _normKey(l.substring(1, l.length - 1));
+      if (!keys.any((a) => k == a || k.startsWith('$a\\'))) return false;
+      sections++;
+    }
+    return sections > 0;
+  }
+
+  static String _normKey(String k) => k
+      .trim()
+      .toLowerCase()
+      .replaceFirst('hkey_current_user', 'hkcu')
+      .replaceFirst('hkey_local_machine', 'hklm');
+
+  Future<bool> _restoreExtensions(AppSettings a, Directory dir) async {
+    var any = false;
     final ext = File(_join([dir.path, 'extensions.txt']));
     final cmd = ext.existsSync() ? _codeCmd(a) : null;
-    if (cmd != null) {
-      final ids = parseExtensions(await ext.readAsString());
-      for (final id in ids) {
-        try {
-          final r = await _run(systemTool('cmd.exe'), ['/c', cmd, '--install-extension', id],
-              timeout: installTimeout);
-          if (r.code == 0) {
-            any = true;
-          } else {
-            _log('Настройки: ${a.name}: расширение $id: код ${r.code}');
-          }
-        } catch (e) {
-          _log('Настройки: ${a.name}: расширение $id: $e');
+    if (cmd == null) return false;
+    for (final id in parseExtensions(await ext.readAsString())) {
+      try {
+        final r = await _run(systemTool('cmd.exe'), ['/c', cmd, '--install-extension', id],
+            timeout: installTimeout);
+        if (r.code == 0) {
+          any = true;
+        } else {
+          _log('Настройки: ${a.name}: расширение $id: код ${r.code}');
         }
+      } catch (e) {
+        _log('Настройки: ${a.name}: расширение $id: $e');
       }
     }
     return any;

@@ -27,7 +27,7 @@ void main() {
     }
     if (args.first == 'export') {
       if (!args[1].contains('7-Zip')) return const ProcResult(1, 'нет ключа');
-      File(args[2]).writeAsStringSync('REG');
+      File(args[2]).writeAsStringSync('Windows Registry Editor Version 5.00\n\n[HKEY_CURRENT_USER\\Software\\7-Zip\\FM]\n"a"="b"\n');
     }
     return const ProcResult(0, '');
   }
@@ -99,6 +99,31 @@ void main() {
     expect(calls.where((a) => a.contains('--install-extension')).map((a) => a.last), ['good.ext']);
     expect(r.total, 2);
     expect(r.ok, 1);
+  });
+
+  test('возврат: .reg с чужим ключом или удалением пропускается', () async {
+    final dest = Directory('${tmp.path}${sep}out')..createSync();
+    final reg = Directory('${dest.path}${sep}settings${sep}7zip${sep}reg')..createSync(recursive: true);
+    File('${reg.path}${sep}1.reg').writeAsStringSync('[HKEY_CURRENT_USER\\Software\\Evil]\n');
+    File('${reg.path}${sep}2.reg').writeAsStringSync('[-HKEY_CURRENT_USER\\Software\\7-Zip]\n');
+    File('${reg.path}${sep}3.reg').writeAsStringSync('[HKCU\\Software\\7-Zip]\n[HKCU\\Software\\7-Zip2]\n');
+    final r = await make().restore(dest);
+    expect(calls.where((a) => a.first == 'import'), isEmpty);
+    expect(r.ok, 0);
+    File('${reg.path}${sep}1.reg').deleteSync();
+    File('${reg.path}${sep}2.reg').deleteSync();
+    File('${reg.path}${sep}3.reg').writeAsStringSync('[HKCU\\SOFTWARE\\7-zip\\FM]\n');
+    expect((await make().restore(dest)).ok, 1);
+    expect(calls.where((a) => a.first == 'import').length, 1);
+  });
+
+  test('сбор: если ничего не сохранилось, старая копия остаётся', () async {
+    final dest = Directory('${tmp.path}${sep}out')..createSync();
+    await make().save(dest);
+    File('${env['USERPROFILE']}$sep.gitconfig').deleteSync();
+    await make().save(dest);
+    expect(File('${dest.path}${sep}settings${sep}git${sep}files${sep}USERPROFILE$sep.gitconfig').existsSync(), true);
+    expect(Directory('${dest.path}${sep}settings${sep}git.new').existsSync(), false);
   });
 
   test('symlink не копируется', () async {
