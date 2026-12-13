@@ -28,6 +28,7 @@ jobs:
         run: |
           if [ ! -d windows ]; then
             flutter create --platforms=windows --org com.aistudio --project-name avto_ustanovshchik .
+            rm -f test/widget_test.dart   # flutter create кладёт шаблонный тест с MyApp
           fi
       - name: Права администратора, размер окна
         shell: bash
