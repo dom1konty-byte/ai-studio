@@ -135,7 +135,7 @@ class Winget {
   /// Ставит App Installer (winget) из последнего релиза microsoft/winget-cli вместе с зависимостями.
   Future<void> installWinget() async {
     final text = await _direct.net
-        .getText(Uri.https('api.github.com', '/repos/microsoft/winget-cli/releases/latest'));
+        .getText(Uri.https('api.github.com', '/repos/microsoft/winget-cli/releases/latest'), hosts: githubApiHosts);
     final assets = parseReleaseAssets(text);
     final bundle = assets.where((a) => a.name.toLowerCase().endsWith('.msixbundle')).firstOrNull;
     if (bundle == null) throw InstallException('В релизе нет .msixbundle');

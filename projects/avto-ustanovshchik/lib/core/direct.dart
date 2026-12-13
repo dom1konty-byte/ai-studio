@@ -41,6 +41,9 @@ String systemTool(String rel) {
   return '$fallback\\System32\\$rel';
 }
 
+/// Хост GitHub API (список релизов).
+const githubApiHosts = {'api.github.com'};
+
 /// Хосты, с которых разрешено качать при GitHub-источнике.
 const githubHosts = {
   'github.com',
@@ -119,7 +122,7 @@ List<Asset> parseReleaseAssets(String json) {
 }
 
 abstract class Net {
-  Future<String> getText(Uri url);
+  Future<String> getText(Uri url, {Set<String>? hosts});
 
   /// Скачивает файл; [hosts] — разрешённые хосты (включая редиректы). Возвращает итоговую ссылку.
   /// [maxBytes] — предел размера, [onProgress] — (получено, всего; всего -1 если неизвестно).
@@ -162,7 +165,7 @@ class HttpNet implements Net {
   }
 
   @override
-  Future<String> getText(Uri url) => _get(url, null,
+  Future<String> getText(Uri url, {Set<String>? hosts}) => _get(url, hosts,
       (r, _) async => utf8.decode(await r.fold<List<int>>([], (a, b) => a..addAll(b))));
 
   @override
@@ -244,10 +247,12 @@ class DirectInstaller {
   /// отвечает 404 — тогда берём самый свежий не-черновик из списка.
   Future<String> _latestRelease(String repo) async {
     try {
-      return await net.getText(Uri.https('api.github.com', '/repos/$repo/releases/latest'));
+      return await net.getText(Uri.https('api.github.com', '/repos/$repo/releases/latest'),
+          hosts: githubApiHosts);
     } on Object {
       final list = jsonDecode(await net.getText(
-          Uri.https('api.github.com', '/repos/$repo/releases', {'per_page': '10'})));
+          Uri.https('api.github.com', '/repos/$repo/releases', {'per_page': '10'}),
+          hosts: githubApiHosts));
       if (list is List) {
         for (final r in list) {
           if (r is Map && r['draft'] != true) return jsonEncode(r);

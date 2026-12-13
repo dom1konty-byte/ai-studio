@@ -17,6 +17,7 @@ final releasesApiUrl =
     Uri.parse('https://api.github.com/repos/dom1konty-byte/ai-studio/releases?per_page=30');
 const maxZipBytes = 300 * 1024 * 1024;
 const maxChecksumBytes = 1024;
+const maxUnpackedBytes = 1024 * 1024 * 1024;
 
 /// «1.10.0» → [1, 10, 0]; мусор — null.
 List<int>? parseVersion(String v) {
@@ -105,8 +106,10 @@ String? safeEntryPath(String name) {
 }
 
 /// Распаковка zip в [to]; небезопасное имя — [InstallException], ничего не пишем.
-void extractZip(List<int> bytes, Directory to) {
+void extractZip(List<int> bytes, Directory to, {int maxBytes = maxUnpackedBytes}) {
   final files = ZipDecoder().decodeBytes(bytes).where((e) => e.isFile).toList();
+  final total = files.fold<int>(0, (a, f) => a + f.size);
+  if (total > maxBytes) throw InstallException('Архив слишком большой после распаковки');
   final paths = [
     for (final f in files)
       safeEntryPath(f.name) ?? (throw InstallException('Небезопасный путь в архиве: ${f.name}')),
@@ -118,36 +121,57 @@ void extractZip(List<int> bytes, Directory to) {
   }
 }
 
-String _q(String path) => '"${path.replaceAll('%', '%%')}"';
+/// В кавычки; `%` удваивается, завершающий `\` (корень диска) убирается: `\"` ломает разбор.
+String _q(String path) {
+  var s = path.replaceAll('%', '%%');
+  while (s.length > 2 && s.endsWith('\\')) {
+    s = s.substring(0, s.length - 1);
+  }
+  return '"$s"';
+}
+
+const waitAttempts = 60;
 
 /// Скрипт: ждёт выхода процесса [pid], копирует [src] поверх [dst], запускает [exe], чистит [work].
 String buildUpdateScript(
-    {required int pid, required String src, required String dst, required String exe, required String work}) {
+    {required int pid, required String src, required String dst, required String exe, required String work, required String logPath}) {
   return [
     '@echo off',
     // Файл в UTF-8: без этого кириллица в путях (имя пользователя) ломается.
     'chcp 65001 >NUL',
+    r'cd /d "%SystemRoot%\System32"',
+    'set /a n=0',
     ':wait',
     'tasklist /FI "PID eq $pid" /NH 2>NUL | find " $pid " >NUL',
-    'if not errorlevel 1 (',
-    '  timeout /t 1 /nobreak >NUL',
-    '  goto wait',
+    'if errorlevel 1 goto copy',
+    'set /a n+=1',
+    'if %n% GEQ $waitAttempts (',
+    '  echo %DATE% %TIME% Обновление: программа не закрылась за $waitAttempts с >> ${_q(logPath)}',
+    '  exit /b 1',
     ')',
+    'timeout /t 1 /nobreak >NUL',
+    'goto wait',
+    ':copy',
     'robocopy ${_q(src)} ${_q(dst)} /E /R:5 /W:1 /NFL /NDL /NJH /NJS >NUL',
+    'if errorlevel 8 (',
+    '  echo %DATE% %TIME% Обновление: robocopy завершился с ошибкой, программа не запущена >> ${_q(logPath)}',
+    '  exit /b 1',
+    ')',
     'start "" /D ${_q(dst)} ${_q(exe)}',
     '(goto) 2>NUL & rmdir /S /Q ${_q(work)}',
     '',
   ].join('\r\n');
 }
 
-typedef Launcher = Future<void> Function(String exe, List<String> args);
+typedef Launcher = Future<void> Function(String exe, List<String> args, String cwd);
 
-Future<void> _detached(String exe, List<String> args) =>
-    Process.start(exe, args, mode: ProcessStartMode.detached);
+Future<void> _detached(String exe, List<String> args, String cwd) =>
+    Process.start(exe, args, mode: ProcessStartMode.detached, workingDirectory: cwd);
 
 class Updater {
-  Updater({Net? net, Launcher? launch, void Function(int)? quit, Directory? temp, String? exePath, int? pid, this.log})
-      : net = net ?? HttpNet(),
+  Updater({Net? net, Launcher? launch, void Function(int)? quit, Directory? temp, String? exePath, int? pid, Runner? run, this.log, this.logPath = ''})
+      : _run = run ?? runProcess,
+        net = net ?? HttpNet(),
         _launch = launch ?? _detached,
         _quit = quit ?? exit,
         _temp = temp ?? Directory.systemTemp,
@@ -161,12 +185,14 @@ class Updater {
   final String _exe;
   final int _pid;
   final void Function(String)? log;
+  final Runner _run;
+  final String logPath;
 
   static int pidOf() => pid;
 
   /// Свежая версия новее [current] или null. Ошибки сети — исключение (вызывающий решает, что показать).
   Future<UpdateInfo?> check([String current = appVersion]) async {
-    final info = pickLatestRelease(jsonDecode(await net.getText(releasesApiUrl)));
+    final info = pickLatestRelease(jsonDecode(await net.getText(releasesApiUrl, hosts: githubApiHosts)));
     log?.call('Обновления: на GitHub ${info?.version ?? 'нет релизов'}, у нас $current');
     return info != null && compareVersions(info.version, current) > 0 ? info : null;
   }
@@ -175,26 +201,33 @@ class Updater {
   Future<void> apply(UpdateInfo info, {void Function(int, int)? onProgress}) async {
     final work = await _temp.createTemp('avto_update');
     try {
+      // Сначала закрываем папку от обычного пользователя, потом кладём в неё файлы.
+      final acl = await _run(systemTool('icacls.exe'),
+          [work.path, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F'],
+          timeout: quickTimeout);
+      if (acl.code != 0) throw InstallException('Не удалось закрыть папку обновления (icacls ${acl.code})');
       final zip = File(p.join(work.path, 'update.zip'));
       final sumFile = File(p.join(work.path, 'update.sha256'));
       await net.download(info.checksumUrl, sumFile, hosts: githubHosts, maxBytes: maxChecksumBytes);
       final expected = parseSha256(await sumFile.readAsString());
       if (expected == null) throw InstallException('Нет контрольной суммы');
       await net.download(info.zipUrl, zip, hosts: githubHosts, maxBytes: maxZipBytes, onProgress: onProgress);
-      final actual = (await sha256.bind(zip.openRead()).first).toString();
+      final bytes = await zip.readAsBytes();
+      final actual = sha256.convert(bytes).toString();
       if (actual != expected || (info.zipDigest != null && actual != info.zipDigest)) {
         throw InstallException('Контрольная сумма не совпала');
       }
       final fresh = Directory(p.join(work.path, 'new'))..createSync();
-      extractZip(await zip.readAsBytes(), fresh);
+      extractZip(bytes, fresh);
       if (!File(p.join(fresh.path, p.basename(_exe))).existsSync()) {
         throw InstallException('В архиве нет ${p.basename(_exe)}');
       }
-      final cmd = File(p.join(work.path, 'update.cmd'))
-        ..writeAsStringSync(buildUpdateScript(
-            pid: _pid, src: fresh.path, dst: p.dirname(_exe), exe: _exe, work: work.path));
+      File(p.join(work.path, 'update.cmd'))
+        .writeAsStringSync(buildUpdateScript(
+            pid: _pid, src: fresh.path, dst: p.dirname(_exe), exe: _exe, work: work.path, logPath: logPath));
       log?.call('Обновление ${info.version}: запускаю замену файлов');
-      await _launch(systemTool('cmd.exe'), ['/c', cmd.path]);
+      // Имя относительно work (рабочая папка процесса): путь не нужно экранировать.
+      await _launch(systemTool('cmd.exe'), ['/c', 'update.cmd'], work.path);
     } catch (_) {
       try {
         work.deleteSync(recursive: true);

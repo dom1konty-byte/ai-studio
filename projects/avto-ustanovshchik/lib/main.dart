@@ -21,7 +21,7 @@ void main() {
       storage: Storage(),
       backup: SettingsBackup(log: log.call),
       appDir: appDir,
-      updater: Updater(log: log.call),
+      updater: Updater(log: log.call, logPath: log.file.path),
       flashDir: isFlashDir(appDir) ? appDir : null,
       queue: InstallQueue(RealExecutor(winget, direct), log.call),
       openLog: () async {

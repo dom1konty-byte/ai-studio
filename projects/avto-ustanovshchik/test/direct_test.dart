@@ -11,7 +11,7 @@ class PreNet extends FakeNet {
   PreNet(this.list) : super('');
   final String list;
   @override
-  Future<String> getText(Uri url) async {
+  Future<String> getText(Uri url, {Set<String>? hosts}) async {
     if (url.path.endsWith('/latest')) throw const HttpException('HTTP 404');
     return list;
   }
@@ -24,7 +24,7 @@ class FakeNet implements Net {
   Uri? finalUrl;
   String content = 'x';
   @override
-  Future<String> getText(Uri url) async => json;
+  Future<String> getText(Uri url, {Set<String>? hosts}) async => json;
   @override
   Future<Uri> download(Uri url, File to,
       {Set<String>? hosts, int? maxBytes, void Function(int, int)? onProgress}) async {
