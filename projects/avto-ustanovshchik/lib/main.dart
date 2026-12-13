@@ -1,32 +1,70 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
-void main() => runApp(const App());
+import 'core/direct.dart';
+import 'core/installer.dart';
+import 'core/storage.dart';
+import 'core/winget.dart';
+import 'ui/home_page.dart';
 
-class App extends StatelessWidget {
-  const App({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Авто-установщик',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-        useMaterial3: true,
-      ),
-      home: const HomeScreen(),
-    );
-  }
+void main() {
+  final log = FileLog();
+  final direct = DirectInstaller();
+  final winget = Winget(runProcess, direct);
+  runApp(App(
+    home: HomePage(
+      winget: winget,
+      storage: Storage(),
+      queue: InstallQueue(RealExecutor(winget, direct), log.call),
+      openLog: () async {
+        if (!await log.file.exists()) return false;
+        await Process.start('notepad', [log.file.path]);
+        return true;
+      },
+    ),
+  ));
 }
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+ThemeData _theme(Brightness b) {
+  final light = b == Brightness.light;
+  final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF3B6FD4), brightness: b);
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: light
+        ? scheme.copyWith(
+            primary: const Color(0xFF2F5CB8),
+            onSurface: const Color(0xFF1B2230),
+            onSurfaceVariant: const Color(0xFF566072),
+            outlineVariant: const Color(0xFFDDE3EE),
+            error: const Color(0xFFBA1A1A),
+          )
+        : scheme,
+    fontFamily: 'Segoe UI',
+    scaffoldBackgroundColor: light ? const Color(0xFFF5F7FB) : null,
+    cardTheme: CardThemeData(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 8),
+      color: light ? Colors.white : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: light ? const Color(0xFFDDE3EE) : scheme.outlineVariant),
+      ),
+    ),
+  );
+}
+
+class App extends StatelessWidget {
+  const App({super.key, required this.home});
+  final Widget home;
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Авто-установщик')),
-      body: const Center(child: Text('Скоро здесь будет программа для Windows')),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Авто-установщик',
+        debugShowCheckedModeBanner: false,
+        themeMode: ThemeMode.system,
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        home: home,
+      );
 }

@@ -1,0 +1,52 @@
+import 'models.dart';
+
+/// Встроенный список (docs/brief.md). Порядок групп — как в брифе.
+const _data = <String, List<(String, String)>>{
+  '🌐 Браузеры': [
+    ('Helium', 'ImputNet.Helium'),
+  ],
+  '🎮 Игры': [
+    ('Steam', 'Valve.Steam'),
+    ('FACEIT Client', 'FACEITLTD.FACEITClient'),
+    ('FACEIT Anticheat', 'FACEITLTD.FACEITAC'),
+  ],
+  '💻 Разработка': [
+    ('VS Code', 'Microsoft.VisualStudioCode'),
+    ('Git', 'Git.Git'),
+    ('GitHub CLI', 'GitHub.cli'),
+    ('Node.js LTS', 'OpenJS.NodeJS.LTS'),
+    ('Python 3.12', 'Python.Python.3.12'),
+    ('Python Launcher', 'Python.Launcher'),
+    ('uv', 'astral-sh.uv'),
+    ('OpenJDK 17', 'Microsoft.OpenJDK.17'),
+    ('Unity Hub', 'Unity.UnityHub'),
+    ('Unity 2020', 'Unity.Unity.2020'),
+    ('Unity CLI', 'Unity.CLI'),
+  ],
+  '🤖 ИИ': [
+    ('Claude', 'Anthropic.Claude'),
+    ('ChatGPT', 'OpenAI.ChatGPT'),
+  ],
+  '📈 Трейдинг': [
+    ('TradingView', 'TradingView.TradingViewDesktop'),
+  ],
+  '🛠 Утилиты': [
+    ('7-Zip', '7zip.7zip'),
+    ('Lightshot', 'Skillbrains.Lightshot'),
+    ('DeskPins', 'EliasFotinis.DeskPins'),
+    ('Mem Reduct', 'Henry++.MemReduct'),
+    ('Windhawk', 'RamenSoftware.Windhawk'),
+    ('Winhance', 'memstechtips.Winhance'),
+    ('UniGetUI', 'Devolutions.UniGetUI'),
+    ('Bonjour (для AltStore/iPhone)', 'Apple.Bonjour'),
+  ],
+};
+
+final List<Program> catalog = [
+  for (final e in _data.entries)
+    for (final (name, id) in e.value)
+      Program(name: name, group: e.key, source: Source.winget, wingetId: id),
+];
+
+/// Названия групп встроенного списка по порядку.
+final List<String> catalogGroups = _data.keys.toList();

@@ -29,7 +29,18 @@ jobs:
           if [ ! -d windows ]; then
             flutter create --platforms=windows --org com.aistudio --project-name avto_ustanovshchik .
           fi
+      - name: Права администратора, размер окна
+        shell: bash
+        run: |
+          m=windows/runner/runner.exe.manifest
+          sed -i 's#</assembly>#<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>#' "$m"
+          grep -q 'requireAdministrator' "$m" || { echo "манифест: шаблон изменился"; exit 1; }
+          sed -i 's#Win32Window::Size size(1280, 720);#Win32Window::Size size(900, 680);#' windows/runner/main.cpp
+          grep -q 'size(900, 680)' windows/runner/main.cpp || { echo "main.cpp: шаблон изменился"; exit 1; }
+          sed -i 's#    case WM_FONTCHANGE:#    case WM_GETMINMAXINFO: { auto* mm = reinterpret_cast<MINMAXINFO*>(lparam); UINT dpi = GetDpiForWindow(hwnd); mm->ptMinTrackSize.x = 720 * dpi / 96; mm->ptMinTrackSize.y = 560 * dpi / 96; return 0; }\n    case WM_FONTCHANGE:#' windows/runner/flutter_window.cpp
+          grep -q 'WM_GETMINMAXINFO' windows/runner/flutter_window.cpp || { echo "flutter_window.cpp: шаблон изменился"; exit 1; }
       - run: flutter pub get
+      - run: flutter analyze
       - id: test
         run: flutter test
       - id: build
