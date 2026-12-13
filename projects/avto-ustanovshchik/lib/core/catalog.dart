@@ -72,6 +72,14 @@ final List<Program> catalog = [
     url: 'https://github.com/rustdesk/rustdesk',
     assetMask: 'rustdesk-*-x86_64.msi',
   ),
+  // Клиент Telegram (Inno Setup); релизы — beta, берётся свежий пред-релиз.
+  const Program(
+    name: 'MawGram',
+    group: _github,
+    source: Source.github,
+    url: 'https://github.com/mawwki/MawGram',
+    assetMask: 'MawGram-setup-x64.exe',
+  ),
 ];
 
 /// Названия групп встроенного списка по порядку.

@@ -19,3 +19,4 @@
 | 2026-12-13 | Выпуск | Ждёт ✅ |
 | 2026-12-13 | Разработка | FluentSwitcher (DmitryN71/FluentSwitcher, Inno Setup) во встроенном списке |
 | 2026-12-13 | Разработка | Ключи тишины убраны из UI — автоопределение типа установщика (проверено на реальных FluentSwitcher=Inno, Island=NSIS). Добавлены Discord, Geek Uninstaller (winget), RustDesk (GitHub .msi). 47 тестов |
+| 2026-12-13 | Разработка | MawGram (GitHub, Inno — проверено на файле); GitHub-источник берёт пред-релиз, если обычных релизов нет. 48 тестов |

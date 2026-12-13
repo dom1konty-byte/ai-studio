@@ -230,6 +230,23 @@ class DirectInstaller {
     return n.endsWith('.msi') ? 'msi' : (n.endsWith('.exe') ? 'exe' : null);
   }
 
+  /// JSON последнего релиза. Если есть только пред-релизы (beta), releases/latest
+  /// отвечает 404 — тогда берём самый свежий не-черновик из списка.
+  Future<String> _latestRelease(String repo) async {
+    try {
+      return await net.getText(Uri.https('api.github.com', '/repos/$repo/releases/latest'));
+    } on Object {
+      final list = jsonDecode(await net.getText(
+          Uri.https('api.github.com', '/repos/$repo/releases', {'per_page': '10'})));
+      if (list is List) {
+        for (final r in list) {
+          if (r is Map && r['draft'] != true) return jsonEncode(r);
+        }
+      }
+      throw InstallException('У репозитория нет релизов');
+    }
+  }
+
   /// Скачивает файл по ссылке или из релиза в новую временную папку; возвращает файл и тип.
   /// Папку (file.parent) удаляет вызывающий.
   Future<(File, String)> fetch(String url, {String? mask}) async {
@@ -239,8 +256,7 @@ class DirectInstaller {
     final repo = githubRepo(url);
     if (repo != null) {
       hosts = githubHosts;
-      final text = await net.getText(Uri.https('api.github.com', '/repos/$repo/releases/latest'));
-      final asset = pickAsset(parseReleaseAssets(text), mask: mask);
+      final asset = pickAsset(parseReleaseAssets(await _latestRelease(repo)), mask: mask);
       if (asset == null) throw InstallException('В релизе нет подходящего .exe/.msi');
       link = asset.url;
       name = asset.name;

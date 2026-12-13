@@ -6,6 +6,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 Asset a(String n) => Asset(n, 'https://x/$n');
 
+/// releases/latest → 404 (только пред-релизы), список релизов — отдаёт [list].
+class PreNet extends FakeNet {
+  PreNet(this.list) : super('');
+  final String list;
+  @override
+  Future<String> getText(Uri url) async {
+    if (url.path.endsWith('/latest')) throw const HttpException('HTTP 404');
+    return list;
+  }
+}
+
 class FakeNet implements Net {
   FakeNet(this.json);
   final String json;
@@ -59,6 +70,15 @@ void main() {
     late Directory tmp;
     setUp(() => tmp = Directory.systemTemp.createTempSync('avto_test'));
     tearDown(() => tmp.deleteSync(recursive: true));
+
+    test('GitHub: только пред-релизы — берёт свежий не-черновик', () async {
+      final net = PreNet('[{"draft":true,"assets":[{"name":"d-x64.exe","browser_download_url":"https://github.com/o/p/releases/download/v3/d-x64.exe"}]},'
+          '{"draft":false,"prerelease":true,"assets":[{"name":"p-x64.exe","browser_download_url":"https://github.com/o/p/releases/download/v2/p-x64.exe"}]}]');
+      final d = DirectInstaller(net: net, temp: tmp, run: (e, ar, {timeout, cwd}) async => const ProcResult(0, ''));
+      await d.install(const Program(
+          name: 'P', group: 'g', source: Source.github, url: 'https://github.com/o/p', silentArgs: '/S'));
+      expect(net.downloads.single.toString(), 'https://github.com/o/p/releases/download/v2/p-x64.exe');
+    });
 
     test('GitHub: берёт asset, запускает exe с ключами, удаляет файл', () async {
       final net = FakeNet('{"assets":[{"name":"p-x64.exe","browser_download_url":"https://github.com/o/p/releases/download/v1/p-x64.exe"},'
