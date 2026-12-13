@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,14 +10,43 @@ class ProcResult {
   final String out;
 }
 
-/// Запуск процесса. Аргументы — списком, без shell.
-typedef Runner = Future<ProcResult> Function(String exe, List<String> args);
+/// Запуск процесса. Аргументы — списком, без shell. По таймауту процесс убивается.
+typedef Runner = Future<ProcResult> Function(String exe, List<String> args,
+    {Duration? timeout, String? cwd});
 
-Future<ProcResult> runProcess(String exe, List<String> args) async {
+const quickTimeout = Duration(minutes: 2);
+const installTimeout = Duration(minutes: 30);
+
+Future<ProcResult> runProcess(String exe, List<String> args,
+    {Duration? timeout, String? cwd}) async {
   const dec = Utf8Codec(allowMalformed: true);
-  final r = await Process.run(exe, args, stdoutEncoding: dec, stderrEncoding: dec);
-  return ProcResult(r.exitCode & 0xFFFFFFFF, '${r.stdout}\n${r.stderr}');
+  final p = await Process.start(exe, args, workingDirectory: cwd);
+  final out = p.stdout.transform(dec.decoder).join();
+  final err = p.stderr.transform(dec.decoder).join();
+  try {
+    final code = await p.exitCode.timeout(timeout ?? quickTimeout);
+    return ProcResult(code & 0xFFFFFFFF, '${await out}\n${await err}');
+  } on TimeoutException {
+    p.kill();
+    throw InstallException('время вышло');
+  }
 }
+
+/// Полный путь к системной программе: %SystemRoot%\System32\[rel], иначе C:\Windows.
+String systemTool(String rel) {
+  const fallback = r'C:\Windows';
+  final root = Platform.environment['SystemRoot'] ?? '';
+  final path = '${root.isEmpty ? fallback : root}\\System32\\$rel';
+  if (root.isEmpty || File(path).existsSync()) return path;
+  return '$fallback\\System32\\$rel';
+}
+
+/// Хосты, с которых разрешено качать при GitHub-источнике.
+const githubHosts = {
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+};
 
 class Asset {
   const Asset(this.name, this.url);
@@ -65,7 +95,8 @@ String? githubRepo(String url) {
   final u = Uri.tryParse(url);
   if (u == null || u.host.toLowerCase() != 'github.com') return null;
   final seg = u.pathSegments.where((s) => s.isNotEmpty).toList();
-  if (seg.length != 2) return null;
+  final rel = seg.length >= 3 && seg[2] == 'releases' && (seg.length == 3 || seg[3] != 'download');
+  if (seg.length != 2 && !rel) return null;
   final repo = seg[1].endsWith('.git') ? seg[1].substring(0, seg[1].length - 4) : seg[1];
   final re = RegExp(r'^[\w.-]+$');
   return re.hasMatch(seg[0]) && re.hasMatch(repo) ? '${seg[0]}/$repo' : null;
@@ -89,44 +120,59 @@ List<Asset> parseReleaseAssets(String json) {
 
 abstract class Net {
   Future<String> getText(Uri url);
-  Future<void> download(Uri url, File to);
+
+  /// Скачивает файл; [hosts] — разрешённые хосты (включая редиректы). Возвращает итоговую ссылку.
+  Future<Uri> download(Uri url, File to, {Set<String>? hosts});
 }
 
 class HttpNet implements Net {
-  Future<HttpClientResponse> _open(Uri url) async {
-    final client = HttpClient()..userAgent = 'AvtoUstanovshchik';
-    var u = url;
-    for (var i = 0; i < 8; i++) {
-      if (u.scheme != 'https') throw InstallException('Разрешены только ссылки https://');
-      final req = await client.getUrl(u);
-      req.followRedirects = false;
-      final res = await req.close();
-      if (res.isRedirect) {
-        final loc = res.headers.value('location');
-        await res.drain<void>();
-        if (loc == null) break;
-        u = u.resolve(loc);
-        continue;
+  Future<T> _get<T>(Uri url, Set<String>? hosts, Future<T> Function(HttpClientResponse, Uri) use) async {
+    final client = HttpClient()
+      ..userAgent = 'AvtoUstanovshchik'
+      ..connectionTimeout = const Duration(seconds: 30);
+    try {
+      var u = url;
+      for (var i = 0; i < 8; i++) {
+        if (u.scheme != 'https') throw InstallException('Разрешены только ссылки https://');
+        if (hosts != null && !hosts.contains(u.host.toLowerCase())) {
+          throw InstallException('Хост ${u.host} не разрешён');
+        }
+        final req = await client.getUrl(u);
+        req.followRedirects = false;
+        final res = await req.close();
+        if (res.isRedirect) {
+          final loc = res.headers.value('location');
+          await res.drain<void>();
+          if (loc == null) break;
+          u = u.resolve(loc);
+          continue;
+        }
+        if (res.statusCode != 200) {
+          await res.drain<void>();
+          throw InstallException('Сервер ответил ${res.statusCode}');
+        }
+        return await use(res, u);
       }
-      if (res.statusCode != 200) {
-        await res.drain<void>();
-        throw InstallException('Сервер ответил ${res.statusCode}');
-      }
-      return res;
+      throw InstallException('Слишком много перенаправлений');
+    } finally {
+      client.close(force: true);
     }
-    throw InstallException('Слишком много перенаправлений');
   }
 
   @override
-  Future<String> getText(Uri url) async =>
-      utf8.decode(await _open(url).then((r) => r.fold<List<int>>([], (a, b) => a..addAll(b))));
+  Future<String> getText(Uri url) => _get(url, null,
+      (r, _) async => utf8.decode(await r.fold<List<int>>([], (a, b) => a..addAll(b))));
 
   @override
-  Future<void> download(Uri url, File to) async {
-    final res = await _open(url);
-    final sink = to.openWrite();
-    await res.pipe(sink);
-  }
+  Future<Uri> download(Uri url, File to, {Set<String>? hosts}) => _get(url, hosts, (res, u) async {
+        final sink = to.openWrite();
+        try {
+          await res.pipe(sink);
+        } finally {
+          await sink.close();
+        }
+        return u;
+      });
 }
 
 /// Установка по прямой ссылке или из последнего релиза GitHub.
@@ -134,51 +180,70 @@ class DirectInstaller {
   DirectInstaller({Net? net, Runner? run, Directory? temp})
       : net = net ?? HttpNet(),
         run = run ?? runProcess,
-        temp = temp ??
-            Directory('${Directory.systemTemp.path}${Platform.pathSeparator}AvtoUstanovshchik');
+        _parent = temp ?? Directory.systemTemp;
 
   final Net net;
   final Runner run;
-  final Directory temp;
+  final Directory _parent;
 
-  /// Скачивает файл по ссылке или из релиза; возвращает файл и его тип.
+  /// Новая пустая временная папка (au_…); удаляет вызывающий.
+  Future<Directory> newTempDir() async {
+    await _parent.create(recursive: true);
+    return _parent.createTemp('au_');
+  }
+
+  static String? _ext(String name) {
+    final n = name.toLowerCase();
+    return n.endsWith('.msi') ? 'msi' : (n.endsWith('.exe') ? 'exe' : null);
+  }
+
+  /// Скачивает файл по ссылке или из релиза в новую временную папку; возвращает файл и тип.
+  /// Папку (file.parent) удаляет вызывающий.
   Future<(File, String)> fetch(String url, {String? mask}) async {
     var link = url;
     var name = '';
+    Set<String>? hosts;
     final repo = githubRepo(url);
     if (repo != null) {
+      hosts = githubHosts;
       final text = await net.getText(Uri.https('api.github.com', '/repos/$repo/releases/latest'));
       final asset = pickAsset(parseReleaseAssets(text), mask: mask);
       if (asset == null) throw InstallException('В релизе нет подходящего .exe/.msi');
       link = asset.url;
       name = asset.name;
     }
-    final uri = Uri.tryParse(link);
-    if (uri == null || uri.scheme != 'https') {
-      throw InstallException('Ссылка должна начинаться с https://');
+    if (!validUrl(link)) throw InstallException('Ссылка должна начинаться с https://');
+    final uri = Uri.parse(link);
+    if (hosts != null && !hosts.contains(uri.host.toLowerCase())) {
+      throw InstallException('Хост ${uri.host} не разрешён');
     }
     if (name.isEmpty && uri.pathSegments.isNotEmpty) name = uri.pathSegments.last;
-    final lower = name.toLowerCase();
-    final ext = lower.endsWith('.msi') ? 'msi' : (lower.endsWith('.exe') ? 'exe' : null);
-    if (ext == null) throw InstallException('Нужна ссылка на .exe, .msi или репозиторий GitHub');
-    await temp.create(recursive: true);
-    final file = File(
-        '${temp.path}${Platform.pathSeparator}setup_${DateTime.now().microsecondsSinceEpoch}.$ext');
+    final dir = await newTempDir();
     try {
-      await net.download(uri, file);
+      final tmp = File('${dir.path}${Platform.pathSeparator}setup.download');
+      final finalUri = await net.download(uri, tmp, hosts: hosts);
+      final ext = _ext(name) ??
+          _ext(finalUri.pathSegments.isEmpty ? '' : finalUri.pathSegments.last);
+      if (ext == null) throw InstallException('Нужна ссылка на .exe, .msi или репозиторий GitHub');
+      return (await tmp.rename('${dir.path}${Platform.pathSeparator}setup.$ext'), ext);
     } catch (_) {
-      await _delete(file);
+      await _delete(dir);
       rethrow;
     }
-    return (file, ext);
   }
 
   Future<InstallOutcome> install(Program p) async {
     final (file, ext) = await fetch(p.url ?? '', mask: p.assetMask);
     try {
-      final r = ext == 'msi'
-          ? await run('msiexec', ['/i', file.path, '/qn', '/norestart'])
-          : await run(file.path, splitArgs(p.silentArgs));
+      final ProcResult r;
+      if (ext == 'msi') {
+        r = await run(systemTool('msiexec.exe'), ['/i', file.path, '/qn', '/norestart'],
+            timeout: installTimeout, cwd: file.parent.path);
+      } else {
+        if (!validSilentArgs(p.silentArgs)) throw InstallException('Неверные ключи тишины');
+        r = await run(file.path, splitArgs(p.silentArgs),
+            timeout: installTimeout, cwd: file.parent.path);
+      }
       if (r.code != 0 && r.code != 3010 && r.code != 1641) {
         throw InstallException('Установщик вернул код ${r.code}');
       }
@@ -186,13 +251,13 @@ class DirectInstaller {
     } on ProcessException catch (e) {
       throw InstallException('Не удалось запустить установщик: ${e.message}');
     } finally {
-      await _delete(file);
+      await _delete(file.parent);
     }
   }
 
-  Future<void> _delete(File f) async {
+  Future<void> _delete(Directory d) async {
     try {
-      if (await f.exists()) await f.delete();
+      if (await d.exists()) await d.delete(recursive: true);
     } catch (_) {}
   }
 }

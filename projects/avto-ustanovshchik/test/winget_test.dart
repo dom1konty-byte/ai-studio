@@ -47,32 +47,56 @@ void main() {
       expect(parseWingetSearch('No package found matching input criteria.\n'), isEmpty);
     });
 
+    test('id с «…» пропускается', () {
+      final t = [
+        row('Name', 'Id', 'Version', 'Match', 'Source'),
+        '-' * 84,
+        row('Long', 'Very.Long.Package.Na…', '1', '', 'winget'),
+        row('Ok', 'Ok.App', '1', '', 'winget'),
+      ].join('\n');
+      expect(parseWingetSearch(t).map((e) => e.id), ['Ok.App']);
+    });
+
     test('пусто', () => expect(parseWingetSearch(''), isEmpty));
   });
 
   group('Winget', () {
     test('install: коды успеха и «уже стоит»', () async {
       Future<InstallOutcome> run(int code) =>
-          Winget((e, a) async => ProcResult(code, 'out')).install('X.Y');
+          Winget((e, a, {timeout, cwd}) async => ProcResult(code, 'out')).install('X.Y');
       expect(await run(0), InstallOutcome.installed);
       expect(await run(3010), InstallOutcome.installed);
+      expect(await run(1641), InstallOutcome.installed);
+      expect(await run(0x8A150109), InstallOutcome.installed);
+      expect(await run(0x8A15010A), InstallOutcome.installed);
       expect(await run(0x8A150061), InstallOutcome.alreadyInstalled);
       expect(await run(0x8A15002B), InstallOutcome.alreadyInstalled);
       expect(run(5), throwsA(isA<InstallException>()));
     });
 
+    test('неверный id — ошибка без запуска', () async {
+      var called = false;
+      final w = Winget((e, a, {timeout, cwd}) async {
+        called = true;
+        return const ProcResult(0, '');
+      });
+      await expectLater(w.install('X --force'), throwsA(isA<InstallException>()));
+      expect(called, isFalse);
+    });
+
     test('аргументы install', () async {
       late List<String> args;
-      await Winget((e, a) async {
+      await Winget((e, a, {timeout, cwd}) async {
         args = a;
         return const ProcResult(0, '');
       }).install('X.Y');
       expect(args, containsAll(['install', '--id', 'X.Y', '--exact', '--silent']));
       expect(args, contains('--accept-source-agreements'));
+      expect(args, containsAllInOrder(['--source', 'winget']));
     });
 
     test('search: код «ничего не найдено» — пустой список', () async {
-      final w = Winget((e, a) async => const ProcResult(0x8A150014, 'No package found'));
+      final w = Winget((e, a, {timeout, cwd}) async => const ProcResult(0x8A150014, 'No package found'));
       expect(await w.search('zzz'), isEmpty);
     });
   });

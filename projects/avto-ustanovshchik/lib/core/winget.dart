@@ -11,6 +11,12 @@ class SearchResult {
 }
 
 const _noInteract = ['--accept-source-agreements', '--disable-interactivity'];
+const _src = ['--source', 'winget'];
+
+/// «Нужна перезагрузка» (winget 0x8A150109–0x8A15010B, MSI 3010 и 1641) — тоже успех.
+const _rebootCodes = {0x8A150109, 0x8A15010A, 0x8A15010B, 3010, 1641};
+
+String _q(String s) => s.replaceAll("'", "''");
 
 /// Установлена ли программа: код 0 и в выводе есть id (не зависит от языка Windows).
 bool parseWingetList(int code, String out, String id) =>
@@ -64,7 +70,7 @@ List<SearchResult> parseWingetSearch(String out) {
     final name = _cols(l, starts[0], starts[1]);
     final id = _cols(l, starts[1], starts.length > 2 ? starts[2] : null);
     final ver = starts.length > 2 ? _cols(l, starts[2], starts.length > 3 ? starts[3] : null) : '';
-    if (id.isEmpty || id.contains(' ')) continue;
+    if (id.isEmpty || id.contains(' ') || id.endsWith('…')) continue;
     res.add(SearchResult(name, id, ver));
   }
   return res;
@@ -83,16 +89,19 @@ class Winget {
       return (await _run('winget', ['--version'])).code == 0;
     } on ProcessException {
       return false;
+    } on InstallException {
+      return false;
     }
   }
 
   Future<bool> isInstalled(String id) async {
-    final r = await _run('winget', ['list', '--id', id, '--exact', ..._noInteract]);
+    if (!validWingetId(id)) return false;
+    final r = await _run('winget', ['list', '--id', id, '--exact', ..._src, ..._noInteract]);
     return parseWingetList(r.code, r.out, id);
   }
 
   Future<List<SearchResult>> search(String query) async {
-    final r = await _run('winget', ['search', '--query', query, ..._noInteract]);
+    final r = await _run('winget', ['search', '--query', query, ..._src, ..._noInteract]);
     final res = parseWingetSearch(r.out);
     // 0x8A150014 — «ничего не найдено», не ошибка.
     if (res.isEmpty && r.code != 0 && r.code != 0x8A150014) {
@@ -102,41 +111,59 @@ class Winget {
   }
 
   Future<InstallOutcome> install(String id) async {
+    if (!validWingetId(id)) throw InstallException('Неверный id программы: $id');
     final ProcResult r;
     try {
-      r = await _run('winget', [
-        'install', '--id', id, '--exact', '--silent',
-        '--accept-package-agreements', ..._noInteract, //
-      ]);
+      r = await _run(
+          'winget',
+          [
+            'install', '--id', id, '--exact', '--silent', ..._src,
+            '--accept-package-agreements', ..._noInteract, //
+          ],
+          timeout: installTimeout);
     } on ProcessException {
       throw InstallException('winget не найден');
     }
-    // 0x8A150061 — уже установлено, 0x8A15002B — обновлений нет, 3010 — нужна перезагрузка.
-    if (r.code == 0 || r.code == 3010) return InstallOutcome.installed;
+    // 0x8A150061 — уже установлено, 0x8A15002B — обновлений нет.
+    if (r.code == 0 || _rebootCodes.contains(r.code)) return InstallOutcome.installed;
     if (r.code == 0x8A150061 || r.code == 0x8A15002B) return InstallOutcome.alreadyInstalled;
     final tail = r.out.split('\n').map((s) => s.trim()).where((s) => s.length > 3).lastOrNull;
     throw InstallException('winget: код 0x${r.code.toRadixString(16).toUpperCase()}'
         '${tail == null ? '' : ' · $tail'}');
   }
 
-  /// Ставит App Installer (winget) из последнего релиза microsoft/winget-cli.
+  /// Ставит App Installer (winget) из последнего релиза microsoft/winget-cli вместе с зависимостями.
   Future<void> installWinget() async {
     final text = await _direct.net
         .getText(Uri.https('api.github.com', '/repos/microsoft/winget-cli/releases/latest'));
-    final asset = parseReleaseAssets(text)
-        .where((a) => a.name.toLowerCase().endsWith('.msixbundle'))
-        .firstOrNull;
-    if (asset == null) throw InstallException('В релизе нет .msixbundle');
-    await _direct.temp.create(recursive: true);
-    final file = File('${_direct.temp.path}${Platform.pathSeparator}winget_${DateTime.now().microsecondsSinceEpoch}.msixbundle');
+    final assets = parseReleaseAssets(text);
+    final bundle = assets.where((a) => a.name.toLowerCase().endsWith('.msixbundle')).firstOrNull;
+    if (bundle == null) throw InstallException('В релизе нет .msixbundle');
+    final deps = assets.where((a) => a.name == 'DesktopAppInstaller_Dependencies.zip').firstOrNull;
+    final dir = await _direct.newTempDir();
+    final sep = Platform.pathSeparator;
     try {
-      await _direct.net.download(Uri.parse(asset.url), file);
-      final r = await _run('powershell',
-          ['-NoProfile', '-Command', "Add-AppxPackage -Path '${file.path}'"]);
+      final file = File('${dir.path}${sep}winget.msixbundle');
+      await _direct.net.download(Uri.parse(bundle.url), file, hosts: githubHosts);
+      var script = r"$ErrorActionPreference = 'Stop'; ";
+      if (deps == null) {
+        script += "Add-AppxPackage -Path '${_q(file.path)}'";
+      } else {
+        final zip = File('${dir.path}${sep}deps.zip');
+        await _direct.net.download(Uri.parse(deps.url), zip, hosts: githubHosts);
+        script += "Expand-Archive -LiteralPath '${_q(zip.path)}' -DestinationPath '${_q(dir.path)}${sep}deps' -Force; "
+            "\$d = @(Get-ChildItem -LiteralPath '${_q(dir.path)}${sep}deps' -Recurse -Filter *.appx "
+            r"| Where-Object { $_.FullName -match '[\\/]x64[\\/]' } | ForEach-Object { $_.FullName }); "
+            r"if ($d.Count -eq 0) { throw 'нет x64 .appx в зависимостях' }; "
+            "Add-AppxPackage -Path '${_q(file.path)}' -DependencyPath \$d";
+      }
+      final r = await _run(
+          systemTool(r'WindowsPowerShell\v1.0\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script],
+          timeout: installTimeout);
       if (r.code != 0) throw InstallException('Add-AppxPackage: код ${r.code}');
     } finally {
       try {
-        if (await file.exists()) await file.delete();
+        await dir.delete(recursive: true);
       } catch (_) {}
     }
   }

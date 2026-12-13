@@ -44,7 +44,7 @@ class _HomePageState extends State<HomePage> {
 
   InstallQueue get _q => widget.queue;
   List<Program> get _all => [...catalog, ..._custom];
-  bool get _locked => _checking || _q.running;
+  bool get _locked => _checking || _q.running || _wingetBusy;
 
   List<String> get _groups => {...catalogGroups, ..._custom.map((p) => p.group)}.toList();
 
@@ -74,7 +74,40 @@ class _HomePageState extends State<HomePage> {
         ..clear()
         ..addAll(_all.map((p) => p.key));
     });
+    final warn = widget.storage.loadWarning;
+    if (warn != null) _snack(warn);
     await _check();
+  }
+
+  /// Проверяет, какие winget-программы уже стоят, и снимает с них галочку.
+  Future<void> _probe(List<Program> list) async {
+    for (var i = 0; i < list.length; i += 4) {
+      await Future.wait(list.skip(i).take(4).map((p) async {
+        try {
+          _installed[p.key] = await widget.winget.isInstalled(p.wingetId!);
+        } catch (_) {
+          _installed[p.key] = false;
+        }
+      }));
+      if (!mounted) return;
+    }
+    _selected.removeWhere((k) => _installed[k] == true);
+  }
+
+  Future<void> _checkNew(List<Program> added) async {
+    final list = added.where((p) => p.source == Source.winget).toList();
+    if (list.isEmpty || _wingetMissing || !mounted) return;
+    setState(() => _checking = true);
+    await _probe(list);
+    if (mounted) setState(() => _checking = false);
+  }
+
+  Future<void> _save() async {
+    try {
+      await widget.storage.save(_custom);
+    } catch (_) {
+      if (mounted) _snack('Не удалось сохранить список');
+    }
   }
 
   Future<void> _check() async {
@@ -86,18 +119,8 @@ class _HomePageState extends State<HomePage> {
       missing = true;
     }
     if (!missing) {
-      final list = _all.where((p) => p.source == Source.winget).toList();
-      for (var i = 0; i < list.length; i += 4) {
-        await Future.wait(list.skip(i).take(4).map((p) async {
-          try {
-            _installed[p.key] = await widget.winget.isInstalled(p.wingetId!);
-          } catch (_) {
-            _installed[p.key] = false;
-          }
-        }));
-        if (!mounted) return;
-      }
-      _selected.removeWhere((k) => _installed[k] == true);
+      await _probe(_all.where((p) => p.source == Source.winget).toList());
+      if (!mounted) return;
     }
     if (!mounted) return;
     setState(() {
@@ -178,17 +201,18 @@ class _HomePageState extends State<HomePage> {
       _custom = [..._custom, p];
       _selected.add(p.key);
     });
-    await widget.storage.save(_custom);
+    await _save();
     if (mounted) _snack('Добавлено: ${p.name}');
+    await _checkNew([p]);
   }
 
   Future<void> _remove(Program p) async {
+    _q.forget(p.key);
     setState(() {
       _custom = _custom.where((c) => c.key != p.key).toList();
       _selected.remove(p.key);
-      _q.status.remove(p.key);
     });
-    await widget.storage.save(_custom);
+    await _save();
   }
 
   Future<void> _export() async {
@@ -207,15 +231,20 @@ class _HomePageState extends State<HomePage> {
     if (path == null) return;
     try {
       final loaded = decodePrograms(await File(path).readAsString());
-      final have = _all.map((p) => p.name.toLowerCase()).toSet();
+      if (!mounted) return;
+      final names = _all.map((p) => p.name.toLowerCase()).toSet();
       final keys = _all.map((p) => p.key).toSet();
-      final fresh = loaded.where((p) => !keys.contains(p.key) && !have.contains(p.name.toLowerCase()));
-      setState(() {
-        _custom = [..._custom, ...fresh];
-        _selected.addAll(fresh.map((p) => p.key));
-      });
-      await widget.storage.save(_custom);
-      if (mounted) _snack('Загружено программ: ${fresh.length}');
+      final fresh = <Program>[];
+      for (final p in loaded) {
+        if (keys.contains(p.key) || names.contains(p.name.toLowerCase())) continue;
+        keys.add(p.key);
+        names.add(p.name.toLowerCase());
+        fresh.add(p);
+      }
+      setState(() => _custom = [..._custom, ...fresh]);
+      await _save();
+      if (mounted) _snack('Загружено ${fresh.length}, проверьте ссылки перед установкой');
+      await _checkNew(fresh);
     } catch (_) {
       if (mounted) _snack('Не удалось прочитать файл списка');
     }
@@ -438,7 +467,7 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
             if (chip != null) StatusChip(chip, tooltip: st?.error),
-            if (st?.phase == Phase.failed && !_q.running)
+            if (st?.phase == Phase.failed && !_locked)
               TextButton(onPressed: () => _retry(p), child: const Text('Повторить')),
             if (p.custom)
               IconButton(

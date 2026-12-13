@@ -2,6 +2,23 @@ import 'dart:convert';
 
 enum Source { winget, url, github }
 
+final _idRe = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$');
+final _argRe = RegExp(r'^(/|--?)[A-Za-z][A-Za-z0-9_:=.-]*$');
+
+bool validWingetId(String id) => _idRe.hasMatch(id);
+
+/// Ключи тишины: каждый токен вида /S, /VERYSILENT, --quiet, /D=x; без кавычек и `&|;<>`.
+bool validSilentArgs(String s) {
+  final t = s.trim();
+  return t.isEmpty || t.split(RegExp(r'\s+')).every(_argRe.hasMatch);
+}
+
+/// https, непустой host, без логина и пароля.
+bool validUrl(String s) {
+  final u = Uri.tryParse(s);
+  return u != null && u.scheme == 'https' && u.host.isNotEmpty && u.userInfo.isEmpty;
+}
+
 class Program {
   const Program({
     required this.name,
@@ -61,12 +78,14 @@ class Program {
     if (source == null) throw const FormatException('Неизвестный источник');
     final id = str('wingetId');
     final url = str('url');
-    if (source == Source.winget && (id == null || id.isEmpty)) {
-      throw const FormatException('Нет wingetId');
+    if (source == Source.winget && (id == null || !validWingetId(id))) {
+      throw const FormatException('Неверный wingetId');
     }
-    if (source != Source.winget && (url == null || !url.startsWith('https://'))) {
+    if (source != Source.winget && (url == null || !validUrl(url))) {
       throw const FormatException('Нужна ссылка https://');
     }
+    final args = (str('silentArgs') ?? '').trim();
+    if (!validSilentArgs(args)) throw const FormatException('Неверные ключи тишины');
     return Program(
       name: name,
       group: group,
@@ -74,7 +93,7 @@ class Program {
       wingetId: id,
       url: url,
       assetMask: str('assetMask'),
-      silentArgs: str('silentArgs') ?? '/S',
+      silentArgs: args.isEmpty ? '/S' : args,
       custom: true,
     );
   }
@@ -83,7 +102,7 @@ class Program {
 String encodePrograms(List<Program> list) => const JsonEncoder.withIndent('  ')
     .convert({'version': 1, 'programs': [for (final p in list) p.toJson()]});
 
-/// Разбор файла списка. Бросает [FormatException] при любой ошибке.
+/// Разбор файла списка. Плохие записи пропускаются; [FormatException] — если файл не список.
 List<Program> decodePrograms(String text) {
   final Object? data;
   try {
@@ -93,7 +112,15 @@ List<Program> decodePrograms(String text) {
   }
   final list = data is Map ? data['programs'] : data;
   if (list is! List) throw const FormatException('Нет списка programs');
-  return [for (final e in list) Program.fromJson(e)];
+  final res = <Program>[];
+  for (final e in list) {
+    try {
+      res.add(Program.fromJson(e));
+    } on FormatException {
+      continue;
+    }
+  }
+  return res;
 }
 
 enum InstallOutcome { installed, alreadyInstalled }

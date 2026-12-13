@@ -18,9 +18,14 @@ void main() {
       storage: Storage(),
       queue: InstallQueue(RealExecutor(winget, direct), log.call),
       openLog: () async {
-        if (!await log.file.exists()) return false;
-        await Process.start('notepad', [log.file.path]);
-        return true;
+        try {
+          final f = log.file;
+          if (!await f.exists()) return false;
+          await Process.start(systemTool('notepad.exe'), [f.path]);
+          return true;
+        } catch (_) {
+          return false;
+        }
       },
     ),
   ));

@@ -92,10 +92,15 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
 
   String? get _urlError {
     if (_urlText.isEmpty) return 'Введите ссылку';
-    if (!_urlText.startsWith('https://')) return 'Ссылка должна начинаться с https://';
+    if (!validUrl(_urlText)) return 'Нужна ссылка https:// без логина и пароля';
     final path = Uri.tryParse(_urlText)?.path.toLowerCase() ?? '';
     if (_isGithub || path.endsWith('.exe') || path.endsWith('.msi')) return null;
     return 'Нужна ссылка на .exe, .msi или репозиторий GitHub';
+  }
+
+  String? get _argsError {
+    if (_isMsi || validSilentArgs(_args.text)) return null;
+    return 'Только ключи вида /S или -q, без кавычек и & | ; < >';
   }
 
   String? get _nameError {
@@ -122,7 +127,7 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
       return;
     }
     setState(() => _submitted = true);
-    if (_urlError != null || _nameError != null) return;
+    if (_urlError != null || _nameError != null || _argsError != null) return;
     Navigator.pop(
       context,
       Program(
@@ -209,7 +214,7 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
             : ListView(children: [
                 for (final r in _results)
                   ListTile(
-                    enabled: !_inList(r),
+                    enabled: !_inList(r) && validWingetId(r.id),
                     selected: _picked == r,
                     leading: Icon(_picked == r ? Icons.radio_button_checked : Icons.radio_button_unchecked),
                     title: Text(r.name, style: const TextStyle(fontSize: 14)),
@@ -274,9 +279,11 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
         TextField(
           controller: _args,
           enabled: !_isMsi,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             labelText: 'Ключи тишины',
             helperText: _isMsi ? 'Для .msi ставится /qn /norestart' : null,
+            errorText: _argsError,
           ),
         ),
       ]);

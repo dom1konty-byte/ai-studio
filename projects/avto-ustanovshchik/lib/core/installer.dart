@@ -52,6 +52,10 @@ class InstallQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  void forget(String key) {
+    if (status.remove(key) != null) notifyListeners();
+  }
+
   void dismissSummary() {
     summary = null;
     notifyListeners();

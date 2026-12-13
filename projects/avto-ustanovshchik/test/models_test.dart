@@ -21,14 +21,32 @@ void main() {
       'не json',
       '{}',
       '{"programs": 5}',
-      '[1]',
-      '[{"name":"A","group":"g","source":"winget"}]',
-      '[{"name":"A","group":"g","source":"url","url":"http://x/a.exe"}]',
-      '[{"name":"A","group":"g","source":"zzz"}]',
-      '[{"name":5,"group":"g","source":"winget","wingetId":"x"}]',
     ]) {
       expect(() => decodePrograms(bad), throwsFormatException, reason: bad);
     }
+  });
+
+  test('плохие записи отбрасываются, хорошие остаются', () {
+    const good = '{"name":"Ok","group":"g","source":"winget","wingetId":"A.B"}';
+    for (final bad in [
+      '1',
+      '{"name":"A","group":"g","source":"winget"}',
+      '{"name":"A","group":"g","source":"winget","wingetId":"A B"}',
+      '{"name":"A","group":"g","source":"winget","wingetId":"-A"}',
+      '{"name":"A","group":"g","source":"url","url":"http://x/a.exe"}',
+      '{"name":"A","group":"g","source":"url","url":"https://u:p@x/a.exe"}',
+      '{"name":"A","group":"g","source":"url","url":"https:///a.exe"}',
+      '{"name":"A","group":"g","source":"url","url":"https://x/a.exe","silentArgs":"/S & calc"}',
+      '{"name":"A","group":"g","source":"url","url":"https://x/a.exe","silentArgs":"/S \\"x\\""}',
+      '{"name":"A","group":"g","source":"url","url":"https://x/a.exe","silentArgs":"calc"}',
+      '{"name":"A","group":"g","source":"zzz"}',
+      '{"name":5,"group":"g","source":"winget","wingetId":"x"}',
+    ]) {
+      expect(decodePrograms('[$bad,$good]').map((p) => p.name), ['Ok'], reason: bad);
+    }
+    final p = decodePrograms(
+        '[{"name":"A","group":"g","source":"url","url":"https://x/a.exe","silentArgs":"/VERYSILENT /DIR=x -q"}]');
+    expect(p.single.silentArgs, '/VERYSILENT /DIR=x -q');
   });
 
   test('каталог из брифа', () {
