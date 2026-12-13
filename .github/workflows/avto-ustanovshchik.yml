@@ -8,11 +8,12 @@ on:
     paths: ["projects/avto-ustanovshchik/**", ".github/workflows/avto-ustanovshchik.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
-    permissions:
-      contents: write   # тестовый релиз avto-ustanovshchik-test (прямая ссылка на программу)
     defaults:
       run:
         working-directory: projects/avto-ustanovshchik
@@ -54,16 +55,38 @@ jobs:
           name: avto-ustanovshchik-windows
           path: projects/avto-ustanovshchik/build/windows/x64/runner/Release
           retention-days: 30
-      - name: Тестовый релиз avto-ustanovshchik-test (прямая ссылка)
-        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+      - name: Zip для релиза
         shell: bash
+        run: |
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          mkdir -p dist
+          (cd build/windows/x64/runner/Release && 7z a -tzip "$GITHUB_WORKSPACE/projects/avto-ustanovshchik/dist/AvtoUstanovshchik-$VERSION.zip" . > /dev/null)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avto-ustanovshchik-zip
+          path: projects/avto-ustanovshchik/dist/*.zip
+          retention-days: 30
+
+  test-release:
+    # не main: тестовый релиз avto-ustanovshchik-test (прямая ссылка на программу)
+    needs: [windows]
+    if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: avto-ustanovshchik-zip
+          path: dist
+      - name: Тестовый релиз avto-ustanovshchik-test
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="${{ github.repository }}"
-          (cd build/windows/x64/runner/Release && 7z a -tzip "../../../../avto-ustanovshchik-windows.zip" . > /dev/null)
+          cp dist/*.zip dist/avto-ustanovshchik-windows.zip
           gh release create avto-ustanovshchik-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Авто-установщик — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
-          gh release upload avto-ustanovshchik-test build/avto-ustanovshchik-windows.zip --repo "$repo" --clobber
+          gh release upload avto-ustanovshchik-test dist/avto-ustanovshchik-windows.zip --repo "$repo" --clobber
           echo "Windows: ${{ github.server_url }}/$repo/releases/download/avto-ustanovshchik-test/avto-ustanovshchik-windows.zip" | tee -a "$GITHUB_STEP_SUMMARY"
 
   board:
@@ -77,3 +100,38 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
+
+  release:
+    # только слияние в main: релиз avto-ustanovshchik-v<версия> с zip и sha256
+    needs: [windows]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: avto-ustanovshchik-zip
+          path: dist
+      - name: Релиз на GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -E '^version:' projects/avto-ustanovshchik/pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Версия в pubspec должна быть x.y.z, сейчас: $VERSION"; exit 1; }
+          TAG="avto-ustanovshchik-v$VERSION"
+          cd dist
+          ZIP="AvtoUstanovshchik-$VERSION.zip"
+          [ -f "$ZIP" ] || { echo "::error::Нет $ZIP"; exit 1; }
+          sha256sum "$ZIP" > "$ZIP.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+          else
+            gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
+              --title "Авто-установщик $VERSION" \
+              --notes "Распакуйте архив в папку (например C:\\Tools\\AvtoUstanovshchik) и запустите avto_ustanovshchik.exe." \
+              --target ${{ github.sha }}
+          fi
