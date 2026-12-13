@@ -8,4 +8,4 @@
 | Чистка ПК | [`chistka-pk`](chistka-pk/) | Программа Windows | Готово (1.4.3) | `chistka-pk` | 2026-11-27 |
 | Профили ПК | [`profili-pk`](profili-pk/) | Программа Windows | Готово (v1.8.0) | `profili-pk` | 2026-11-28 |
 | ПК-панель | [`pk-panel`](pk-panel/) | Android-приложение | Готово (1.1) | `pk-panel` | 2026-12-06 |
-| Авто-установщик | [`avto-ustanovshchik`](avto-ustanovshchik/) | Программа Windows | Дизайн ✅ ждёт «да» | `avto-ustanovshchik` | 2026-12-13 |
+| Авто-установщик | [`avto-ustanovshchik`](avto-ustanovshchik/) | Программа Windows | Разработка | `avto-ustanovshchik` | 2026-12-13 |
