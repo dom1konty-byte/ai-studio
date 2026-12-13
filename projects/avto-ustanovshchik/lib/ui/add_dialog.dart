@@ -24,7 +24,6 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
   final _url = TextEditingController();
   final _name = TextEditingController();
   final _mask = TextEditingController();
-  final _args = TextEditingController(text: '/S');
   final _urlFocus = FocusNode();
   final _nameFocus = FocusNode();
 
@@ -52,7 +51,7 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
   @override
   void dispose() {
     _tabs.dispose();
-    for (final c in [_query, _url, _name, _mask, _args]) {
+    for (final c in [_query, _url, _name, _mask]) {
       c.dispose();
     }
     _urlFocus.dispose();
@@ -88,7 +87,6 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
 
   String get _urlText => _url.text.trim();
   bool get _isGithub => githubRepo(_urlText) != null;
-  bool get _isMsi => !_isGithub && Uri.tryParse(_urlText)?.path.toLowerCase().endsWith('.msi') == true;
 
   String? get _urlError {
     if (_urlText.isEmpty) return 'Введите ссылку';
@@ -96,11 +94,6 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
     final path = Uri.tryParse(_urlText)?.path.toLowerCase() ?? '';
     if (_isGithub || path.endsWith('.exe') || path.endsWith('.msi')) return null;
     return 'Нужна ссылка на .exe, .msi или репозиторий GitHub';
-  }
-
-  String? get _argsError {
-    if (_isMsi || validSilentArgs(_args.text)) return null;
-    return 'Только ключи вида /S, -q или --quiet, без кавычек и & | ; < >';
   }
 
   String? get _nameError {
@@ -127,7 +120,7 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
       return;
     }
     setState(() => _submitted = true);
-    if (_urlError != null || _nameError != null || _argsError != null) return;
+    if (_urlError != null || _nameError != null) return;
     Navigator.pop(
       context,
       Program(
@@ -136,7 +129,6 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
         source: _isGithub ? Source.github : Source.url,
         url: _urlText,
         assetMask: _isGithub && _mask.text.trim().isNotEmpty ? _mask.text.trim() : null,
-        silentArgs: _args.text.trim().isEmpty ? '/S' : _args.text.trim(),
         custom: true,
       ),
     );
@@ -275,16 +267,5 @@ class _AddDialogState extends State<AddDialog> with SingleTickerProviderStateMix
             decoration: const InputDecoration(labelText: 'Маска файла (необязательно)', hintText: '*x64*.exe'),
           ),
         ],
-        const SizedBox(height: 8),
-        TextField(
-          controller: _args,
-          enabled: !_isMsi,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: 'Ключи тишины',
-            helperText: _isMsi ? 'Для .msi ставится /qn /norestart' : null,
-            errorText: _argsError,
-          ),
-        ),
       ]);
 }

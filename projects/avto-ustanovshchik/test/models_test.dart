@@ -50,7 +50,7 @@ void main() {
   });
 
   test('каталог из брифа', () {
-    expect(catalog.length, 28);
+    expect(catalog.length, 31);
     expect(catalogGroups.length, 7);
     expect(catalog.map((p) => p.key).toSet().length, catalog.length);
   });

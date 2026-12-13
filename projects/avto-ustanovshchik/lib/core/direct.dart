@@ -175,9 +175,41 @@ class HttpNet implements Net {
       });
 }
 
+/// Тип установщика и ключи тишины по сигнатурам в байтах (начало + конец файла).
+(String, String) detectInstaller(List<int> bytes) {
+  final s = latin1.decode(bytes, allowInvalid: true);
+  if (s.contains('Inno Setup')) {
+    return ('Inno Setup', '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-');
+  }
+  if (s.contains('Nullsoft')) return ('NSIS', '/S');
+  if (s.contains('.wixburn')) return ('WiX Burn', '/quiet /norestart');
+  if (s.contains('InstallShield')) return ('InstallShield', '/s /v/qn');
+  if (s.contains('Squirrel') || s.contains('--squirrel')) return ('Squirrel', '--silent');
+  return ('неизвестный', '/S');
+}
+
+String detectSilentArgs(List<int> bytes) => detectInstaller(bytes).$2;
+
+const _headBytes = 2 * 1024 * 1024;
+const _tailBytes = 1024 * 1024;
+
+Future<(String, String)> detectInstallerFile(File f) async {
+  final raf = await f.open();
+  try {
+    final len = await raf.length();
+    final head = await raf.read(len < _headBytes ? len : _headBytes);
+    final tailStart = len - _tailBytes;
+    if (tailStart <= head.length) return detectInstaller(head);
+    await raf.setPosition(tailStart);
+    return detectInstaller([...head, ...await raf.read(_tailBytes)]);
+  } finally {
+    await raf.close();
+  }
+}
+
 /// Установка по прямой ссылке или из последнего релиза GitHub.
 class DirectInstaller {
-  DirectInstaller({Net? net, Runner? run, Directory? temp})
+  DirectInstaller({Net? net, Runner? run, Directory? temp, this.log})
       : net = net ?? HttpNet(),
         run = run ?? runProcess,
         _parent = temp ?? Directory.systemTemp;
@@ -185,6 +217,7 @@ class DirectInstaller {
   final Net net;
   final Runner run;
   final Directory _parent;
+  final void Function(String)? log;
 
   /// Новая пустая временная папка (au_…); удаляет вызывающий.
   Future<Directory> newTempDir() async {
@@ -240,8 +273,17 @@ class DirectInstaller {
         r = await run(systemTool('msiexec.exe'), ['/i', file.path, '/qn', '/norestart'],
             timeout: installTimeout, cwd: file.parent.path);
       } else {
-        if (!validSilentArgs(p.silentArgs)) throw InstallException('Неверные ключи тишины');
-        r = await run(file.path, splitArgs(p.silentArgs),
+        final String args;
+        if (p.silentArgs.trim().isEmpty) {
+          final (type, a) = await detectInstallerFile(file);
+          args = a;
+          log?.call('Установщик ${p.name}: тип $type, ключи $a');
+        } else {
+          if (!validSilentArgs(p.silentArgs)) throw InstallException('Неверные ключи тишины');
+          args = p.silentArgs;
+          log?.call('Установщик ${p.name}: ключи заданы: $args');
+        }
+        r = await run(file.path, splitArgs(args),
             timeout: installTimeout, cwd: file.parent.path);
       }
       if (r.code != 0 && r.code != 3010 && r.code != 1641) {

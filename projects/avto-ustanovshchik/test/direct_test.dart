@@ -11,12 +11,13 @@ class FakeNet implements Net {
   final String json;
   final List<Uri> downloads = [];
   Uri? finalUrl;
+  String content = 'x';
   @override
   Future<String> getText(Uri url) async => json;
   @override
   Future<Uri> download(Uri url, File to, {Set<String>? hosts}) async {
     downloads.add(url);
-    await to.writeAsString('x');
+    await to.writeAsString(content);
     return finalUrl ?? url;
   }
 }
@@ -127,6 +128,64 @@ void main() {
           d.install(const Program(name: 'P', group: 'g', source: Source.url, url: 'https://h/p.exe')),
           throwsA(isA<InstallException>()));
       expect(tmp.listSync(), isEmpty);
+    });
+  });
+
+  test('detectSilentArgs по сигнатурам', () {
+    List<int> b(String sig, {bool tail = false}) {
+      final pad = List.filled(3 * 1024 * 1024, 0);
+      final x = sig.codeUnits;
+      return tail ? [...pad, ...x] : [...x, ...pad];
+    }
+
+    expect(detectSilentArgs(b('Inno Setup Setup Data')), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-');
+    expect(detectSilentArgs('xx Nullsoft Install System'.codeUnits), '/S');
+    expect(detectSilentArgs('..\x00.wixburn'.codeUnits), '/quiet /norestart');
+    expect(detectSilentArgs('InstallShield'.codeUnits), '/s /v/qn');
+    expect(detectSilentArgs('--squirrel-install'.codeUnits), '--silent');
+    expect(detectSilentArgs('Squirrel'.codeUnits), '--silent');
+    expect(detectSilentArgs([1, 2, 3]), '/S');
+  });
+
+  group('автоключи', () {
+    late Directory tmp;
+    setUp(() => tmp = Directory.systemTemp.createTempSync('au_t_'));
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    Future<List<String>> run(Program p, String content, List<String> log) async {
+      late List<String> args;
+      final net = FakeNet('')..content = content;
+      await DirectInstaller(
+        net: net,
+        temp: tmp,
+        log: log.add,
+        run: (e, a, {timeout, cwd}) async {
+          args = a;
+          return const ProcResult(0, '');
+        },
+      ).install(p);
+      return args;
+    }
+
+    test('пусто -> по файлу, в лог тип', () async {
+      final log = <String>[];
+      final args = await run(
+          const Program(name: 'P', group: 'g', source: Source.url, url: 'https://h/p.exe'), 'Nullsoft', log);
+      expect(args, ['/S']);
+      expect(log.single, contains('NSIS'));
+    });
+
+    test('явные ключи приоритетнее', () async {
+      final args = await run(
+          const Program(name: 'P', group: 'g', source: Source.url, url: 'https://h/p.exe', silentArgs: '/q'),
+          'Nullsoft',
+          []);
+      expect(args, ['/q']);
+    });
+
+    test('JSON без silentArgs -> пусто', () {
+      final p = decodePrograms('[{"name":"A","group":"g","source":"url","url":"https://x/a.exe"}]');
+      expect(p.single.silentArgs, isEmpty);
     });
   });
 }

@@ -11,7 +11,7 @@ import 'ui/home_page.dart';
 
 void main() {
   final log = FileLog();
-  final direct = DirectInstaller();
+  final direct = DirectInstaller(log: log.call);
   final winget = Winget(runProcess, direct);
   final appDir = File(Platform.resolvedExecutable).parent.path;
   runApp(App(

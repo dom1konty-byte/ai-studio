@@ -9,6 +9,7 @@ const _data = <String, List<(String, String)>>{
     ('Steam', 'Valve.Steam'),
     ('FACEIT Client', 'FACEITLTD.FACEITClient'),
     ('FACEIT Anticheat', 'FACEITLTD.FACEITAC'),
+    ('Discord', 'Discord.Discord'),
   ],
   '💻 Разработка': [
     ('VS Code', 'Microsoft.VisualStudioCode'),
@@ -38,6 +39,7 @@ const _data = <String, List<(String, String)>>{
     ('Windhawk', 'RamenSoftware.Windhawk'),
     ('Winhance', 'memstechtips.Winhance'),
     ('UniGetUI', 'Devolutions.UniGetUI'),
+    ('Geek Uninstaller', 'GeekUninstaller.GeekUninstaller'),
     ('Bonjour (для AltStore/iPhone)', 'Apple.Bonjour'),
   ],
 };
@@ -46,7 +48,7 @@ final List<Program> catalog = [
   for (final e in _data.entries)
     for (final (name, id) in e.value)
       Program(name: name, group: e.key, source: Source.winget, wingetId: id),
-  // Нет в winget — последний релиз с GitHub (установщик NSIS, ключ /S).
+  // Нет в winget — последний релиз с GitHub (установщик NSIS).
   const Program(
     name: 'Island',
     group: _github,
@@ -61,7 +63,14 @@ final List<Program> catalog = [
     source: Source.github,
     url: 'https://github.com/DmitryN71/FluentSwitcher',
     assetMask: 'FluentSwitcher-*-setup.exe',
-    silentArgs: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-',
+  ),
+  // Ставим .msi из релиза (тихо через msiexec).
+  const Program(
+    name: 'RustDesk',
+    group: _github,
+    source: Source.github,
+    url: 'https://github.com/rustdesk/rustdesk',
+    assetMask: 'rustdesk-*-x86_64.msi',
   ),
 ];
 

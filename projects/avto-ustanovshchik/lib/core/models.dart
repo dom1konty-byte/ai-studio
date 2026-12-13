@@ -7,7 +7,7 @@ final _argRe = RegExp(r'^(/|--?)[A-Za-z][A-Za-z0-9_:=.-]*$');
 
 bool validWingetId(String id) => _idRe.hasMatch(id);
 
-/// Ключи тишины: каждый токен вида /S, /VERYSILENT, --quiet, /D=x; без кавычек и `&|;<>`.
+/// Ключи тишины (пусто — определяются по файлу): каждый токен вида /S, /VERYSILENT, --quiet, /D=x; без кавычек и `&|;<>`.
 bool validSilentArgs(String s) {
   final t = s.trim();
   return t.isEmpty || t.split(RegExp(r'\s+')).every(_argRe.hasMatch);
@@ -27,7 +27,7 @@ class Program {
     this.wingetId,
     this.url,
     this.assetMask,
-    this.silentArgs = '/S',
+    this.silentArgs = '',
     this.custom = false,
   });
 
@@ -93,7 +93,7 @@ class Program {
       wingetId: id,
       url: url,
       assetMask: str('assetMask'),
-      silentArgs: args.isEmpty ? '/S' : args,
+      silentArgs: args,
       custom: true,
     );
   }
