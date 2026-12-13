@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/catalog.dart';
 import '../core/installer.dart';
 import '../core/models.dart';
+import '../core/settings_backup.dart';
 import '../core/storage.dart';
 import '../core/winget.dart';
 import 'add_dialog.dart';
@@ -20,6 +23,10 @@ class HomePage extends StatefulWidget {
     required this.openLog,
     this.pickSave = pickSavePath,
     this.pickOpen = pickOpenPath,
+    this.pickDir = getDirectoryPath,
+    this.backup,
+    this.flashDir,
+    this.appDir,
   });
 
   final Winget winget;
@@ -28,6 +35,14 @@ class HomePage extends StatefulWidget {
   final Future<bool> Function() openLog;
   final Future<String?> Function() pickSave;
   final Future<String?> Function() pickOpen;
+  final Future<String?> Function() pickDir;
+  final SettingsBackup? backup;
+
+  /// Папка с exe, если рядом лежит programs.json (режим флешки), иначе null.
+  final String? flashDir;
+
+  /// Папка программы (для «Сохранить всё на флешку»).
+  final String? appDir;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -41,10 +56,16 @@ class _HomePageState extends State<HomePage> {
   bool _wingetMissing = false;
   bool _wingetBusy = false;
   bool _wingetFailed = false;
+  String? _busy; // подпись длинной операции с настройками/флешкой
+  int? _countdown; // секунд до автоустановки в режиме флешки
+  Timer? _timer;
+  int? _restored; // сколько программ получили настройки обратно
+
+  SettingsBackup get _backup => widget.backup ?? SettingsBackup();
 
   InstallQueue get _q => widget.queue;
   List<Program> get _all => [...catalog, ..._custom];
-  bool get _locked => _checking || _q.running || _wingetBusy;
+  bool get _locked => _checking || _q.running || _wingetBusy || _busy != null || _countdown != null;
 
   List<String> get _groups => {...catalogGroups, ..._custom.map((p) => p.group)}.toList();
 
@@ -57,6 +78,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _timer?.cancel();
     _q.removeListener(_onQueue);
     super.dispose();
   }
@@ -66,10 +88,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _init() async {
-    final custom = await widget.storage.load();
+    final flash = widget.flashDir;
+    final sep = Platform.pathSeparator;
+    final loaded =
+        flash == null ? await widget.storage.load() : await Storage('$flash${sep}programs.json').load();
     if (!mounted) return;
     setState(() {
-      _custom = custom;
+      _custom = flash == null ? loaded : _fresh(loaded);
       _selected
         ..clear()
         ..addAll(_all.map((p) => p.key));
@@ -77,6 +102,95 @@ class _HomePageState extends State<HomePage> {
     final warn = widget.storage.loadWarning;
     if (warn != null) _snack(warn);
     await _check();
+    if (flash != null && mounted && !_wingetMissing) _startCountdown();
+  }
+
+  void _startCountdown() {
+    setState(() => _countdown = 10);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (_countdown! > 1) return setState(() => _countdown = _countdown! - 1);
+      t.cancel();
+      setState(() => _countdown = null);
+      _flashRun();
+    });
+  }
+
+  void _cancelCountdown() {
+    _timer?.cancel();
+    setState(() => _countdown = null);
+  }
+
+  /// Режим флешки: установка отмеченного, затем возврат настроек из settings\ рядом с exe.
+  Future<void> _flashRun() async {
+    await _install();
+    final dir = widget.flashDir!;
+    if (!mounted || !Directory('$dir${Platform.pathSeparator}settings').existsSync()) return;
+    final r = await _withBusy('Возвращаю настройки…', () => _backup.restore(Directory(dir)));
+    if (r != null && mounted) {
+      setState(() => _restored = r.ok);
+      if (_q.summary == null) _snack('Настройки возвращены: ${r.ok} из ${r.total}');
+    }
+  }
+
+  Future<T?> _withBusy<T>(String label, Future<T> Function() f) async {
+    setState(() => _busy = label);
+    try {
+      return await f();
+    } catch (_) {
+      if (mounted) _snack('Не вышло: ${label.replaceAll('…', '')}');
+      return null;
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  /// Программы из чужого списка без дублей по ключу и имени.
+  List<Program> _fresh(List<Program> loaded) {
+    final names = _all.map((p) => p.name.toLowerCase()).toSet();
+    final keys = _all.map((p) => p.key).toSet();
+    final fresh = <Program>[];
+    for (final p in loaded) {
+      if (keys.contains(p.key) || names.contains(p.name.toLowerCase())) continue;
+      keys.add(p.key);
+      names.add(p.name.toLowerCase());
+      fresh.add(p);
+    }
+    return fresh;
+  }
+
+  Future<void> _saveSettings() async {
+    final dir = await widget.pickDir();
+    if (dir == null) return;
+    final r = await _withBusy('Сохраняю настройки…', () => _backup.save(Directory(dir)));
+    if (r != null && mounted) _snack(_report('Сохранено', r));
+  }
+
+  Future<void> _restoreSettings() async {
+    final dir = await widget.pickDir();
+    if (dir == null) return;
+    if (!Directory('$dir${Platform.pathSeparator}settings').existsSync()) {
+      return _snack('В этой папке нет папки settings');
+    }
+    final r = await _withBusy('Возвращаю настройки…', () => _backup.restore(Directory(dir)));
+    if (r != null && mounted) _snack('Возвращено ${r.ok} из ${r.total}: ${r.names.join(', ')}');
+  }
+
+  String _report(String head, BackupResult r) => '$head: ${r.names.join(', ')} (${r.ok} из ${r.total})';
+
+  Future<void> _saveToFlash() async {
+    final app = widget.appDir;
+    final pick = await widget.pickDir();
+    if (pick == null || app == null) return;
+    final sep = Platform.pathSeparator;
+    final to = '$pick${sep}AvtoUstanovshchik';
+    if (to.toLowerCase().startsWith(app.toLowerCase())) return _snack('Выберите папку вне папки программы');
+    final r = await _withBusy('Копирую на флешку…', () async {
+      await copyAppDir(Directory(app), Directory(to));
+      await File('$to${sep}programs.json').writeAsString(encodePrograms(_custom));
+      return _backup.save(Directory(to));
+    });
+    if (r != null && mounted) _snack('Сохранено на флешку. ${_report('Настройки', r)}');
   }
 
   /// Проверяет, какие winget-программы уже стоят, и снимает с них галочку.
@@ -152,6 +266,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _install() async {
     final items = _all.where((p) => _selected.contains(p.key)).toList();
     if (items.isEmpty || _locked) return;
+    _restored = null;
     await _q.run(items);
     if (!mounted) return;
     setState(() {
@@ -232,15 +347,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final loaded = decodePrograms(await File(path).readAsString());
       if (!mounted) return;
-      final names = _all.map((p) => p.name.toLowerCase()).toSet();
-      final keys = _all.map((p) => p.key).toSet();
-      final fresh = <Program>[];
-      for (final p in loaded) {
-        if (keys.contains(p.key) || names.contains(p.name.toLowerCase())) continue;
-        keys.add(p.key);
-        names.add(p.name.toLowerCase());
-        fresh.add(p);
-      }
+      final fresh = _fresh(loaded);
       setState(() => _custom = [..._custom, ...fresh]);
       await _save();
       if (mounted) _snack('Загружено ${fresh.length}, проверьте ссылки перед установкой');
@@ -290,6 +397,17 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
               ],
+              if (_busy != null) ...[
+                const LinearProgressIndicator(),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(_busy!, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                  ),
+                ),
+              ],
+              if (_countdown != null) _flashBanner(cs),
               if (_wingetMissing) _wingetBanner(cs),
               if (_q.summary != null && !_q.running) _summaryBanner(cs),
               if (_q.running || _q.summary != null) _progress(),
@@ -338,6 +456,12 @@ class _HomePageState extends State<HomePage> {
             icon: const Icon(Icons.more_vert),
             onSelected: (f) => f(),
             itemBuilder: (_) => [
+              PopupMenuItem(enabled: !_locked, value: _saveToFlash, child: const Text('Сохранить всё на флешку')),
+              PopupMenuItem(
+                  enabled: !_locked, value: _saveSettings, child: const Text('Сохранить настройки программ')),
+              PopupMenuItem(
+                  enabled: !_locked, value: _restoreSettings, child: const Text('Вернуть настройки программ')),
+              const PopupMenuDivider(),
               PopupMenuItem(
                   enabled: !_q.running, value: _export, child: const Text('Сохранить список в файл')),
               PopupMenuItem(
@@ -346,6 +470,14 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ]),
+      );
+
+  Widget _flashBanner(ColorScheme cs) => MaterialBanner(
+        backgroundColor: cs.primaryContainer,
+        leading: Icon(Icons.usb, color: cs.onPrimaryContainer),
+        content: Text('Список с флешки. Через $_countdown с начну установку',
+            style: TextStyle(color: cs.onPrimaryContainer)),
+        actions: [OutlinedButton(onPressed: _cancelCountdown, child: const Text('Отмена'))],
       );
 
   Widget _wingetBanner(ColorScheme cs) => MaterialBanner(
@@ -377,7 +509,8 @@ class _HomePageState extends State<HomePage> {
       leading: Icon(ok ? Icons.check_circle : Icons.error_outline, color: fg),
       content: Text(
         'Поставлено: ${s.installed} · Ошибок: ${s.failed} · Уже стояло: ${s.already}'
-        '${s.skipped > 0 ? ' · Остановлено, не поставлено: ${s.skipped}' : ''}',
+        '${s.skipped > 0 ? ' · Остановлено, не поставлено: ${s.skipped}' : ''}'
+        '${_restored != null ? ' · Настройки возвращены: $_restored' : ''}',
         style: TextStyle(color: fg),
       ),
       actions: [TextButton(onPressed: _q.dismissSummary, child: const Text('Закрыть'))],

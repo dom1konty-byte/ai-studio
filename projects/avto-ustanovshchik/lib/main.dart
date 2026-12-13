@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/direct.dart';
 import 'core/installer.dart';
+import 'core/settings_backup.dart';
 import 'core/storage.dart';
 import 'core/winget.dart';
 import 'ui/home_page.dart';
@@ -12,10 +13,14 @@ void main() {
   final log = FileLog();
   final direct = DirectInstaller();
   final winget = Winget(runProcess, direct);
+  final appDir = File(Platform.resolvedExecutable).parent.path;
   runApp(App(
     home: HomePage(
       winget: winget,
       storage: Storage(),
+      backup: SettingsBackup(log: log.call),
+      appDir: appDir,
+      flashDir: isFlashDir(appDir) ? appDir : null,
       queue: InstallQueue(RealExecutor(winget, direct), log.call),
       openLog: () async {
         try {
