@@ -1,0 +1,64 @@
+# Сборка Windows-программы «Авто-установщик» (заготовка). Создано /new-project.
+name: "avto-ustanovshchik"
+
+on:
+  push:
+    paths: ["projects/avto-ustanovshchik/**", ".github/workflows/avto-ustanovshchik.yml"]
+  pull_request:
+    paths: ["projects/avto-ustanovshchik/**", ".github/workflows/avto-ustanovshchik.yml"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # тестовый релиз avto-ustanovshchik-test (прямая ссылка на программу)
+    defaults:
+      run:
+        working-directory: projects/avto-ustanovshchik
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1   # закреплено; обновлять осознанно
+          channel: stable
+          cache: true
+      - name: Создать windows/, если его нет
+        shell: bash
+        run: |
+          if [ ! -d windows ]; then
+            flutter create --platforms=windows --org com.aistudio --project-name avto_ustanovshchik .
+          fi
+      - run: flutter pub get
+      - id: test
+        run: flutter test
+      - id: build
+        run: flutter build windows --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avto-ustanovshchik-windows
+          path: projects/avto-ustanovshchik/build/windows/x64/runner/Release
+          retention-days: 30
+      - name: Тестовый релиз avto-ustanovshchik-test (прямая ссылка)
+        if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="${{ github.repository }}"
+          (cd build/windows/x64/runner/Release && 7z a -tzip "../../../../avto-ustanovshchik-windows.zip" . > /dev/null)
+          gh release create avto-ustanovshchik-test --repo "$repo" --prerelease --target "${{ github.sha }}" --title "Авто-установщик — тестовая сборка" --notes "Тестовые файлы для проверки (не выпуск)." || true
+          gh release upload avto-ustanovshchik-test build/avto-ustanovshchik-windows.zip --repo "$repo" --clobber
+          echo "Windows: ${{ github.server_url }}/$repo/releases/download/avto-ustanovshchik-test/avto-ustanovshchik-windows.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  board:
+    # после сборки — обновить табло студии (ссылка на свежий файл)
+    needs: [windows]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/studio-board.yml/dispatches -f ref=main || echo "табло ещё не в main"
